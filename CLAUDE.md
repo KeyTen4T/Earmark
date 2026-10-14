@@ -14,8 +14,12 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.19** (14 Oct): rewind after a pause and listening stats. Run in a browser
-  against a fake library and a fake gist; not run on Android, a TV, or against the real gist.
+- **Current release: 1.3.19** (14 Oct): rewind after a pause and listening stats. On the user's
+  Pixel 7: the rewind went back about 5 s after a pause of about a minute, the history estimate was built from the
+  real gist (`source: history`, 862 revisions back to 7 Oct, Dune 11.3 h on 7 Oct then 9.1 h over
+  8-13 Oct) and the listening log synced. The gist starts on 7 Oct, so listening from before that
+  lands on the day sync first saw the book. Not run on a TV; the stats screen itself was not described
+  by the user.
   - Rewind after a pause (`src/player/rewind.ts`): 0 s under 5 s paused, then 2 / 5 / 10 / 20 s up to
     an hour and beyond. Detected on the status listener's playing false → true, so lock-screen and
     headphone resumes (which never reach `toggle()`) are covered; seeks, chapter loads, recovery reloads
