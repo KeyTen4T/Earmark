@@ -14,7 +14,28 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.20** (17 Dec): a stale device no longer overwrites newer progress, plus three
+- **Current release: 1.3.21** (17 Dec): Hardcover's Currently Reading made correct, Hardcover links
+  synced between devices, and four small fixes. Run in a browser against a fake TorBox and gist; the
+  Hardcover calls have never been run against the real API (they need the user's token).
+  - Hardcover (`src/hardcover.ts`, pure parts in `src/hardcover-api.ts`): the mutations now follow
+    Hardcover's current docs (`{ error user_book { id } }`, `{ error user_book_read { id } }`); the
+    old `{ id error }` selections were from an older API. Progress goes on the read in progress (found
+    by `finished_at: { _is_null: true }`); Earmark no longer inserts reads itself: setting status 2
+    makes the server start one, status 3 finishes it. Library → Mark as finished / not finished now
+    calls `syncFinished` (it never told Hardcover before, so finished books stayed Currently Reading).
+    Once per app start `reconcileFinished` marks Read every linked book that is finished locally.
+    `gql()` maps 403 `insufficient_scope` (tokens since Aug 2026 have scopes; progress needs
+    `read:library` and `write:library`) and 401 to plain messages.
+  - Hardcover links sync as the top-level `hcLinks` key, by info-hash, stamped per book in
+    `stamps.hcLinks`, with a tombstone on unlink; links carry their `hash`. The token stays per device,
+    so a device without one still sends nothing. Seen arriving from a fake gist in the browser.
+  - The cover lookup fills only fields still missing at write time (`fillMissingMeta`,
+    `src/meta-fill.ts`); Hardcover progress claims its per-book lock before any await and updates the
+    stored link field by field, never re-creating an unlinked one; the read-along sheet ignores stale
+    searches and polls the server job with a chained timeout, finishing each job once. Removed unused
+    `surroundSupported`, `getHcSyncError`, `jobForHash`, `clearParagraphsCache`; the Settings text now
+    says the EPUB search address syncs.
+- **1.3.20** (17 Dec): a stale device no longer overwrites newer progress, plus three
   robustness fixes from a code scan. Run in a browser against a fake TorBox and a fake gist (with a test
   clock); not run on a phone or TV across two devices.
   - The cause of "skip back sometimes goes way back" (seen in the real gist history on 29 Nov and 16 Dec):
