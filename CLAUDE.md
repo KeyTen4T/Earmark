@@ -14,7 +14,31 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.19** (14 Oct): rewind after a pause and listening stats. On the user's
+- **Current release: 1.3.20** (17 Dec): a stale device no longer overwrites newer progress, plus three
+  robustness fixes from a code scan. Run in a browser against a fake TorBox and a fake gist (with a test
+  clock); not run on a phone or TV across two devices.
+  - The cause of "skip back sometimes goes way back" (seen in the real gist history on 29 Nov and 16 Dec):
+    device A paused, device B listened on, then A resumed from its in-memory spot and its next save,
+    stamped now, won the last-write-wins merge. Three holes in `PlayerContext.tsx`: `open()` ran
+    `persist(true)` on the same paused book before its quick sync, `toggle()` never synced before
+    playing, and nothing synced on foreground. Now: `open()` persists first only for another or a
+    playing book and adopts a newer saved position for the loaded one; a resume after a pause of 60 s
+    or more syncs first (2.5 s limit, spinner, second tap ignored); returning to the app syncs (at most
+    every 30 s) so the sync handler can move a paused book. The rule is `adoptSaved` in
+    `src/player/adopt.ts` (newer than this device's last save or the user's own last seek/chapter jump,
+    not finished, another file or > 5 s away; rewind by the age of the other device's save). The
+    adopted spot clears the local pause so the two rewinds do not stack. While `open()` or the resume
+    sync adopts, the sync-applied handler stands aside (`opening` / `resumeSyncing`), otherwise the
+    old source played for a moment. Not covered: a lock-screen or headphone resume while the app is in
+    the background, and a sync slower than 2.5 s (it then plays from the local spot).
+  - `syncNow()` called during a running cycle now waits for the coalesced next cycle (bounded by its
+    own `timeoutMs`); before, it returned at once and the "sync first" callers read old data.
+  - `fetchWithTimeout` returns a wrapper whose `json()` / `text()` / `arrayBuffer()` stay under the
+    timeout; before, a body that stalled after the headers hung sync for the rest of the session.
+  - The `applyRemote*` writers in `storage.ts` skip an entry whose local stamp is newer than the
+    incoming one (`shouldApplyRemoteStamp`), so an edit made during a sync is not erased.
+  - `open()` carries an `openToken`; a quick second open wins over a slower first one.
+- **1.3.19** (14 Oct): rewind after a pause and listening stats. On the user's
   Pixel 7: the rewind went back about 5 s after a pause of about a minute, the history estimate was built from the
   real gist (`source: history`, 862 revisions back to 7 Oct, Dune 11.3 h on 7 Oct then 9.1 h over
   8-13 Oct) and the listening log synced. The gist starts on 7 Oct, so listening from before that
