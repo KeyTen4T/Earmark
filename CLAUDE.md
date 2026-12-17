@@ -16,8 +16,10 @@ in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.23** (17 Dec): Hardcover for books inside an omnibus, Mark as read from
   Discover, and a Finished shelf that keeps books after TorBox drops them. Run in a browser against a
-  fake TorBox, gist and Hardcover (a six-file "saga" torrent); nothing here has been run against the
-  real Hardcover API.
+  fake TorBox, gist and Hardcover (a six-file "saga" torrent). On the user's Pixel 7 against the real
+  Hardcover: Dune Messiah linked to chapter 2 alone showed on Currently Reading with the right time
+  (first confirmed real Hardcover progress). Not yet seen for real: the next-book prompt, unlink and
+  remove, Mark as read from Discover, the "Not in TorBox" shelf rows, and read-elsewhere sync.
   - The user's torrent is the six Dune books, one per file. A link can now cover a range of files
     (`fromIndex` / `toIndex` on `HcLink`, synced); the link sheet has Whole audiobook / Chapters X to
     Y / Just this chapter, and a range can be changed without unlinking. Progress is real time from the
