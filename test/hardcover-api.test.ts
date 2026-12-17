@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hardcoverErrorMessage, linksNeedingCatchUp } from '../src/hardcover-api';
+import {
+  hardcoverErrorMessage, linksNeedingCatchUp, titlesPlausiblyMatch, authorsShareSurname,
+  pickMatchingEdition, pickMatchingBook,
+} from '../src/hardcover-api';
 
 test('Hardcover error mapping covers auth, scopes, rate limits and GraphQL errors', () => {
   assert.equal(hardcoverErrorMessage(429, null), 'Hardcover rate limit reached; try again in a minute');
@@ -34,4 +37,40 @@ test('Hardcover catch-up chooses only unfinished links whose local progress is f
   // A link's finished flag already true means the catch-up has nothing to do.
   assert.deepEqual(linksNeedingCatchUp({ '10': { finished: true } }, { '10': { finished: true } }), []);
   assert.deepEqual(linksNeedingCatchUp({ '10': { finished: false } }, {}), []);
+});
+
+test('Hardcover title matching accepts the same book and rejects a wrong edition', () => {
+  assert.equal(titlesPlausiblyMatch('Dune Messiah', 'Dune Messiah (Unabridged)'), true);
+  assert.equal(titlesPlausiblyMatch('DUNE: Messiah!', 'dune messiah unabridged'), true);
+  assert.equal(titlesPlausiblyMatch('Dune', 'Dune Messiah'), false);
+  assert.equal(titlesPlausiblyMatch('Dune Messiah', 'Dune'), false);
+  assert.equal(titlesPlausiblyMatch('Dune', 'Dune: Book One in the Dune Chronicles'), true);
+  assert.equal(titlesPlausiblyMatch('Project Hail Mary', 'Project Hail Mary: A Novel'), true);
+  assert.equal(titlesPlausiblyMatch('The Martian', 'Martian'), true);
+  assert.equal(titlesPlausiblyMatch('Children of Dune', 'Dune'), false);
+  assert.equal(titlesPlausiblyMatch("Frank Herbert's Dune Saga Collection", 'Chapterhouse: Dune'), false);
+  assert.equal(titlesPlausiblyMatch('The Quiet Machine', 'Glass Harbor'), false);
+  assert.equal(titlesPlausiblyMatch('', 'Dune'), false);
+});
+
+test('Hardcover edition and search picking require a matching title and shared surname', () => {
+  const editions = [
+    { id: 1, title: 'Chapterhouse: Dune', audio_seconds: 60120 },
+    { id: 2, title: 'Dune Messiah (Unabridged)', audio_seconds: 30000 },
+  ];
+  assert.equal(pickMatchingEdition('Dune Messiah', editions)?.id, 2);
+  assert.equal(pickMatchingEdition('Glass Harbor', editions), undefined);
+  assert.equal(pickMatchingEdition('Frank Herbert\'s Dune Saga Collection', editions), undefined);
+
+  assert.equal(authorsShareSurname('Frank Herbert', ['Brian Herbert', 'Kevin J. Anderson']), true);
+  assert.equal(authorsShareSurname('Ada Vance', ['Cy Marsh']), false);
+  const books = [
+    { id: 1, title: 'Chapterhouse: Dune', authors: ['Frank Herbert'] },
+    { id: 2, title: 'Dune Messiah', authors: ['Frank Herbert'] },
+    { id: 3, title: 'Dune Messiah', authors: ['Someone Else'] },
+  ];
+  assert.equal(pickMatchingBook('Dune Messiah', 'Frank Herbert', books)?.id, 2);
+  assert.equal(pickMatchingBook('Dune', 'Frank Herbert', [{ id: 11, title: 'Dune Messiah', authors: ['Frank Herbert'] }, { id: 12, title: 'Dune', authors: ['Frank Herbert'] }])?.id, 12);
+  assert.equal(pickMatchingBook('Dune Messiah', undefined, books), undefined);
+  assert.equal(pickMatchingBook('Dune Messiah', 'Ada Vance', books), undefined);
 });

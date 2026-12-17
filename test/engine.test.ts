@@ -75,6 +75,8 @@ import './titles.test.ts';
 import './library-rows.test.ts';
 // Hardcover error mapping and the one-time finished catch-up selection are pure.
 import './hardcover-api.test.ts';
+// Hardcover range progress, near-end finish detection and synced range fields.
+import './hardcover-range.test.ts';
 // The write queue that serialises read-modify-write storage, the progress-freshness rule, and the
 // composed fetch timeout.
 import './write-queue.test.ts';
@@ -317,10 +319,11 @@ test('validation errors are helpful', () => {
 
 test('hardcover listenedSeconds estimate', async () => {
   const { listenedSeconds } = await import('../src/hardcover-math');
-  // three equal files, halfway through the second, each 600s long
+  // three equal files, halfway through the second, each 600s long: real listening time, not a share
   assert.equal(listenedSeconds([100, 100, 100], 1, 300, 600), 900);
-  // scaled to edition length of 3000s: (100 + 50)/300 * 3000
-  assert.equal(listenedSeconds([100, 100, 100], 1, 300, 600, 3000), 1500);
+  // an edition longer than the estimate does not scale it up; a shorter one caps it
+  assert.equal(listenedSeconds([100, 100, 100], 1, 300, 600, 3000), 900);
+  assert.equal(listenedSeconds([100, 100, 100], 1, 300, 600, 500), 500);
   assert.equal(listenedSeconds([100, 200], 0, 0, 0), 0);
 });
 

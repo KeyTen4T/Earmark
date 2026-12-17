@@ -15,6 +15,8 @@ import { onSyncApplied } from '../sync';
 import { HistoryItem, recommend } from '../recommend';
 import { usePlayer } from '../player/PlayerContext';
 import { useLayout, isTV } from '../layout';
+import { MarkReadSheet } from '../components/MarkReadSheet';
+import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
 
 /**
  * Looks audiobooks up in a general catalogue, whether or not any source has them.
@@ -27,9 +29,10 @@ const HERO_STEP = HERO_SIZE + 14; // one cover plus the gap after it
 const HERO_GAP = 18; // the gap on the wide chart row
 const HERO_TV_TARGET = 112; // makes the TV fit about five covers per row
 const CARD_PAD = 4; // inner padding that keeps the TV focus ring off the card's text
-export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history, goSettings }: {
+export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history, goSettings, readElsewhere, onReadElsewhere }: {
   modeToggle: React.ReactNode; bottomPad: number; onFindInSources: (query: string) => void;
   history: HistoryItem[]; goSettings: () => void;
+  readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void;
 }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -43,6 +46,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
   const [error, setError] = useState('');
   const [wishlist, setWishlist] = useState<CatalogBook[]>([]);
   const [detail, setDetail] = useState<CatalogBook | null>(null);
+  const [markOpen, setMarkOpen] = useState(false);
   const [info, setInfo] = useState<BookInfo | null>(null);
   const [sampling, setSampling] = useState(false);
   const sample = useRef<AudioPlayer | null>(null);
@@ -175,7 +179,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
       toast(e.message ?? 'Could not play the sample', 'err');
     }
   };
-  const closeDetail = () => { stopSample(); setDetail(null); setPick(null); };
+  const closeDetail = () => { stopSample(); setDetail(null); setPick(null); setMarkOpen(false); };
   useEffect(() => stopSample, []);
 
   // The top ten: a snapping, swipeable row on a phone; a plain grid on desktop, where there's no swiping.
@@ -381,6 +385,11 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
               <Button kind="ghost" icon={wanted(detail) ? 'bookmark' : 'bookmark-outline'}
                 label={wanted(detail) ? 'Saved' : 'Want to listen'} onPress={() => toggleWanted(detail)} style={{ flex: 1 }} />
             </View>
+            {detail.title && detail.author ? (() => {
+              const already = readElsewhere.some((e) => e.id === earmarkEntryId(detail.title, detail.author));
+              return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
+                disabled={already} onPress={() => setMarkOpen(true)} />;
+            })() : null}
             {detail.description ? <Text style={[T.body, { lineHeight: 21 }]}>{detail.description}</Text> : null}
             {info?.reviews?.length ? (
               <>
@@ -398,6 +407,10 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
           </ScrollView>
         )}
       </Sheet>
+      {markOpen && detail && detail.title && detail.author && (
+        <MarkReadSheet visible book={{ title: detail.title, author: detail.author, cover: detail.cover }}
+          onClose={() => setMarkOpen(false)} onSaved={onReadElsewhere} />
+      )}
     </View>
   );
 }

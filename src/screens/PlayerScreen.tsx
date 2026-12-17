@@ -4,13 +4,16 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtTime, fmtApprox, prettyName } from '../theme';
-import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges } from '../components/ui';
+import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { remainingBookSeconds } from '../book-math';
-import { chapterTitle } from '../torbox';
+import { chapterTitle, type TBFile } from '../torbox';
 import { formatBytes } from '../scrapers/template';
-import { getHcToken, getLink, linkBook, unlink, searchBooks, subscribeHcSyncError, HcBook, HcLink, HcSyncError } from '../hardcover';
+import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
+import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcover-math';
+import { Stars } from '../components/Stars';
+import { ratingAfterTap } from '../shelf';
 import { CoverPicker } from '../components/CoverPicker';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
@@ -126,6 +129,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [hcLink, setHcLink] = useState<HcLink | null | undefined>(undefined);
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
   const [hcOn, setHcOn] = useState(false);
+  const [nextBook, setNextBook] = useState<{ title: string; userBookId: number; fromIndex: number; toIndex: number; rating?: number } | null>(null);
+  const [startNewRange, setStartNewRange] = useState<HcRange | null>(null);
   const [readalongRecord, setReadalongRecord] = useState<ReadalongRecord | null>(null);
   // Every finished sync re-reads the record. Keep the object we already have when nothing in it
   // changed: the text view reloads the whole EPUB (seconds of blank screen) for a new record.
@@ -168,6 +173,38 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     getHcToken().then((t) => setHcOn(!!t));
     getLink(p.book.id).then((l) => setHcLink(l ?? null));
   }, [visible, p.book?.id]);
+
+  useEffect(() => {
+    setNextBook(null);
+    setStartNewRange(null);
+  }, [p.book?.id]);
+
+  // When a range link reaches its end, syncProgress marks that book Read on Hardcover and fires this
+  // once. Offer the file(s) after the old range as the next book, both in a toast and a player pill.
+  useEffect(() => {
+    if (!visible || !p.book) return;
+    const bookId = p.book.id;
+    return subscribeHcRangeFinished((e) => {
+      if (e.torrentId !== bookId) return;
+      setHcLink((cur) => (cur && cur.userBookId === e.link.userBookId ? { ...cur, finished: true } : cur));
+      setNextBook({ title: e.link.title, userBookId: e.link.userBookId, ...e.nextRange });
+      const open = () => { setStartNewRange(e.nextRange); setSheet('hardcover'); };
+      toast(`${e.link.title} marked read on Hardcover. Link the next book?`, 'ok', open);
+    });
+  }, [visible, p.book?.id]);
+
+  const rateFinishedBook = async (star: number) => {
+    const cur = nextBook;
+    if (!cur) return;
+    const next = ratingAfterTap(cur.rating, star);
+    try {
+      await setUserBookRating(cur.userBookId, next ?? null);
+      setNextBook((n) => (n && n.userBookId === cur.userBookId ? { ...n, rating: next } : n));
+      toast(next != null ? `Rated ${next} on Hardcover` : 'Rating cleared on Hardcover');
+    } catch (e: any) {
+      toast(e?.message ?? 'Could not save rating on Hardcover', 'err');
+    }
+  };
 
   // Hardcover sync failures: the Track pill turns red and the link sheet explains; the first one this
   // session also gets a toast. Cleared when a later update succeeds.
@@ -382,14 +419,24 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </View>
       </View>
       {hcOn && (
-        <Tap onPress={() => setSheet('hardcover')} scaleTo={0.9} style={{
-          flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: R.pill,
-          backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? 'rgba(124,92,255,0.22)' : 'rgba(255,255,255,0.08)',
-          borderWidth: 1, borderColor: hcFailed ? C.danger : hcLink ? '#7C5CFF' : C.line,
-        }}>
-          <Ionicons name={hcLink ? 'bookmarks' : 'bookmarks-outline'} size={14} color={hcFailed ? C.danger : hcLink ? '#B9A8FF' : C.sub} />
-          <Text style={{ color: hcFailed ? C.danger : hcLink ? '#D8CEFF' : C.sub, fontSize: 12, fontWeight: '700' }}>{hcLink ? 'Tracking' : 'Track'}</Text>
-        </Tap>
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <Tap onPress={() => setSheet('hardcover')} scaleTo={0.9} style={{
+            flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: R.pill,
+            backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? 'rgba(124,92,255,0.22)' : 'rgba(255,255,255,0.08)',
+            borderWidth: 1, borderColor: hcFailed ? C.danger : hcLink ? '#7C5CFF' : C.line,
+          }}>
+            <Ionicons name={hcLink ? 'bookmarks' : 'bookmarks-outline'} size={14} color={hcFailed ? C.danger : hcLink ? '#B9A8FF' : C.sub} />
+            <Text style={{ color: hcFailed ? C.danger : hcLink ? '#D8CEFF' : C.sub, fontSize: 12, fontWeight: '700' }}>{hcLink ? 'Tracking' : 'Track'}</Text>
+          </Tap>
+          {nextBook && (hcLink ? hcLink.finished : true) && (
+            <Tap onPress={() => { setStartNewRange({ fromIndex: nextBook.fromIndex, toIndex: nextBook.toIndex }); setSheet('hardcover'); }}
+              scaleTo={0.9} accessibilityLabel="Link the next book on Hardcover"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: 'rgba(124,92,255,0.18)', borderWidth: 1, borderColor: '#7C5CFF' }}>
+              <Ionicons name="add-circle-outline" size={13} color="#D8CEFF" />
+              <Text style={{ color: '#D8CEFF', fontSize: 11, fontWeight: '700' }}>Link next book</Text>
+            </Tap>
+          )}
+        </View>
       )}
     </View>
   );
@@ -575,8 +622,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           </View>
         </Sheet>
 
-        <HardcoverLinkSheet visible={sheet === 'hardcover'} onClose={() => setSheet(null)} link={hcLink ?? null}
-          error={hcError} torrentId={p.book.id} hash={p.book.hash} defaultQuery={p.meta.title ?? prettyName(p.book.name)} onLink={setHcLink} />
+        <HardcoverLinkSheet visible={sheet === 'hardcover'} onClose={() => { setSheet(null); setStartNewRange(null); }} link={hcLink ?? null}
+          error={hcError} torrentId={p.book.id} hash={p.book.hash} defaultQuery={p.meta.title ?? prettyName(p.book.name)}
+          onLink={(l) => { setHcLink(l); if (!l) setNextBook(null); setStartNewRange(null); }}
+          chapters={p.chapters} index={p.index} startNew={startNewRange} hasToken={hcOn}
+          finishedBook={nextBook ? { title: nextBook.title, rating: nextBook.rating, onRate: rateFinishedBook } : null}
+          showFinishedBook={!!nextBook && (!!startNewRange || (!!hcLink && hcLink.userBookId !== nextBook.userBookId))} />
 
         <ReadalongSheet visible={sheet === 'readalong'} onClose={() => {
           setSheet(null);
@@ -680,13 +731,101 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
   );
 }
 
-function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, defaultQuery, onLink }: {
-  visible: boolean; onClose: () => void; link: HcLink | null; error?: HcSyncError | null; torrentId: number; hash?: string; defaultQuery: string; onLink: (l: HcLink | null) => void;
+function Stepper({ label, value, onMinus, onPlus, minusDisabled, plusDisabled }: {
+  label: string; value: number; onMinus: () => void; onPlus: () => void; minusDisabled?: boolean; plusDisabled?: boolean;
 }) {
+  const btn = { width: 34, height: 34, borderRadius: 17, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Text style={T.body}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Tap onPress={onMinus} disabled={minusDisabled} accessibilityLabel={`Decrease ${label}`} style={btn}>
+          <Ionicons name="remove" size={16} color={C.text} />
+        </Tap>
+        <Text style={{ minWidth: 24, textAlign: 'center', color: C.text, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text>
+        <Tap onPress={onPlus} disabled={plusDisabled} accessibilityLabel={`Increase ${label}`} style={btn}>
+          <Ionicons name="add" size={16} color={C.text} />
+        </Tap>
+      </View>
+    </View>
+  );
+}
+
+function RangeControls({ count, current, whole, from, to, onChange }: {
+  count: number; current: number; whole: boolean; from: number; to: number;
+  onChange: (v: { whole: boolean; fromIndex: number; toIndex: number }) => void;
+}) {
+  const cur = Math.max(0, Math.min(count - 1, current));
+  const lo = Math.max(0, Math.min(count - 1, from));
+  const hi = Math.max(lo, Math.min(count - 1, to));
+  const choice = (active: boolean) => ({
+    flex: 1, height: 40, borderRadius: R.md, alignItems: 'center' as const, justifyContent: 'center' as const,
+    backgroundColor: active ? 'rgba(124,92,255,0.22)' : C.bg,
+    borderWidth: 1, borderColor: active ? '#7C5CFF' : C.line,
+  });
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={[T.small, { color: C.sub, fontWeight: '700' }]}>Which part of this audiobook is this book?</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Tap onPress={() => onChange({ whole: true, fromIndex: lo, toIndex: hi })} accessibilityLabel="Whole audiobook"
+          accessibilityState={{ selected: whole }} style={choice(whole)}>
+          <Text style={{ color: whole ? '#D8CEFF' : C.text, fontSize: 13, fontWeight: '700' }}>Whole audiobook</Text>
+        </Tap>
+        <Tap onPress={() => onChange({ whole: false, fromIndex: lo, toIndex: hi })} accessibilityLabel={lo === hi ? `Chapter ${lo + 1}` : `Chapters ${lo + 1} to ${hi + 1}`}
+          accessibilityState={{ selected: !whole }} style={choice(!whole)}>
+          <Text style={{ color: !whole ? '#D8CEFF' : C.text, fontSize: 13, fontWeight: '700' }}>{lo === hi ? `Chapter ${lo + 1}` : `Chapters ${lo + 1} to ${hi + 1}`}</Text>
+        </Tap>
+      </View>
+      {!whole && (
+        <View style={{ gap: 10, padding: 12, borderRadius: R.md, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line }}>
+          <Stepper label="First chapter" value={lo + 1}
+            onMinus={() => onChange({ whole: false, fromIndex: Math.max(0, lo - 1), toIndex: hi })}
+            onPlus={() => onChange({ whole: false, fromIndex: Math.min(hi, lo + 1), toIndex: hi })}
+            minusDisabled={lo <= 0} plusDisabled={lo >= hi} />
+          <Stepper label="Last chapter" value={hi + 1}
+            onMinus={() => onChange({ whole: false, fromIndex: lo, toIndex: Math.max(lo, hi - 1) })}
+            onPlus={() => onChange({ whole: false, fromIndex: lo, toIndex: Math.min(count - 1, hi + 1) })}
+            minusDisabled={hi <= lo} plusDisabled={hi >= count - 1} />
+        </View>
+      )}
+      <Tap onPress={() => onChange({ whole: false, fromIndex: cur, toIndex: cur })} scaleTo={0.96}
+        accessibilityLabel="Just this chapter" style={{ alignSelf: 'flex-start', paddingHorizontal: 12, height: 34, borderRadius: R.pill, justifyContent: 'center', backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
+        <Text style={{ color: C.text, fontSize: 12, fontWeight: '700' }}>Just this chapter</Text>
+      </Tap>
+    </View>
+  );
+}
+
+function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, defaultQuery, onLink, chapters, index, startNew, hasToken, finishedBook, showFinishedBook }: {
+  visible: boolean; onClose: () => void; link: HcLink | null; error?: HcSyncError | null; torrentId: number; hash?: string;
+  defaultQuery: string; onLink: (l: HcLink | null) => void; chapters: TBFile[]; index: number; startNew?: HcRange | null; hasToken?: boolean;
+  finishedBook?: { title: string; rating?: number; onRate: (star: number) => void } | null; showFinishedBook?: boolean;
+}) {
+  const count = chapters.length;
+  const chapterNames = useMemo(() => chapters.map(chapterTitle), [chapters]);
+  const current = Math.max(0, Math.min(Math.max(0, count - 1), index));
+  const creatingNew = !link || !!startNew;
   const [q, setQ] = useState(defaultQuery);
   const [results, setResults] = useState<HcBook[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState<number | null>(null);
+  const [unlinking, setUnlinking] = useState<'only' | 'remove' | null>(null);
+  const [whole, setWhole] = useState(true);
+  const [from, setFrom] = useState(current);
+  const [to, setTo] = useState(current);
+  const [editingRange, setEditingRange] = useState(false);
+  const [savingRange, setSavingRange] = useState(false);
+  const qRef = useRef(q); qRef.current = q;
+  const defaultQRef = useRef('');
+  const ratingBlock = finishedBook && showFinishedBook ? (
+    <View style={{ padding: 12, borderRadius: R.md, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 4 }}>
+      <Text style={[T.label, { color: C.accent }]}>Rate on Hardcover</Text>
+      <Text style={T.title}>{finishedBook.title}</Text>
+      <View style={{ marginLeft: -8 }}>
+        <Stars rating={finishedBook.rating} onRate={finishedBook.onRate} />
+      </View>
+    </View>
+  ) : null;
 
   const search = async (query = q) => {
     if (!query.trim()) return;
@@ -696,11 +835,64 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
     finally { setBusy(false); }
   };
 
-  useEffect(() => {
-    if (visible && !link) { setQ(defaultQuery); setResults(null); search(defaultQuery); }
-  }, [visible]);
+  const queryFor = (isWhole: boolean, f: number, t: number) =>
+    (!isWhole && f === t && chapterNames[f]) ? chapterNames[f] : defaultQuery;
 
-  if (link) {
+  const applyRange = (next: { whole: boolean; fromIndex: number; toIndex: number }) => {
+    const prevDefault = defaultQRef.current;
+    setWhole(next.whole); setFrom(next.fromIndex); setTo(next.toIndex);
+    if (creatingNew) {
+      const dq = queryFor(next.whole, next.fromIndex, next.toIndex);
+      if (qRef.current === prevDefault) { qRef.current = dq; setQ(dq); }
+      defaultQRef.current = dq;
+    }
+  };
+
+  const rangeFromLink = () => {
+    if (hasRange(link ?? undefined)) {
+      const ef = effectiveRange(link ?? undefined, count);
+      setWhole(false); setFrom(ef.fromIndex); setTo(ef.toIndex);
+    } else {
+      setWhole(true); setFrom(current); setTo(current);
+    }
+  };
+
+  useEffect(() => {
+    if (!visible) return;
+    setEditingRange(false);
+    setLinking(null);
+    setUnlinking(null);
+    if (creatingNew) {
+      const initial = startNew && hasRange(startNew) ? effectiveRange(startNew, count) : null;
+      if (initial) {
+        setWhole(false); setFrom(initial.fromIndex); setTo(initial.toIndex);
+        const dq = queryFor(false, initial.fromIndex, initial.toIndex);
+        defaultQRef.current = dq; qRef.current = dq; setQ(dq); setResults(null); void search(dq);
+      } else {
+        setWhole(true); setFrom(current); setTo(current);
+        defaultQRef.current = defaultQuery; qRef.current = defaultQuery; setQ(defaultQuery); setResults(null); void search(defaultQuery);
+      }
+    } else if (hasRange(link ?? undefined)) {
+      const ef = effectiveRange(link ?? undefined, count);
+      setWhole(false); setFrom(ef.fromIndex); setTo(ef.toIndex);
+    } else {
+      setWhole(true); setFrom(current); setTo(current);
+    }
+  }, [visible, torrentId, link?.userBookId, link?.fromIndex, link?.toIndex, startNew?.fromIndex, startNew?.toIndex, count]);
+
+  if (link && !startNew) {
+    const saveRange = async () => {
+      setSavingRange(true);
+      try {
+        const updated = await updateLinkRange(torrentId, whole ? null : { fromIndex: from, toIndex: to }, hash);
+        if (updated) { onLink(updated); toast('Range saved'); }
+        setEditingRange(false);
+      } catch (e: any) {
+        toast(e?.message ?? 'Could not save range', 'err');
+      } finally {
+        setSavingRange(false);
+      }
+    };
     return (
       <Sheet visible={visible} onClose={onClose} title="Tracking on Hardcover">
         <View style={{ paddingHorizontal: 20, gap: 14 }}>
@@ -715,14 +907,59 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
               </Text>
             </View>
           </View>
+          {count > 1 && (
+            <View style={{ gap: 10 }}>
+              <Text style={T.body}>{rangeSummary(link, count)}</Text>
+              {editingRange ? (
+                <>
+                  <RangeControls count={count} current={current} whole={whole} from={from} to={to} onChange={applyRange} />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button label="Save range" loading={savingRange} onPress={saveRange} style={{ flex: 1 }} />
+                    <Button kind="ghost" label="Cancel" onPress={() => { rangeFromLink(); setEditingRange(false); }} />
+                  </View>
+                </>
+              ) : (
+                <Button kind="ghost" icon="options-outline" label="Change range" onPress={() => { rangeFromLink(); setEditingRange(true); }} />
+              )}
+            </View>
+          )}
+          {ratingBlock}
           {error ? (
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.12)' }}>
               <Ionicons name="alert-circle" size={16} color={C.danger} />
               <Text style={{ color: C.text, flex: 1, fontSize: 13 }}>Last update to Hardcover failed: {error.message}</Text>
             </View>
           ) : null}
-          <Button kind="danger" icon="unlink-outline" label="Stop tracking this book"
-            onPress={async () => { await unlink(torrentId, hash); onLink(null); toast('Unlinked from Hardcover'); onClose(); }} />
+          <Button kind={hasToken ? 'ghost' : 'danger'} icon="unlink-outline" label={hasToken ? 'Unlink only' : 'Stop tracking this book'}
+            loading={unlinking === 'only'} disabled={!!unlinking}
+            onPress={async () => {
+              setUnlinking('only');
+              try { await unlink(torrentId, hash); onLink(null); toast('Unlinked from Hardcover'); onClose(); }
+              catch (e: any) { toast(e?.message ?? 'Could not unlink', 'err'); }
+              finally { setUnlinking(null); }
+            }} />
+          {hasToken ? (
+            <>
+              <Text style={T.small}>Unlink and remove from Hardcover also deletes its reading dates and rating there.</Text>
+              <Button kind="danger" icon="trash-outline" label="Unlink and remove from Hardcover"
+                loading={unlinking === 'remove'} disabled={!!unlinking}
+                onPress={async () => {
+                  if (!(await confirmAction('Remove from Hardcover?', `“${link.title}” will be deleted from your Hardcover shelves, with its reading dates and rating there. This cannot be undone.`, 'Remove'))) return;
+                  setUnlinking('remove');
+                  try {
+                    await deleteHardcoverBook(link.userBookId);
+                    await unlink(torrentId, hash);
+                    onLink(null);
+                    toast('Removed from Hardcover');
+                    onClose();
+                  } catch (e: any) {
+                    toast(e?.message ?? 'Could not remove from Hardcover', 'err');
+                  } finally {
+                    setUnlinking(null);
+                  }
+                }} />
+            </>
+          ) : null}
         </View>
       </Sheet>
     );
@@ -730,23 +967,30 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
 
   return (
     <Sheet visible={visible} onClose={onClose} title="Match on Hardcover">
-      <View style={{ paddingHorizontal: 20, marginBottom: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, height: 48 }}>
-          <Ionicons name="search" size={18} color={C.faint} />
-          <Input value={q} onChangeText={setQ} onSubmitEditing={() => search()} returnKeyType="search" placeholderTextColor={C.faint} accessibilityLabel="Search Hardcover"
-            placeholder="Search Hardcover" style={{ flex: 1, color: C.text, marginLeft: 8 }} />
-          {busy ? <ActivityIndicator color={C.accent} /> : null}
-        </View>
-      </View>
       <FlatList
         data={results ?? []}
         keyExtractor={(b) => String(b.id)}
-        style={{ maxHeight: 420 }}
+        style={{ maxHeight: 480 }}
+        ListHeaderComponent={(
+          <View style={{ paddingHorizontal: 20, marginBottom: 8, gap: 12 }}>
+            {ratingBlock}
+            {count > 1 && <RangeControls count={count} current={current} whole={whole} from={from} to={to} onChange={applyRange} />}
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, height: 48 }}>
+              <Ionicons name="search" size={18} color={C.faint} />
+              <Input value={q} onChangeText={(v) => { qRef.current = v; setQ(v); }} onSubmitEditing={() => search()} returnKeyType="search" placeholderTextColor={C.faint} accessibilityLabel="Search Hardcover"
+                placeholder="Search Hardcover" style={{ flex: 1, color: C.text, marginLeft: 8 }} />
+              {busy ? <ActivityIndicator color={C.accent} /> : null}
+            </View>
+          </View>
+        )}
         ListEmptyComponent={results && !busy ? <Text style={[T.body, { textAlign: 'center', padding: 24 }]}>No matches. Try the title only.</Text> : null}
         renderItem={({ item }) => (
           <Tap onPress={async () => {
             setLinking(item.id);
-            try { const l = await linkBook(torrentId, item, hash); onLink(l); toast('Marked Currently Reading on Hardcover'); onClose(); }
+            try {
+              const l = await linkBook(torrentId, item, hash, whole ? undefined : { fromIndex: from, toIndex: to });
+              onLink(l); toast('Marked Currently Reading on Hardcover'); onClose();
+            }
             catch (e: any) { toast(e.message, 'err'); }
             finally { setLinking(null); }
           }} scaleTo={0.99} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 }}>

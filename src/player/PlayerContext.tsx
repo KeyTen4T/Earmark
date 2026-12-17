@@ -5,10 +5,10 @@ import type { AudioPlayer } from 'expo-audio';
 import { TBTorrent, TBFile, chapterList, chapterTitle, getStreamUrl } from '../torbox';
 import { chapterAt, chapterBounds, type EmbeddedChapter } from '../chapters/embedded';
 import { fetchEmbeddedChapters } from '../chapters/fetch';
-import { loadProgress, saveProgress, saveMeta, loadSettings, saveSettings, loadEmbeddedChapters, saveEmbeddedChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
+import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadEmbeddedChapters, saveEmbeddedChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
 import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
-import { prettyName } from '../theme';
+import { prettyName } from '../titles';
 import { syncProgress } from '../hardcover';
 import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
 import { listeningAdvance, addListening, localDay, type ListenAnchor, type ListeningLog } from '../listening-log';
@@ -390,7 +390,18 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     // A real change of finished state stamps or clears the finish date on the book's metadata. It
     // only fires on the transition, so a book already finished on open keeps its stored date.
     const wasDone = finishedRef.current.id === c.book.id && finishedRef.current.done;
-    if (c.book.hash && finished !== wasDone) void saveMeta(c.book.hash, { finishedAt: finished ? now : undefined }).catch(() => {});
+    if (c.book.hash && finished !== wasDone) {
+      const hash = c.book.hash;
+      if (finished) {
+        const patch: BookMeta = { title: prettyName(c.book.name) };
+        if (c.meta.author) patch.author = c.meta.author;
+        void saveMeta(hash, { finishedAt: now })
+          .then(() => fillMissingMeta({ [hash]: patch }))
+          .catch(() => {});
+      } else {
+        void saveMeta(hash, { finishedAt: undefined, finished: undefined }).catch(() => {});
+      }
+    }
     finishedRef.current = { id: c.book.id, done: finished };
     void saveProgress(c.book.id, {
       fileId: c.chapters[c.index].id,

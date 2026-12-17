@@ -119,7 +119,7 @@ function readReadElsewhere(d: Record<string, unknown>): ReadElsewhere[] {
   const out: ReadElsewhere[] = [];
   for (const e of d.readElsewhere) {
     if (!isObj(e)) continue;
-    const source = e.source === 'hardcover' || e.source === 'goodreads' ? e.source : null;
+    const source = e.source === 'hardcover' || e.source === 'goodreads' || e.source === 'earmark' ? e.source : null;
     const id = typeof e.id === 'string' ? e.id : '';
     const title = typeof e.title === 'string' ? e.title : '';
     if (!id || !source || !title) continue;
@@ -291,6 +291,7 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   out.wishlist = stamp(device.wishlist, file.wishlist);
   out.readalong = stamp(device.readalong, file.readalong);
   out.hcLinks = stamp(device.hcLinks ?? {}, file.hcLinks ?? {});
+  out.readElsewhere = stamp(device.readElsewhere ?? {}, file.readElsewhere ?? {});
   out.settings = { value: file.settings.value, updated: now };
   out.ebookSearch = { value: file.ebookSearch.value, updated: now };
   // The listening log has no tombstones and is additive by device, so Replace simply takes the file's.

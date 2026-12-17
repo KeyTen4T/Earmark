@@ -4,6 +4,18 @@
 /** The fields the shelf needs from a finished book. Kept local so this module stays dependency-free. */
 export type ShelfBook = { finishedAt?: number };
 
+/** Book metadata fields needed to list a finished book whose torrent has left TorBox. */
+export type FinishedMeta = {
+  title?: string;
+  author?: string;
+  cover?: string;
+  finishedAt?: number;
+  rating?: number;
+  finished?: boolean;
+};
+
+export type GoneFinishedBook = { hash: string; meta: FinishedMeta };
+
 /** One heading on the shelf: a calendar year (null for undated books) with its books, newest first. */
 export type ShelfGroup<T extends ShelfBook> = {
   year: number | null;
@@ -26,6 +38,28 @@ export function bookFinishedAt(
   if (realAt(meta?.finishedAt)) return meta.finishedAt;
   if (progress?.finished && realAt(progress.updated)) return progress.updated;
   return undefined;
+}
+
+/**
+ * Finished books whose metadata remains after their torrent has left TorBox: every meta entry with a
+ * finish date or the legacy `finished` flag, whose hash is not in the current library or hidden list.
+ */
+export function finishedGoneBooks(
+  meta: Record<string, FinishedMeta>,
+  libraryHashes: string[],
+  hiddenHashes: string[],
+): GoneFinishedBook[] {
+  const inLibrary = new Set(libraryHashes.filter(Boolean).map((h) => h.toLowerCase()));
+  const hidden = new Set(hiddenHashes.filter(Boolean).map((h) => h.toLowerCase()));
+  const out: GoneFinishedBook[] = [];
+  for (const [key, m] of Object.entries(meta)) {
+    if (!m) continue;
+    const hash = key.toLowerCase();
+    if (inLibrary.has(hash) || hidden.has(hash)) continue;
+    if (!(realAt(m.finishedAt) || m.finished === true)) continue;
+    out.push({ hash, meta: m });
+  }
+  return out;
 }
 
 /** The finish date of a "read elsewhere" entry: its own `finishedAt`, and never an invented one. */

@@ -208,6 +208,35 @@ test('backup replace: Hardcover links re-stamped, device-only links tombstoned',
   assert.equal(out.hcLinks.h3.updated, 1000);
 });
 
+test('backup replace: read-elsewhere entries re-stamped, device-only entries tombstoned', () => {
+  const entry = (title: string): any => ({
+    value: { id: 'em:1', source: 'earmark', title },
+    updated: 5,
+  });
+  const device = { ...emptyDoc(), readElsewhere: { 'em:1': entry('Device'), 'em:2': entry('Only here') } };
+  const file = {
+    ...emptyDoc(),
+    readElsewhere: { 'em:1': entry('File'), 'em:3': { value: null, updated: 1 } },
+  };
+  const out = replaceDoc(device, file, 1000);
+  assert.equal(out.readElsewhere['em:1'].value?.title, 'File');
+  assert.equal(out.readElsewhere['em:1'].updated, 1000);
+  assert.equal(out.readElsewhere['em:2'].value, null);
+  assert.equal(out.readElsewhere['em:2'].updated, 1000);
+  assert.equal(out.readElsewhere['em:3'].value, null);
+  assert.equal(out.readElsewhere['em:3'].updated, 1000);
+});
+
+test('backup: an earmark-sourced read-elsewhere entry survives parse', () => {
+  const file = parseBackup({
+    app: 'earmark', kind: 'backup', version: 1,
+    data: { sync: {}, readElsewhere: [{ id: 'em:dune|frank herbert', source: 'earmark', title: 'Dune', author: 'Frank Herbert' }] },
+  });
+  assert.deepEqual(file.data.readElsewhere, [
+    { id: 'em:dune|frank herbert', source: 'earmark', title: 'Dune', author: 'Frank Herbert' },
+  ]);
+});
+
 test('backup: Replace keeps the finish date of a book that only had its progress time', () => {
   const file = parseBackup(buildBackup({
     sync: { v: 1, progress: { aa: { fileId: 1, chapterIndex: 0, chapterCount: 1, position: 9, duration: 9, finished: true, updated: 5000 } },

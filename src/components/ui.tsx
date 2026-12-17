@@ -436,8 +436,9 @@ export function Empty({ icon, title, body, action }: { icon: IconName; title: st
   );
 }
 
-let toastSetter: ((m: { text: string; kind: 'ok' | 'err' } | null) => void) | null = null;
-export const toast = (text: string, kind: 'ok' | 'err' = 'ok') => toastSetter?.({ text, kind });
+type ToastMessage = { text: string; kind: 'ok' | 'err'; onPress?: () => void };
+let toastSetter: ((m: ToastMessage | null) => void) | null = null;
+export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) => toastSetter?.({ text, kind, onPress });
 
 /** The app's yes/no confirmation: a native Alert on a phone, the window's own confirm on desktop. */
 export async function confirmAction(title: string, message: string, confirmLabel: string): Promise<boolean> {
@@ -449,7 +450,7 @@ export async function confirmAction(title: string, message: string, confirmLabel
 }
 
 export function ToastHost() {
-  const [msg, setMsg] = React.useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+  const [msg, setMsg] = React.useState<ToastMessage | null>(null);
   const y = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
   React.useEffect(() => {
@@ -458,22 +459,36 @@ export function ToastHost() {
       y.setValue(0);
       Animated.sequence([
         Animated.spring(y, { toValue: 1, useNativeDriver: true }),
-        Animated.delay(2600),
+        Animated.delay(m?.onPress ? 5500 : 2600),
         Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: true }),
       ]).start(() => setMsg(null));
     };
     return () => { toastSetter = null; };
   }, []);
   if (!msg) return null;
+  const cardStyle = {
+    backgroundColor: C.elevated, borderRadius: R.md, padding: 14, flexDirection: 'row' as const, gap: 10, alignItems: 'center' as const,
+    borderWidth: 1, borderColor: msg.kind === 'err' ? C.danger : C.line,
+  };
+  const content = (
+    <>
+      <Ionicons name={msg.kind === 'err' ? 'alert-circle' : 'checkmark-circle'} size={20} color={msg.kind === 'err' ? C.danger : C.good} />
+      <Text style={{ color: C.text, flex: 1, fontWeight: '600' }}>{msg.text}</Text>
+    </>
+  );
+  const onPress = msg.onPress;
   return (
-    <Animated.View pointerEvents="none" style={{
+    <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} style={{
       position: 'absolute', left: 16, right: 16, top: insets.top + 8, zIndex: 100, maxWidth: 520, alignSelf: 'center', width: '100%',
       opacity: y, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] }) }],
     }}>
-      <View style={{ backgroundColor: C.elevated, borderRadius: R.md, padding: 14, flexDirection: 'row', gap: 10, alignItems: 'center', borderWidth: 1, borderColor: msg.kind === 'err' ? C.danger : C.line }}>
-        <Ionicons name={msg.kind === 'err' ? 'alert-circle' : 'checkmark-circle'} size={20} color={msg.kind === 'err' ? C.danger : C.good} />
-        <Text style={{ color: C.text, flex: 1, fontWeight: '600' }}>{msg.text}</Text>
-      </View>
+      {onPress ? (
+        <Tap onPress={() => { setMsg(null); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
+          {content}
+        </Tap>
+      ) : (
+        <View style={cardStyle}>{content}</View>
+      )}
     </Animated.View>
   );
 }

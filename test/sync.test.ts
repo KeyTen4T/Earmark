@@ -324,3 +324,58 @@ test('hcLinks: round trip through stableStringify and docEquals, with tombstones
   assert.ok(docEquals(round, doc));
   assert.ok(docEquals(mergeDocs(doc, doc), doc));
 });
+
+// ---- readElsewhere: synced books finished elsewhere / marked read from Discover ----
+test('readElsewhere: parse keeps valid entries and tombstones and drops junk', () => {
+  const old = emptyDoc() as any;
+  delete old.readElsewhere;
+  assert.deepEqual(parseDoc(old).readElsewhere, {});
+  assert.deepEqual(emptyDoc().readElsewhere, {});
+  const parsed = parseDoc({
+    ...emptyDoc(),
+    readElsewhere: {
+      'em:dune|frank herbert': { value: { id: 'em:dune|frank herbert', source: 'earmark', title: 'Dune', author: 'Frank Herbert', rating: 4.5, finishedAt: 100 }, updated: 10 },
+      hc: { value: { id: 'hc:1', source: 'hardcover', title: 'Dune' }, updated: 10 },
+      tomb: { value: null, updated: 5 },
+      bad: { value: { id: 'x', source: 'other', title: 'X' }, updated: 5 },
+      noTitle: { value: { id: 'x', source: 'goodreads' }, updated: 5 },
+    },
+  });
+  assert.deepEqual(Object.keys(parsed.readElsewhere).sort(), ['em:dune|frank herbert', 'hc', 'tomb']);
+  assert.equal(parsed.readElsewhere['em:dune|frank herbert'].value?.source, 'earmark');
+  assert.equal(parsed.readElsewhere['em:dune|frank herbert'].value?.rating, 4.5);
+  assert.equal(parsed.readElsewhere.tomb.value, null);
+});
+
+test('readElsewhere: newer entry wins; newer tombstone wins and older loses', () => {
+  const entry = (title: string, updated: number): any => ({
+    value: { id: 'em:1', source: 'earmark', title }, updated,
+  });
+  const a = mk({ readElsewhere: { 'em:1': entry('Old', 10) } });
+  const b = mk({ readElsewhere: { 'em:1': entry('New', 20) } });
+  assert.equal(mergeDocs(a, b).readElsewhere['em:1'].value?.title, 'New');
+  assert.equal(mergeDocs(b, a).readElsewhere['em:1'].value?.title, 'New');
+
+  const deleted = mergeDocs(a, mk({ readElsewhere: { 'em:1': { value: null, updated: 20 } } }));
+  assert.equal(deleted.readElsewhere['em:1'].value, null);
+  const revived = mergeDocs(
+    mk({ readElsewhere: { 'em:1': { value: null, updated: 10 } } }),
+    mk({ readElsewhere: { 'em:1': entry('Back', 20) } }),
+  );
+  assert.equal(revived.readElsewhere['em:1'].value?.title, 'Back');
+});
+
+test('meta: parse keeps the legacy finished flag and clearing survives a merge', () => {
+  const parsed = parseDoc({
+    ...emptyDoc(),
+    meta: {
+      h: { value: { title: 'Old', finished: true }, updated: 5 },
+      junk: { value: { finished: 'yes' }, updated: 5 },
+    },
+  });
+  assert.equal(parsed.meta.h.value?.finished, true);
+  assert.equal(parsed.meta.junk.value?.finished, undefined);
+  const a = mk({ meta: { h: { value: { title: 'Old', finished: true }, updated: 10 } } });
+  const b = mk({ meta: { h: { value: { title: 'Old' }, updated: 20 } } });
+  assert.equal(mergeDocs(a, b).meta.h.value?.finished, undefined);
+});

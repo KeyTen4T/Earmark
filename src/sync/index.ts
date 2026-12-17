@@ -15,10 +15,12 @@ import {
   loadHiddenBooks, applyRemoteHidden, loadWishlist, applyRemoteWishlist,
   loadSettings, applyRemoteSettings, loadEbookSearchUrl, applyRemoteEbookSearch,
   loadStamps, loadAllReadalong, applyRemoteReadalong,
+  loadReadElsewhere, applyRemoteReadElsewhere,
   loadListeningLog, applyRemoteListening, loadListeningEstimate, applyRemoteListeningEstimate,
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
+import type { ReadElsewhere } from '../reading-history';
 
 export { onSyncApplied };
 
@@ -202,8 +204,8 @@ const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing 
 
 /** Local storage -> sync document. Progress is keyed by info-hash via the library list. */
 export async function buildLocalDoc(): Promise<SyncDoc> {
-  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, listening, estimate] = await Promise.all([
-    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadListeningLog(), loadListeningEstimate(),
+  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate] = await Promise.all([
+    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(),
   ]);
   const doc = emptyDoc();
 
@@ -255,6 +257,14 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
     if (!(key in doc.hcLinks) && !localLinkHashes.has(key)) doc.hcLinks[key] = { value: null, updated: stampAt(updated) };
   }
 
+  const readElsewhereIds = new Set(readElsewhere.map((e) => e.id));
+  for (const entry of readElsewhere) {
+    doc.readElsewhere[entry.id] = { value: entry, updated: stampAt(stamps.readElsewhere[entry.id]) };
+  }
+  for (const [id, updated] of Object.entries(stamps.readElsewhere)) {
+    if (!readElsewhereIds.has(id)) doc.readElsewhere[id] = { value: null, updated: stampAt(updated) };
+  }
+
   doc.listening = listening;
   doc.listeningEstimate = estimate;
 
@@ -293,6 +303,13 @@ async function applyMerged(merged: SyncDoc, local: SyncDoc): Promise<boolean> {
     hcEntries.push({ id, hash, value: e.value, updated: e.updated });
   }
   if (hcEntries.length) { await applyRemoteHcLinks(hcEntries); changed = true; }
+
+  const readElsewhereEntries: { id: string; value: ReadElsewhere | null; updated: number }[] = [];
+  for (const [id, e] of Object.entries(merged.readElsewhere)) {
+    if (id in local.readElsewhere && same(local.readElsewhere[id], e)) continue;
+    readElsewhereEntries.push({ id, value: e.value, updated: e.updated });
+  }
+  if (readElsewhereEntries.length) { await applyRemoteReadElsewhere(readElsewhereEntries); changed = true; }
 
   if (!same(local.settings, merged.settings)) { await applyRemoteSettings(merged.settings.value, merged.settings.updated); changed = true; }
   if (!same(local.ebookSearch, merged.ebookSearch)) { await applyRemoteEbookSearch(merged.ebookSearch.value, merged.ebookSearch.updated); changed = true; }

@@ -17,9 +17,11 @@ import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
   getApiKey, clearApiKey, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadSettings, takeCorruptKeys,
   loadUpdateCheckedAt, saveUpdateCheckedAt, loadDismissedUpdate, saveDismissedUpdate, loadLastVersion, saveLastVersion,
-  loadFavNarrators, saveFavNarrators, loadReadElsewhere,
+  loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany,
   Progress, BookMeta,
 } from './src/storage';
+import { fillOnlyMissing } from './src/meta-fill';
+import { prettyName } from './src/titles';
 import { checkForUpdate, startUpdate, clearInstalledUpdates, currentVersion, setKnownUpdate, fetchReleaseNotes } from './src/update';
 import { shouldAutoCheck, summary, notesToBlocks, whatsNewDecision, type NoteBlock } from './src/update-check';
 import { ADD_POLL_MS, NOT_WAITING, awaitAdded, settleAwaited, stillWaiting } from './src/library-poll';
@@ -88,6 +90,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const corruptChecked = useRef(false);
   const updateChecked = useRef(false);
   const hcReconciled = useRef(false);
+  const legacyFinishedChecked = useRef(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -197,7 +200,30 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 
   // Sync on first library load, and refresh the on-screen data whenever a sync cycle changes it.
   useEffect(() => { if (loaded) void syncNow(); }, [loaded]);
-  useEffect(() => onSyncApplied(() => { void refresh(true); loadProgress().then(setProgress); }), [refresh]);
+  useEffect(() => onSyncApplied(() => {
+    void refresh(true);
+    loadProgress().then(setProgress);
+    loadReadElsewhere().then(setReadElsewhere);
+  }), [refresh]);
+
+  // Once per app start, give books finished before finish dates existed a legacy `finished` flag
+  // (and a title/author if missing), so their shelf row survives the torrent leaving TorBox.
+  useEffect(() => {
+    if (!loaded || legacyFinishedChecked.current) return;
+    legacyFinishedChecked.current = true;
+    const patch: Record<string, BookMeta> = {};
+    for (const b of books) {
+      const hash = b.hash?.toLowerCase();
+      if (!hash) continue;
+      if (!progress[b.id]?.finished) continue;
+      const m = meta[hash];
+      if (typeof m?.finishedAt === 'number' && m.finishedAt > 0) continue;
+      const filled = fillOnlyMissing(m, { title: prettyName(b.name), ...(m?.author ? { author: m.author } : {}) });
+      patch[hash] = { ...filled, finished: true };
+    }
+    if (!Object.keys(patch).length) return;
+    void saveMetaMany(patch).then(setMeta).catch(() => {});
+  }, [loaded]);
 
   // One-time Hardcover catch-up for books already finished locally: after the first library and
   // progress load, quietly push their links to Read one at a time (if a token is set).
@@ -319,7 +345,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       </TabPane>
       <TabPane active={tab === 'search'}>
         <DiscoverScreen token={token} history={history} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
-          narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }} />
+          narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
+          readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} />
       </TabPane>
       <TabPane active={tab === 'sources'}>
         <SettingsScreen builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}

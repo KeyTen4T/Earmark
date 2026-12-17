@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, prettyName } from '../theme';
 import { Tap, Cover, Bar, Chip, ChipRow, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, saveProgress, saveReadElsewhere, removeReadElsewhere } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { formatBytes } from '../scrapers/template';
@@ -18,11 +18,12 @@ import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload } from '../downloads';
 import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { matchesLibrarySearch } from '../library-search';
-import { bookFinishedAt, entryFinishedAt, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
+import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
 import { syncRating, syncFinished } from '../hardcover';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
 import type { ReadElsewhere } from '../reading-history';
 import { ListeningStatsSheet } from './ListeningStats';
+import { Stars } from '../components/Stars';
 
 type Filter = 'all' | 'listening' | 'new' | 'done';
 
@@ -33,6 +34,7 @@ const CARD_PAD = 4;
 
 type FinishedItem =
   | { kind: 'book'; book: TBTorrent; finishedAt?: number }
+  | { kind: 'gone'; hash: string; meta: BookMeta; finishedAt?: number }
   | { kind: 'elsewhere'; entry: ReadElsewhere; finishedAt?: number };
 
 /** One row of the virtualised list: a heading, a row of grid cards, or one finished-shelf row. */
@@ -77,6 +79,7 @@ export function LibraryScreen(props: {
   useEffect(() => { if (props.addRequest) setAddOpen(true); }, [props.addRequest]);
   const [menu, setMenu] = useState<TBTorrent | null>(null);
   const [elsewhereMenu, setElsewhereMenu] = useState<ReadElsewhere | null>(null);
+  const [goneMenu, setGoneMenu] = useState<{ hash: string; meta: BookMeta } | null>(null);
   const [coverFor, setCoverFor] = useState<TBTorrent | null>(null);
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
   const [showStuck, setShowStuck] = useState(false);
@@ -144,7 +147,17 @@ export function LibraryScreen(props: {
     };
     await saveProgress(b.id, p);
     props.onProgress({ ...progress, [b.id]: p });
-    if (b.hash) props.onMeta(await saveMeta(b.hash, { finishedAt: finished ? Date.now() : undefined }));
+    if (b.hash) {
+      if (finished) {
+        await saveMeta(b.hash, { finishedAt: Date.now() });
+        const namePatch: BookMeta = { title: prettyName(b.name) };
+        const author = meta[b.hash.toLowerCase()]?.author;
+        if (author) namePatch.author = author;
+        props.onMeta(await fillMissingMeta({ [b.hash.toLowerCase()]: namePatch }));
+      } else {
+        props.onMeta(await saveMeta(b.hash, { finishedAt: undefined, finished: undefined }));
+      }
+    }
     syncAfterProgress(true);
     void syncFinished(b.id, finished, b.hash);
     toast(finished ? 'Marked as finished' : 'Marked as not finished');
@@ -172,6 +185,17 @@ export function LibraryScreen(props: {
     setElsewhereMenu(null);
     await removeReadElsewhere(e.id);
     props.onReadElsewhere(props.readElsewhere.filter((x) => x.id !== e.id));
+    toast('Removed from shelf');
+  };
+
+  // Gone-from-TorBox finished books keep their metadata; rating writes the same meta record.
+  const rateGone = async (hash: string, star: number) => {
+    const next = ratingAfterTap(meta[hash]?.rating, star);
+    props.onMeta(await saveMeta(hash, { rating: next }));
+  };
+  const removeGone = async (g: { hash: string; meta: BookMeta }) => {
+    setGoneMenu(null);
+    props.onMeta(await saveMeta(g.hash, { finishedAt: undefined, finished: undefined, rating: undefined }));
     toast('Removed from shelf');
   };
 
@@ -204,18 +228,26 @@ export function LibraryScreen(props: {
     () => (q ? filtered.filter((b) => matchesLibrarySearch(b.name, meta[b.hash?.toLowerCase()], q)) : filtered),
     [filtered, meta, q],
   );
-  // The Finished chip shows the shelf: finished library books and "read elsewhere" entries together,
-  // in the same year groups. Elsewhere entries appear only here, never in the other filters or counts.
+  const goneFinished = useMemo(
+    () => finishedGoneBooks(meta, props.books.map((b) => b.hash ?? ''), hiddenHashes),
+    [meta, props.books, hiddenHashes],
+  );
+  // The Finished chip shows the shelf: finished library books, gone-from-TorBox books whose metadata
+  // remains, and "read elsewhere" entries together, in the same year groups.
   const finishedGroups = useMemo(() => {
     if (filter !== 'done') return [];
     const bookItems: FinishedItem[] = shown.map((book) => ({
       kind: 'book', book, finishedAt: bookFinishedAt(meta[book.hash?.toLowerCase() ?? ''], progress[book.id]),
     }));
+    const ql = q.toLowerCase();
+    const goneItems: FinishedItem[] = goneFinished
+      .filter(({ meta: gm }) => !q || `${gm.title ?? ''} ${gm.author ?? ''}`.toLowerCase().includes(ql))
+      .map(({ hash, meta: gm }) => ({ kind: 'gone', hash, meta: gm, finishedAt: bookFinishedAt(gm) }));
     const entryItems: FinishedItem[] = props.readElsewhere
       .filter((e) => !q || `${e.title} ${e.author ?? ''}`.toLowerCase().includes(q.toLowerCase()))
       .map((entry) => ({ kind: 'elsewhere', entry, finishedAt: entryFinishedAt(entry) }));
-    return shelfGroups([...bookItems, ...entryItems]);
-  }, [filter, shown, meta, progress, props.readElsewhere, q]);
+    return shelfGroups([...bookItems, ...goneItems, ...entryItems]);
+  }, [filter, shown, meta, progress, props.readElsewhere, q, goneFinished]);
   const finishedCount = finishedGroups.reduce((n, g) => n + g.books.length, 0);
 
   // Two covers across on a phone; on desktop as many ~190px covers as fit. Measure the list itself
@@ -259,7 +291,9 @@ export function LibraryScreen(props: {
   // the finished shelf. A single FlatList with numColumns={1} then renders whatever the filter needs.
   const rows = useMemo<Row[]>(() => {
     if (filter === 'done') {
-      return finishedRows(finishedGroups, (item) => (item.kind === 'book' ? `b${item.book.id}` : item.entry.id)) as Row[];
+      return finishedRows(finishedGroups, (item) =>
+        item.kind === 'book' ? `b${item.book.id}` : item.kind === 'gone' ? `g${item.hash}` : item.entry.id,
+      ) as Row[];
     }
     return cardRows(shown, cols) as Row[];
   }, [filter, finishedGroups, shown, cols]);
@@ -287,6 +321,12 @@ export function LibraryScreen(props: {
                 onMenu={() => setMenu(e.book)}
                 onRate={(star) => rate(e.book, star)} />
             </FadeIn>
+          ) : e.kind === 'gone' ? (
+            <FadeIn index={row.index} delay={80}>
+              <GoneRow meta={e.meta} finishedAt={e.finishedAt}
+                onMenu={() => setGoneMenu({ hash: e.hash, meta: e.meta })}
+                onRate={(star) => rateGone(e.hash, star)} />
+            </FadeIn>
           ) : (
             <FadeIn index={row.index} delay={80}>
               <ElsewhereRow entry={e.entry} onMenu={() => setElsewhereMenu(e.entry)} onRate={(star) => rateElsewhere(e.entry, star)} />
@@ -308,7 +348,7 @@ export function LibraryScreen(props: {
   };
 
   const loaded = props.loaded;
-  const nothing = books.length === 0 && props.readElsewhere.length === 0;
+  const nothing = books.length === 0 && props.readElsewhere.length === 0 && goneFinished.length === 0;
 
   const header = !loaded ? (
     <View style={{ paddingHorizontal: 20 }}>
@@ -541,6 +581,15 @@ export function LibraryScreen(props: {
         )}
       </Sheet>
 
+      <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'}>
+        {goneMenu && (
+          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+            <Text style={T.small}>Finished book · not in your TorBox library, so there is nothing to play.</Text>
+            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu)} />
+          </View>
+        )}
+      </Sheet>
+
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
       {editFor && <EditDetailsSheet visible onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
@@ -752,6 +801,50 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
 }
 
 /**
+ * A finished book whose torrent has left TorBox: cover, title, author, finish date and stars remain
+ * from its synced metadata. Tapping does nothing (not playable); the stars and options still work.
+ */
+function GoneRow({ meta, finishedAt, onMenu, onRate }: {
+  meta: BookMeta;
+  finishedAt?: number;
+  onMenu: () => void;
+  onRate: (star: number) => void;
+}) {
+  const title = meta.title ?? 'Untitled';
+  const bits = [title];
+  if (meta.author) bits.push(meta.author);
+  if (finishedAt) bits.push(`finished ${formatFinishedDate(finishedAt)}`);
+  if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
+  bits.push('Not in TorBox');
+  return (
+    <Tap onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
+      hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: R.lg, backgroundColor: C.surface, marginBottom: 8 }}>
+      <Cover title={title} uri={meta.cover} size={56} radius={R.sm} />
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text numberOfLines={1} style={[T.title, { fontSize: 15, flex: 1 }]}>{title}</Text>
+          <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
+            <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>Not in TorBox</Text>
+          </View>
+        </View>
+        {meta.author || finishedAt ? (
+          <Text numberOfLines={1} style={T.small}>
+            {[meta.author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+        <View style={{ marginLeft: -8, marginTop: -4, marginBottom: -6 }}>
+          <Stars rating={meta.rating} onRate={onRate} />
+        </View>
+      </View>
+      <Tap onPress={(e) => { e.stopPropagation(); onMenu(); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Options for ${title}`} style={{ padding: 6 }}>
+        <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
+      </Tap>
+    </Tap>
+  );
+}
+
+/**
  * One "read elsewhere" book on the finished shelf: the same shape as a library row, plus a small
  * "Read elsewhere" label. Tapping the row does nothing (there is nothing to play); the stars and the
  * options button still work.
@@ -787,20 +880,3 @@ function ElsewhereRow({ entry, onMenu, onRate }: {
   );
 }
 
-/** Five stars showing a 0.5–5 rating; a tap on one sets the rating through the shelf rule. */
-function Stars({ rating, onRate }: { rating?: number; onRate: (star: number) => void }) {
-  return (
-    <View style={{ flexDirection: 'row' }}>
-      {[1, 2, 3, 4, 5].map((n) => {
-        const name: IconName = rating != null && rating >= n ? 'star' : rating != null && rating >= n - 0.5 ? 'star-half' : 'star-outline';
-        return (
-          <Tap key={n} onPress={(e) => { e.stopPropagation(); onRate(n); }} hitSlop={4} scaleTo={0.82}
-            accessibilityLabel={`Rate ${n} star${n === 1 ? '' : 's'}`}
-            style={{ width: 36, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={name} size={20} color={name === 'star-outline' ? C.faint : C.accent} />
-          </Tap>
-        );
-      })}
-    </View>
-  );
-}

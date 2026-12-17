@@ -67,13 +67,14 @@ export type SyncStamps = {
   ebookSearch: number;
   readalong: Record<string, number>;
   hcLinks: Record<string, number>;
+  readElsewhere: Record<string, number>;
 };
 export async function loadStamps(): Promise<SyncStamps> {
   const s = await getJSON<Partial<SyncStamps>>('sync_stamps', {});
   return {
     meta: s.meta ?? {}, hidden: s.hidden ?? {}, wishlist: s.wishlist ?? {},
     settings: s.settings ?? 0, ebookSearch: s.ebookSearch ?? 0, readalong: s.readalong ?? {},
-    hcLinks: s.hcLinks ?? {},
+    hcLinks: s.hcLinks ?? {}, readElsewhere: s.readElsewhere ?? {},
   };
 }
 export const saveStamps = (s: SyncStamps) => setJSON('sync_stamps', s);
@@ -156,8 +157,9 @@ export async function saveEmbeddedChapters(hash: string, fileId: number, chapter
 // ---- Book metadata (cover/author) remembered from search, keyed by info-hash ----
 // coverChecked: when a cover lookup last found nothing (ms), so it isn't repeated on every refresh.
 // finishedAt: ms epoch the book was marked finished; cleared when it is un-finished. rating: the
-// user's own 0.5–5 half-star rating, or absent. Both ride the same meta stamp as the other fields.
-export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number };
+// user's own 0.5–5 half-star rating, or absent. finished: legacy marker for a book finished before
+// finish dates were stored; cleared when it is un-finished. All ride the same meta stamp.
+export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number; finished?: boolean };
 export const loadMeta = () => getJSON<Record<string, BookMeta>>('meta', {});
 export const saveMeta = (hash: string, m: BookMeta) => saveMetaMany({ [hash]: m });
 
@@ -220,8 +222,8 @@ export async function applyRemoteMeta(entries: { hash: string; value: BookMeta |
       if (e.value === null) delete all[key];
       else {
         // Fields the other device has no value for keep the local one (a cover found here, say), except
-        // the finish date and rating: those are cleared by hand, so the winning record decides them.
-        const { finishedAt: _f, rating: _r, ...kept } = all[key] ?? {};
+        // the finish date, finished flag and rating: those are cleared by hand, so the winning record decides them.
+        const { finishedAt: _f, rating: _r, finished: _done, ...kept } = all[key] ?? {};
         all[key] = { ...kept, ...e.value };
       }
       stamps.meta[key] = e.updated;
@@ -423,19 +425,102 @@ export async function clearReadalongServer() {
 export const loadFavNarrators = () => getJSON<string[]>('fav_narrators', []);
 export const saveFavNarrators = (list: string[]) => setJSON('fav_narrators', list);
 
-// ---- Books finished elsewhere (imported from Hardcover or a Goodreads export). Device-local: the sync
-// document never carries them, but a full backup does and a setup file does not. `read_elsewhere_removed`
+// ---- Books finished elsewhere (imported from Hardcover/Goodreads, or marked read in Discover from
+// Earmark). Synced by id; a full backup carries them and a setup file does not. `read_elsewhere_removed`
 // remembers ids the user took off the shelf, so re-importing the same source does not bring them back.
 export const loadReadElsewhere = () => getJSON<ReadElsewhere[]>('read_elsewhere', []);
-export const saveReadElsewhere = (list: ReadElsewhere[]) => setJSON('read_elsewhere', list);
 export const loadRemovedReadElsewhere = () => getJSON<string[]>('read_elsewhere_removed', []);
 export const saveRemovedReadElsewhere = (ids: string[]) => setJSON('read_elsewhere_removed', ids);
+
+const sameReadEntry = (a: ReadElsewhere, b: ReadElsewhere) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Saves the whole list, stamping only entries added, edited or removed, and emitting a local change. */
+export async function saveReadElsewhere(list: ReadElsewhere[]) {
+  await serial(async () => {
+    const [before, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+    const beforeById = new Map(before.map((e) => [e.id, e]));
+    const afterIds = new Set(list.map((e) => e.id));
+    const stamps = await loadStamps();
+    const now = Date.now();
+    let changed = false;
+    for (const e of list) {
+      const old = beforeById.get(e.id);
+      if (!old || !sameReadEntry(old, e)) { stamps.readElsewhere[e.id] = now; changed = true; }
+    }
+    for (const id of beforeById.keys()) {
+      if (!afterIds.has(id)) { stamps.readElsewhere[id] = now; changed = true; }
+    }
+    // Putting an entry back on the shelf cancels an earlier removal tombstone.
+    const nextRemoved = removed.filter((id) => !afterIds.has(id));
+    await setJSON('read_elsewhere', list);
+    if (nextRemoved.length !== removed.length) await saveRemovedReadElsewhere(nextRemoved);
+    if (changed) { await saveStamps(stamps); emitLocalChange(); }
+  });
+}
+
+/** Adds or replaces one entry, clears any removal tombstone for it and emits a local change. */
+export async function addReadElsewhere(entry: ReadElsewhere): Promise<ReadElsewhere[]> {
+  let next: ReadElsewhere[] = [];
+  await serial(async () => {
+    const [list, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+    const i = list.findIndex((e) => e.id === entry.id);
+    next = i >= 0 ? list.map((e) => (e.id === entry.id ? entry : e)) : [...list, entry];
+    const nextRemoved = removed.filter((id) => id !== entry.id);
+    if (nextRemoved.length !== removed.length) await saveRemovedReadElsewhere(nextRemoved);
+    const stamps = await loadStamps();
+    stamps.readElsewhere[entry.id] = Date.now();
+    await setJSON('read_elsewhere', next);
+    await saveStamps(stamps);
+    emitLocalChange();
+  });
+  return next;
+}
+
 /** Takes one entry off the shelf and remembers its id, so a later import does not restore it. */
 export async function removeReadElsewhere(id: string) {
   await serial(async () => {
     const [list, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
-    await saveReadElsewhere(list.filter((e) => e.id !== id));
-    if (!removed.includes(id)) await saveRemovedReadElsewhere([...removed, id]);
+    const next = list.filter((e) => e.id !== id);
+    const added = !removed.includes(id);
+    const nextRemoved = added ? [...removed, id] : removed;
+    const stamps = await loadStamps();
+    stamps.readElsewhere[id] = Date.now();
+    await setJSON('read_elsewhere', next);
+    if (added) await saveRemovedReadElsewhere(nextRemoved);
+    await saveStamps(stamps);
+    emitLocalChange();
+  });
+}
+
+/** Applies synced read-elsewhere entries/tombstones, skipping entries with a newer local stamp. */
+export async function applyRemoteReadElsewhere(entries: { id: string; value: ReadElsewhere | null; updated: number }[]) {
+  if (!entries.length) return;
+  await serial(async () => {
+    const [list, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+    const stamps = await loadStamps();
+    let next = [...list];
+    let nextRemoved = [...removed];
+    let changed = false;
+    let removedChanged = false;
+    for (const e of entries) {
+      if (!shouldApplyRemoteStamp(stamps.readElsewhere[e.id], e.updated)) continue;
+      if (e.value === null) {
+        next = next.filter((x) => x.id !== e.id);
+        if (!nextRemoved.includes(e.id)) { nextRemoved.push(e.id); removedChanged = true; }
+      } else {
+        const i = next.findIndex((x) => x.id === e.id);
+        next = i >= 0 ? next.map((x) => (x.id === e.id ? e.value! : x)) : [...next, e.value];
+        const filtered = nextRemoved.filter((id) => id !== e.id);
+        if (filtered.length !== nextRemoved.length) { nextRemoved = filtered; removedChanged = true; }
+      }
+      stamps.readElsewhere[e.id] = e.updated;
+      changed = true;
+    }
+    if (changed) {
+      await setJSON('read_elsewhere', next);
+      if (removedChanged) await saveRemovedReadElsewhere(nextRemoved);
+      await saveStamps(stamps);
+    }
   });
 }
 

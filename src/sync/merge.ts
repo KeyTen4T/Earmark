@@ -3,6 +3,7 @@
 // it runs under the plain Node test runner (test/sync.test.ts).
 
 import type { ReadalongRecord } from '../readalong/anchors';
+import type { ReadElsewhere, ReadSource } from '../reading-history';
 import { decodeSeekMap } from '../readalong/mp3seek';
 import { parseListening, mergeListening, parseListeningEstimate, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from '../listening-log';
 
@@ -18,7 +19,7 @@ export type ProgressRecord = {
   finished?: boolean;
 };
 
-export type MetaFields = { title?: string; author?: string; narrator?: string; cover?: string; finishedAt?: number; rating?: number };
+export type MetaFields = { title?: string; author?: string; narrator?: string; cover?: string; finishedAt?: number; rating?: number; finished?: boolean };
 
 /** Mirrors HcLink in ../hardcover; repeated here so merge stays dependency-free. */
 export type HcLink = {
@@ -35,6 +36,9 @@ export type HcLink = {
   lastSyncedAt?: number;
   finished?: boolean;
   hash?: string;
+  /** Inclusive range of torrent file indexes linked to this book; absent means the whole torrent. */
+  fromIndex?: number;
+  toIndex?: number;
 };
 
 /** Mirrors CatalogBook in ../catalog; repeated here so merge stays dependency-free. */
@@ -79,6 +83,11 @@ export type SyncDoc = {
    */
   hcLinks: Record<string, Stamped<HcLink>>;
   /**
+   * Books finished elsewhere, keyed by their stable ReadElsewhere id; `value: null` is the tombstone
+   * for a removed entry so a removal survives the merge.
+   */
+  readElsewhere: Record<string, Stamped<ReadElsewhere>>;
+  /**
    * Per-device listening log: `{ [deviceId]: { ['YYYY-MM-DD']: { [torrentId]: { book, wall } } } }`.
    * Another top-level key like ebookSearch: older versions carry unknown keys through untouched.
    */
@@ -95,7 +104,7 @@ export function emptyDoc(): SyncDoc {
   return {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
     settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
-    hcLinks: {}, listening: {}, listeningEstimate: null,
+    hcLinks: {}, readElsewhere: {}, listening: {}, listeningEstimate: null,
   };
 }
 
@@ -124,11 +133,12 @@ function metaFields(v: Record<string, unknown>): MetaFields {
   if (typeof v.cover === 'string') out.cover = v.cover;
   if (typeof v.finishedAt === 'number' && Number.isFinite(v.finishedAt) && v.finishedAt > 0) out.finishedAt = v.finishedAt;
   if (typeof v.rating === 'number' && Number.isFinite(v.rating)) out.rating = v.rating;
+  if (typeof v.finished === 'boolean') out.finished = v.finished;
   return out;
 }
 
 /** Validates a Hardcover link's shape; returns null (dropped) when bookId/userBookId are not numeric. */
-function hcLinkFields(v: Record<string, unknown>): HcLink | null {
+export function hcLinkFields(v: Record<string, unknown>): HcLink | null {
   if (typeof v.bookId !== 'number' || !Number.isFinite(v.bookId)) return null;
   if (typeof v.userBookId !== 'number' || !Number.isFinite(v.userBookId)) return null;
   const out: HcLink = {
@@ -146,6 +156,22 @@ function hcLinkFields(v: Record<string, unknown>): HcLink | null {
   if (typeof v.lastSyncedAt === 'number' && Number.isFinite(v.lastSyncedAt)) out.lastSyncedAt = v.lastSyncedAt;
   if (typeof v.finished === 'boolean') out.finished = v.finished;
   if (typeof v.hash === 'string' && v.hash) out.hash = v.hash.toLowerCase();
+  if (typeof v.fromIndex === 'number' && Number.isInteger(v.fromIndex) && v.fromIndex >= 0) out.fromIndex = v.fromIndex;
+  if (typeof v.toIndex === 'number' && Number.isInteger(v.toIndex) && v.toIndex >= 0) out.toIndex = v.toIndex;
+  return out;
+}
+
+/** Validates a read-elsewhere entry's shape; returns null (dropped) when it is malformed. */
+export function readElsewhereFields(v: Record<string, unknown>): ReadElsewhere | null {
+  const id = typeof v.id === 'string' ? v.id : '';
+  const title = typeof v.title === 'string' ? v.title : '';
+  const source: ReadSource | null = v.source === 'hardcover' || v.source === 'goodreads' || v.source === 'earmark' ? v.source : null;
+  if (!id || !source || !title) return null;
+  const out: ReadElsewhere = { id, source, title };
+  if (typeof v.author === 'string' && v.author) out.author = v.author;
+  if (typeof v.cover === 'string' && v.cover) out.cover = v.cover;
+  if (typeof v.finishedAt === 'number' && Number.isFinite(v.finishedAt) && v.finishedAt > 0) out.finishedAt = v.finishedAt;
+  if (typeof v.rating === 'number' && Number.isFinite(v.rating) && v.rating >= 0.5) out.rating = v.rating;
   return out;
 }
 
@@ -256,6 +282,15 @@ export function parseDoc(raw: unknown): SyncDoc {
       doc.hcLinks[k] = { value: link, updated: num(val.updated) };
     }
   }
+  if (isObj(raw.readElsewhere)) {
+    for (const [key, val] of Object.entries(raw.readElsewhere)) {
+      if (!isObj(val)) continue;
+      if (val.value === null) { doc.readElsewhere[key] = { value: null, updated: num(val.updated) }; continue; }
+      const entry = isObj(val.value) ? readElsewhereFields(val.value) : null;
+      if (!entry) continue; // malformed record: drop rather than throw
+      doc.readElsewhere[key] = { value: entry, updated: num(val.updated) };
+    }
+  }
   // Malformed devices, days or leaves are dropped; a missing key leaves the empty log.
   doc.listening = parseListening(raw.listening);
   doc.listeningEstimate = parseListeningEstimate(raw.listeningEstimate);
@@ -293,7 +328,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'listening', 'listeningEstimate']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'listening', 'listeningEstimate']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -307,6 +342,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.ebookSearch = newerEbookSearch(a.ebookSearch, b.ebookSearch);
   out.readalong = mergeStamped(a.readalong, b.readalong);
   out.hcLinks = mergeStamped(a.hcLinks ?? {}, b.hcLinks ?? {});
+  out.readElsewhere = mergeStamped(a.readElsewhere ?? {}, b.readElsewhere ?? {});
   out.listening = mergeListening(a.listening ?? {}, b.listening ?? {});
   out.listeningEstimate = mergeListeningEstimates(a.listeningEstimate ?? null, b.listeningEstimate ?? null);
 

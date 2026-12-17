@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mapHardcoverHistory, parseFinishedDate, planReadingImport, sameLibraryBook,
+  mapHardcoverHistory, parseFinishedDate, planReadingImport, sameLibraryBook, earmarkEntryId,
   type ReadElsewhere,
 } from '../src/reading-history';
 
@@ -99,4 +99,9 @@ test('reading history: a Hardcover finish date parses as a local day', () => {
   assert.equal(parseFinishedDate(undefined), undefined);
   assert.equal(parseFinishedDate('nonsense'), undefined);
   assert.deepEqual(mapHardcoverHistory('nope'), []);
+});
+
+test('reading history: mark-as-read ids are stable for title and author casing/punctuation', () => {
+  assert.equal(earmarkEntryId('Dune: Messiah', 'Frank Herbert'), 'em:dune messiah|frank herbert');
+  assert.equal(earmarkEntryId('  dune—messiah ', 'FRANK  HERBERT'), 'em:dune messiah|frank herbert');
 });

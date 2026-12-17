@@ -16,10 +16,12 @@ import { saveMeta } from '../storage';
 import { CatalogSearch } from './CatalogSearch';
 import { useLayout } from '../layout';
 import type { HistoryItem } from '../recommend';
+import { MarkReadSheet } from '../components/MarkReadSheet';
+import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
 
-type Props = { token: string; history: HistoryItem[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void };
+type Props = { token: string; history: HistoryItem[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void };
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
@@ -41,6 +43,7 @@ export function DiscoverScreen(props: Props) {
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1, display: mode === 'catalog' ? 'flex' : 'none' }}>
         <CatalogSearch modeToggle={modeToggle} bottomPad={props.bottomPad} history={props.history} goSettings={props.goSources}
+          readElsewhere={props.readElsewhere} onReadElsewhere={props.onReadElsewhere}
           onFindInSources={(q) => { setSeed({ q, n: Date.now() }); setMode('sources'); }} />
       </View>
       <View style={{ flex: 1, display: mode === 'sources' ? 'flex' : 'none' }}>
@@ -50,7 +53,7 @@ export function DiscoverScreen(props: Props) {
   );
 }
 
-function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, narrators, onNarrators, modeToggle, seed }: Props & {
+function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, narrators, onNarrators, modeToggle, seed, readElsewhere, onReadElsewhere }: Props & {
   modeToggle: React.ReactNode; seed: { q: string; n: number } | null; // seed: a search handed over from the catalogue
 }) {
   const insets = useSafeAreaInsets();
@@ -63,6 +66,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   const [cached, setCached] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState<Record<string, AddState>>({});
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [markOpen, setMarkOpen] = useState(false);
   const [searched, setSearched] = useState('');
   const run = useRef(0);
   const fetchedDetails = useRef(new Set<string>());
@@ -293,13 +297,13 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
         }
         renderItem={({ item: r, index }) => (
           <FadeIn index={index} style={listCols > 1 ? { flex: 1 } : undefined}>
-            <ResultRow r={r} cached={!!r.infoHash && cached.has(r.infoHash)} favourite={resultFavourites(r.narrator, narrators).length > 0} state={adding[r.id]} onAdd={() => add(r)} onPress={() => { preview.stop(); setDetailId(r.id); }} />
+            <ResultRow r={r} cached={!!r.infoHash && cached.has(r.infoHash)} favourite={resultFavourites(r.narrator, narrators).length > 0} state={adding[r.id]} onAdd={() => add(r)} onPress={() => { preview.stop(); setMarkOpen(false); setDetailId(r.id); }} />
           </FadeIn>
         )}
       />
       <StickyBar y={y} title={searched ? `“${searched}”` : 'Discover'} />
 
-      <Sheet visible={!!detail} onClose={() => { preview.stop(); setDetailId(null); }}>
+      <Sheet visible={!!detail} onClose={() => { preview.stop(); setMarkOpen(false); setDetailId(null); }}>
         {detail && (
           <View style={{ paddingHorizontal: 20, paddingTop: 4, gap: 16 }}>
             <View style={{ flexDirection: 'row', gap: 16 }}>
@@ -351,9 +355,18 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
             ) : canPreview(detail, !!detail.infoHash && cached.has(detail.infoHash)) ? (
               <Button kind="ghost" icon="play" label="Preview narrator" onPress={() => startPreview(detail)} />
             ) : null}
+            {detail.title && detail.author ? (() => {
+              const already = readElsewhere.some((e) => e.id === earmarkEntryId(detail.title, detail.author));
+              return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
+                disabled={already} onPress={() => setMarkOpen(true)} />;
+            })() : null}
           </View>
         )}
       </Sheet>
+      {markOpen && detail && detail.title && detail.author && (
+        <MarkReadSheet visible book={{ title: detail.title, author: detail.author, cover: detail.cover }}
+          onClose={() => setMarkOpen(false)} onSaved={onReadElsewhere} />
+      )}
     </View>
   );
 }

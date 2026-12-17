@@ -5,9 +5,9 @@
 import { cleanBookTitle } from './ratings-match';
 import { normalizeRating } from './shelf';
 
-export type ReadSource = 'hardcover' | 'goodreads';
+export type ReadSource = 'hardcover' | 'goodreads' | 'earmark';
 
-/** One book finished elsewhere. `id` is stable per source, e.g. `hc:123` or `gr:456`. */
+/** One book finished elsewhere. `id` is stable per source, e.g. `hc:123`, `gr:456` or `em:title|author`. */
 export type ReadElsewhere = {
   id: string;
   source: ReadSource;
@@ -32,6 +32,11 @@ const normalise = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 const titleKey = (s: string) => normalise(cleanBookTitle(s));
+
+/** The stable id for a book marked read from Discover without TorBox. */
+export function earmarkEntryId(title: string, author?: string): string {
+  return `em:${normalise(title)}|${normalise(author ?? '')}`;
+}
 
 /** Author surnames, lowercased, from "A, B" / "A & B" / "A and B" / "A/B". */
 function surnames(author?: string): string[] {

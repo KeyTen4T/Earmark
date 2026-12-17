@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bookFinishedAt, clampRating, formatFinishedDate, normalizeRating, ratingAfterTap, shelfGroups,
+  bookFinishedAt, clampRating, finishedGoneBooks, formatFinishedDate, normalizeRating, ratingAfterTap, shelfGroups,
 } from '../src/shelf';
 
 // Dates are built from local components so the assertions hold whatever timezone the runner is in.
@@ -85,4 +85,18 @@ test('shelf: the undated group keeps its input order and is absent when there ar
   assert.equal(groups.length, 1);
   assert.equal(groups[0].year, 2026);
   assert.deepEqual(shelfGroups([{ id: 9 }, { id: 8 }]).map((g) => g.books.map((b) => b.id)), [[9, 8]]);
+});
+
+test('shelf: gone-from-TorBox finished books come from meta with a date or legacy flag', () => {
+  const meta = {
+    goneDate: { title: 'Gone Dated', finishedAt: at(2025, 2, 4) },
+    goneFlag: { title: 'Gone Old', finished: true },
+    inLibrary: { title: 'Still Here', finishedAt: at(2025, 2, 4) },
+    hidden: { title: 'Hidden', finishedAt: at(2025, 2, 4) },
+    unfinished: { title: 'Reading', rating: 4 },
+  };
+  const got = finishedGoneBooks(meta, ['INLIBRARY'], ['hidden']);
+  assert.deepEqual(got.map((g) => g.hash), ['gonedate', 'goneflag']);
+  assert.equal(got[0].meta.title, 'Gone Dated');
+  assert.equal(got[1].meta.finished, true);
 });
