@@ -14,7 +14,32 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.22** (17 Dec): Hardcover progress landed where Hardcover does not show it.
+- **Current release: 1.3.23** (17 Dec): Hardcover for books inside an omnibus, Mark as read from
+  Discover, and a Finished shelf that keeps books after TorBox drops them. Run in a browser against a
+  fake TorBox, gist and Hardcover (a six-file "saga" torrent); nothing here has been run against the
+  real Hardcover API.
+  - The user's torrent is the six Dune books, one per file. A link can now cover a range of files
+    (`fromIndex` / `toIndex` on `HcLink`, synced); the link sheet has Whole audiobook / Chapters X to
+    Y / Just this chapter, and a range can be changed without unlinking. Progress is real time from the
+    range's start (`rangeProgress` in `src/hardcover-math.ts`; other files estimated by bytes at the
+    current file's rate), no longer the torrent's byte share scaled to the edition. Passing the range's
+    end (or within 30 s of it) marks the book Read once, and the player offers "Link next book" with
+    the next range and a half-star rating for the finished book (`subscribeHcRangeFinished`).
+  - Linking picks an audiobook edition only if its title matches the book (`titlesPlausiblyMatch` in
+    `src/hardcover-api.ts`: same title after dropping brackets, "unabridged" and similar, or the same
+    before a subtitle; "Dune" does not match "Dune Messiah"). Hardcover's "Dune Saga Collection" has
+    Chapterhouse's audiobook as its only audio edition, which is why the user's saga showed as
+    Chapterhouse.
+  - Unlink offers "Unlink only" or "Unlink and remove from Hardcover" (`delete_user_book`, after a
+    confirmation).
+  - Discover → a book's sheet → Mark as read (`MarkReadSheet.tsx`): Today or Earlier, optional rating;
+    adds a `ReadElsewhere` entry with source `earmark` and marks it Read on Hardcover after a strict
+    title + author match, otherwise lets the user pick or skip.
+  - "Read elsewhere" entries sync as the top-level `readElsewhere` key (per-id stamps, null
+    tombstones). Finished books whose torrent left TorBox stay on the shelf from synced meta, tagged
+    "Not in TorBox" (`finishedGoneBooks` in `src/shelf.ts`); a finish now saves title and author into
+    meta, and books finished before 1.3.7 get `BookMeta.finished` once per start.
+- **1.3.22** (17 Dec): Hardcover progress landed where Hardcover does not show it.
   The user saw no progress on hardcover.app after 1.3.21. `syncProgress` trusted the `readId` stored
   with the link, which for links made before 1.3.21 is a read Earmark inserted itself, and never put
   the book back on Currently Reading. Now each update looks up the book's status and its read in
