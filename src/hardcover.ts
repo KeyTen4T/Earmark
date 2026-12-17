@@ -250,6 +250,12 @@ export async function applyRemoteHcLinks(entries: { id: number; hash: string; va
 
 type ReadInProgress = { id: number; progress_seconds: number | null };
 
+async function bookStatus(userBookId: number): Promise<number | undefined> {
+  const d = await gql<{ user_books?: { status_id: number }[] }>(
+    `query St($id: Int!) { user_books(where: { id: { _eq: $id } }, limit: 1) { status_id } }`, { id: userBookId });
+  return d.user_books?.[0]?.status_id;
+}
+
 async function findReadInProgress(userBookId: number): Promise<ReadInProgress | undefined> {
   const d = await gql<{ user_book_reads?: ReadInProgress[] }>(
     `query R($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub }, finished_at: { _is_null: true } }, order_by: { id: desc }, limit: 1) { id progress_seconds } }`,
@@ -358,24 +364,17 @@ export async function syncProgress(torrentId: number, spot: Spot, finished: bool
       const object: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
       if (link.editionId) object.edition_id = link.editionId;
 
-      // Use the stored read when it is still the one in progress; otherwise find or start it.
-      let readId: number | undefined;
-      if (link.readId) {
-        try {
-          readId = await updateReadProgress(link.readId, object);
-        } catch (e) {
-          console.warn('Hardcover stored read update failed; looking for the read in progress', e);
-        }
+      // Check every time that the book is on Currently Reading and has a read in progress. The stored
+      // readId is not trusted: links made before 1.3.21 point at reads Earmark inserted itself, which
+      // Hardcover does not show, and the user may have moved the book to another shelf since.
+      const [statusId, open] = await Promise.all([bookStatus(link.userBookId), findReadInProgress(link.userBookId)]);
+      let read = open;
+      if (statusId !== STATUS.READING || !read) {
+        await setBookStatus(link.userBookId, STATUS.READING);
+        read = read ?? await findReadInProgress(link.userBookId);
       }
-      if (readId === undefined) {
-        let read = await findReadInProgress(link.userBookId);
-        if (!read) {
-          await setBookStatus(link.userBookId, STATUS.READING);
-          read = await findReadInProgress(link.userBookId);
-        }
-        if (!read) throw new Error('Hardcover did not return a read in progress');
-        readId = await updateReadProgress(read.id, object);
-      }
+      if (!read) throw new Error('Hardcover did not return a read in progress');
+      const readId = await updateReadProgress(read.id, object);
       // Status 3 lets the server finish the read and set its finished date itself.
       if (finished) await setBookStatus(link.userBookId, STATUS.READ);
 
