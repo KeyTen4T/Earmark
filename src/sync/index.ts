@@ -52,6 +52,9 @@ let idToHash = new Map<number, string>();
 let hashToId = new Map<string, number>();
 let running = false;
 let queued = false;
+// The run queued behind the current cycle, shared by every caller that asked meanwhile.
+let nextCycle: Promise<void> | null = null;
+let resolveNext: (() => void) | null = null;
 let lastAttempt = 0;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
@@ -92,12 +95,24 @@ export function syncAfterProgress(force: boolean): void {
   if (force || Date.now() - lastAttempt > 60_000) void syncNow();
 }
 
-/** Runs one full cycle. Serialised: a request arriving mid-cycle is coalesced into one more run. */
+/**
+ * Runs one full cycle. Serialised: a request arriving mid-cycle is coalesced into one more run, and
+ * the returned promise settles only after a cycle that started after the request (so a caller that
+ * awaits it sees remote data, not a cycle that read the gist before it asked). With `timeoutMs`, a
+ * caller that has to wait for the running cycle stops waiting after that long overall.
+ */
 export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> {
   if (!initPromise) void initSync();
   if (initPromise) await initPromise;
   if (!token) return;
-  if (running) { queued = true; return; }
+  if (running) {
+    queued = true;
+    const next = (nextCycle ??= new Promise<void>((resolve) => { resolveNext = resolve; }));
+    if (!opts.timeoutMs) return next;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const gaveUp = new Promise<void>((resolve) => { timer = setTimeout(resolve, opts.timeoutMs); });
+    return Promise.race([next, gaveUp]).finally(() => clearTimeout(timer));
+  }
   running = true;
   lastAttempt = Date.now();
   setStatus({ busy: true });
@@ -113,7 +128,12 @@ export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> 
   } finally {
     running = false;
     setStatus({ busy: false });
-    if (queued) { queued = false; void syncNow(); }
+    if (queued) {
+      // The coalesced run: everyone who asked during this cycle waits on it.
+      const resolve = resolveNext;
+      queued = false; nextCycle = null; resolveNext = null;
+      void syncNow().finally(() => resolve?.()); // a waiter's own timeout only bounds its wait, not this run
+    }
   }
 }
 

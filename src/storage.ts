@@ -12,7 +12,7 @@ import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { serial } from './write-queue';
-import { shouldApplyRemoteProgress } from './remote-progress';
+import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
 import { addListeningLog, mergeListening, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from './listening-log';
 
@@ -187,8 +187,11 @@ export async function applyRemoteMeta(entries: { hash: string; value: BookMeta |
   await serial(async () => {
     const all = await loadMeta();
     const stamps = await loadStamps();
+    let changed = false;
     for (const e of entries) {
       const key = e.hash.toLowerCase();
+      // The user may have edited this book locally while the sync request was in flight.
+      if (!shouldApplyRemoteStamp(stamps.meta[key], e.updated)) continue;
       if (e.value === null) delete all[key];
       else {
         // Fields the other device has no value for keep the local one (a cover found here, say), except
@@ -197,9 +200,9 @@ export async function applyRemoteMeta(entries: { hash: string; value: BookMeta |
         all[key] = { ...kept, ...e.value };
       }
       stamps.meta[key] = e.updated;
+      changed = true;
     }
-    await setJSON('meta', all);
-    await saveStamps(stamps);
+    if (changed) { await setJSON('meta', all); await saveStamps(stamps); }
   });
 }
 
@@ -225,11 +228,16 @@ export async function applyRemoteHidden(entries: { hash: string; value: boolean;
   if (!entries.length) return;
   await serial(async () => {
     const set = new Set((await loadHiddenBooks()).map((h) => h.toLowerCase()));
-    for (const e of entries) { const h = e.hash.toLowerCase(); if (e.value) set.add(h); else set.delete(h); }
-    await writeHidden([...set]);
     const stamps = await loadStamps();
-    for (const e of entries) stamps.hidden[e.hash.toLowerCase()] = e.updated;
-    await saveStamps(stamps);
+    let changed = false;
+    for (const e of entries) {
+      const h = e.hash.toLowerCase();
+      if (!shouldApplyRemoteStamp(stamps.hidden[h], e.updated)) continue;
+      if (e.value) set.add(h); else set.delete(h);
+      stamps.hidden[h] = e.updated;
+      changed = true;
+    }
+    if (changed) { await writeHidden([...set]); await saveStamps(stamps); }
   });
 }
 
@@ -255,11 +263,15 @@ export async function applyRemoteWishlist(entries: { id: string; value: CatalogB
   if (!entries.length) return;
   await serial(async () => {
     const map = new Map((await loadWishlist()).map((b) => [String(b.id), b]));
-    for (const e of entries) { if (e.value) map.set(e.id, e.value); else map.delete(e.id); }
-    await writeWishlist([...map.values()]);
     const stamps = await loadStamps();
-    for (const e of entries) stamps.wishlist[e.id] = e.updated;
-    await saveStamps(stamps);
+    let changed = false;
+    for (const e of entries) {
+      if (!shouldApplyRemoteStamp(stamps.wishlist[e.id], e.updated)) continue;
+      if (e.value) map.set(e.id, e.value); else map.delete(e.id);
+      stamps.wishlist[e.id] = e.updated;
+      changed = true;
+    }
+    if (changed) { await writeWishlist([...map.values()]); await saveStamps(stamps); }
   });
 }
 
@@ -302,14 +314,16 @@ export async function applyRemoteReadalong(entries: { hash: string; value: Reada
   await serial(async () => {
     const all = await loadAllReadalong();
     const stamps = await loadStamps();
+    let changed = false;
     for (const e of entries) {
       const key = e.hash.toLowerCase();
+      if (!shouldApplyRemoteStamp(stamps.readalong[key], e.updated)) continue;
       if (e.value === null) delete all[key];
       else all[key] = e.value;
       stamps.readalong[key] = e.updated;
+      changed = true;
     }
-    await setJSON('readalong', all);
-    await saveStamps(stamps);
+    if (changed) { await setJSON('readalong', all); await saveStamps(stamps); }
   });
 }
 
@@ -424,8 +438,9 @@ export async function saveEbookSearchUrl(url: string) {
 /** Writes an address that came from sync, stamped with the remote time and never re-stamped locally. */
 export async function applyRemoteEbookSearch(value: string, updated: number) {
   await serial(async () => {
-    await setJSON(EBOOK_SEARCH_URL_KEY, value);
     const stamps = await loadStamps();
+    if (!shouldApplyRemoteStamp(stamps.ebookSearch, updated)) return;
+    await setJSON(EBOOK_SEARCH_URL_KEY, value);
     stamps.ebookSearch = updated;
     await saveStamps(stamps);
   });
@@ -488,11 +503,12 @@ export async function saveSettings(patch: Partial<Settings>) {
 }
 export async function applyRemoteSettings(value: Pick<Settings, 'rate' | 'skipBack' | 'skipForward'> | null, updated: number) {
   await serial(async () => {
+    const stamps = await loadStamps();
+    if (!shouldApplyRemoteStamp(stamps.settings, updated)) return;
     if (value) {
       const current = await loadSettings();
       await setJSON('settings', { ...current, rate: value.rate, skipBack: value.skipBack, skipForward: value.skipForward });
     }
-    const stamps = await loadStamps();
     stamps.settings = updated;
     await saveStamps(stamps);
   });

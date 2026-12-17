@@ -10,12 +10,13 @@ import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
 import { prettyName } from '../theme';
 import { syncProgress } from '../hardcover';
-import { syncNow, syncAfterProgress, onSyncApplied } from '../sync';
+import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
 import { listeningAdvance, addListening, localDay, type ListenAnchor, type ListeningLog } from '../listening-log';
 import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
 import { rewindFor, rewindPosition } from './rewind';
+import { adoptSaved } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
 
 type SleepMode = { kind: 'minutes'; endsAt: number } | { kind: 'chapter' } | null;
@@ -127,6 +128,7 @@ const LINK_TTL_MS = 2 * 60 * 60 * 1000; // re-request TorBox links older than th
 const CHECK_INTERVAL_MS = 3_000; // how often the stall watchdog runs
 const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked to play
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
+const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
   const [s, setS] = useState<PlayerState>({
@@ -153,6 +155,16 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const sleepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sleepChapter = useRef<number | null>(null); // the embedded chapter an "end of chapter" timer is waiting on
   const loadToken = useRef(0);
+  // Which open() call is newest: a slower earlier open must not replace a later one.
+  const openToken = useRef(0);
+  // True while a long-pause resume is syncing first, so a second tap is ignored rather than starting playback.
+  const resumeSyncing = useRef(false);
+  // When the user last chose a spot (seek, chapter jump) without a save after it: counts like a local
+  // save, so a synced position never overrides a place the user just picked.
+  const chosenAt = useRef(0);
+  // True while open() syncs and adopts by itself; the sync-applied handler must not adopt at the same
+  // time, or open() sees the half-loaded new spot as current and plays the old source.
+  const opening = useRef(false);
 
   // ---- Listening log. The anchor and the pending deltas live only in refs, so a playback status
   // tick never re-renders anything; the log is flushed to storage every ~30 s and wherever progress
@@ -354,6 +366,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           return;
         }
       }
+      // A paused book may have moved on from another device while we were away; let the applied
+      // handler adopt the newer position.
+      if (st.current.book && !st.current.playing && Date.now() - getSyncStatus().lastSyncAt > 30_000) void syncNow({ timeoutMs: 5000 });
       checkNow();
       // Push whatever the background ticks held back, so the UI shows the current position at once.
       setS(st.current);
@@ -656,14 +671,25 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   useEffect(() => onSyncApplied(() => {
     const c = st.current;
     if (!c.book || c.playing || !c.chapters.length) return;
+    if (opening.current || resumeSyncing.current) return; // that caller adopts by itself
     void loadProgress().then((all) => {
       const cur = st.current;
-      if (!cur.book || cur.playing) return;
-      const saved = all[String(cur.book.id)];
-      if (!saved || saved.finished || saved.updated <= lastSave.current) return; // not newer than our last save
-      const found = cur.chapters.findIndex((ch) => ch.id === saved.fileId);
-      const moved = found !== cur.index || Math.abs((saved.position ?? 0) - cur.position) > 5;
-      if (moved) loadChapter(found >= 0 ? found : cur.index, found >= 0 ? Math.max(0, saved.position - 3) : cur.position, false);
+      if (!cur.book || cur.playing || !cur.chapters.length) return;
+      if (opening.current || resumeSyncing.current) return;
+      const target = adoptSaved({
+        saved: all[String(cur.book.id)],
+        lastSave: Math.max(lastSave.current, chosenAt.current),
+        fileIds: cur.chapters.map((ch) => ch.id),
+        currentIndex: cur.index,
+        currentPosition: cur.position,
+        now: Date.now(),
+        rewindAfterPause: cur.rewindAfterPause,
+      });
+      if (!target) return;
+      // The target carries its own rewind, measured from the other device's save; this device's
+      // older pause must not add a second one when play is pressed.
+      pausedAt.current = null;
+      loadChapter(target.fileIndex, target.position, false);
     });
   }), []);
 
@@ -704,16 +730,80 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     finally { if (probing.current === key) probing.current = ''; }
   };
 
+  // Resuming after a long pause syncs first: another device may have moved the book on while this
+  // one sat paused, and playing from the stale spot would stamp over that newer progress. The
+  // adopted target already carries its own rewind, so the local pause rewind is consumed by it.
+  const syncAndAdoptBeforeResume = async (bookId: number): Promise<'continue' | 'adopted' | 'ignored'> => {
+    if (resumeSyncing.current) return 'ignored';
+    const myOpen = openToken.current;
+    resumeSyncing.current = true;
+    patch({ loading: true });
+    let target: ReturnType<typeof adoptSaved> = null;
+    try {
+      await syncNow({ timeoutMs: 2500 });
+      if (openToken.current !== myOpen) return 'ignored';
+      let cur = st.current;
+      if (cur.book?.id === bookId) {
+        const saved = (await loadProgress())[String(bookId)];
+        if (openToken.current !== myOpen) return 'ignored';
+        cur = st.current;
+        if (cur.book?.id === bookId) {
+          target = adoptSaved({
+            saved,
+            lastSave: Math.max(lastSave.current, chosenAt.current),
+            fileIds: cur.chapters.map((ch) => ch.id),
+            currentIndex: cur.index,
+            currentPosition: cur.position,
+            now: Date.now(),
+            rewindAfterPause: cur.rewindAfterPause,
+          });
+        }
+      }
+    } finally {
+      resumeSyncing.current = false;
+    }
+    const cur = st.current;
+    if (cur.book?.id !== bookId) {
+      patch({ loading: false });
+      return 'ignored';
+    }
+    if (target) {
+      pausedAt.current = null; // the target already carries its rewind
+      void loadChapter(target.fileIndex, target.position, true);
+      return 'adopted';
+    }
+    patch({ loading: false });
+    return 'continue';
+  };
+
   const open: PlayerApi['open'] = async (book, meta, opts = {}) => {
+    const my = ++openToken.current;
+    opening.current = true;
+    try { await openBook(book, meta, opts, my); } finally {
+      // An earlier open finishing late must not clear the flag while the latest is still running.
+      if (my === openToken.current) opening.current = false;
+    }
+  };
+
+  const openBook = async (
+    book: TBTorrent,
+    meta: BookMeta,
+    opts: { autoplay?: boolean; chapter?: number },
+    my: number,
+  ) => {
     cancelRecovery();
     wantPlaying.current = false;
-    persist(true);
+    // Never stamp the stale in-memory position of the same paused book as fresh; opening a
+    // different or still-playing book is a real progress change worth persisting.
+    if (st.current.book?.id !== book.id || st.current.playing) persist(true);
     // A quick sync first, so a newer position from another device is picked up — but never let a slow
     // network hold up playback: syncNow gives up after a couple of seconds.
     await syncNow({ timeoutMs: 2500 });
+    if (my !== openToken.current) return; // a later open() won
     const chapters = chapterList(book);
     if (!chapters.length) { patch({ error: 'No audio files in this torrent' }); return; }
     const saved = (await loadProgress())[String(book.id)];
+    if (my !== openToken.current) return;
     finishedRef.current = { id: book.id, done: !!saved?.finished };
     let idx = opts.chapter ?? 0;
     let start = 0;
@@ -729,6 +819,22 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
     if (st.current.book?.id === book.id && opts.chapter === undefined) {
       if (opts.autoplay && !st.current.playing) {
+        const cur = st.current;
+        const target = adoptSaved({
+          saved,
+          lastSave: Math.max(lastSave.current, chosenAt.current),
+          fileIds: cur.chapters.map((ch) => ch.id),
+          currentIndex: cur.index,
+          currentPosition: cur.position,
+          now: Date.now(),
+          rewindAfterPause: cur.rewindAfterPause,
+        });
+        if (target) {
+          pausedAt.current = null; // the target already carries its rewind
+          await loadChapter(target.fileIndex, target.position, true);
+          if (my !== openToken.current) return;
+          return;
+        }
         wantPlaying.current = true;
         wantPlayingSince.current = Date.now();
         lastProgressAt.current = Date.now();
@@ -742,6 +848,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     patch({ book, meta, chapters, embedded: null });
     saveSettings({ lastBookId: book.id });
     await loadChapter(idx, start, opts.autoplay ?? true);
+    if (my !== openToken.current) return;
     // A one-file book may carry its own chapters; look them up behind the scenes. `loadChapter`
     // has set `localChapter`, so a downloaded file is skipped.
     if (chapters.length === 1) void probeEmbedded(book, chapters[0]);
@@ -751,8 +858,23 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const p = player.current;
     const c = st.current;
     if (!c.book) return;
+    // A long pause may hide newer progress from another device; a short one stays instant.
+    const pausedMs = pausedAt.current !== null ? Date.now() - pausedAt.current : Date.now() - lastSave.current;
+    const longPause = pausedMs >= RESUME_SYNC_MS;
     // No player (it was released under us): rebuild it where we left off rather than leave the button dead.
     if (!p) {
+      if (longPause) {
+        void (async () => {
+          if ((await syncAndAdoptBeforeResume(c.book!.id)) !== 'continue') return;
+          cancelRecovery();
+          wantPlaying.current = true;
+          wantPlayingSince.current = Date.now();
+          lastProgressAt.current = Date.now();
+          resumeRewind(); // a resume through a rebuilt player still goes back after a pause
+          loadChapter(st.current.index, st.current.position, true); // live index: a sync may have moved the book meanwhile
+        })();
+        return;
+      }
       cancelRecovery();
       wantPlaying.current = true;
       wantPlayingSince.current = Date.now();
@@ -771,6 +893,23 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       persist(true);
       return;
     }
+    if (longPause) {
+      void (async () => {
+        if ((await syncAndAdoptBeforeResume(c.book!.id)) !== 'continue') return;
+        cancelRecovery();
+        wantPlaying.current = true;
+        wantPlayingSince.current = Date.now();
+        lastProgressAt.current = Date.now();
+        // In-app resume after a pause goes back here, so the bookkeeping is in place before a possible
+        // link reload; `resumeRewind` is a no-op when there was no recorded pause.
+        resumeRewind();
+        if (!localChapter.current && Date.now() - linkTime.current > LINK_TTL_MS) { loadChapter(st.current.index, st.current.position, true); return; }
+        const live = player.current;
+        if (live) live.play();
+        else loadChapter(st.current.index, st.current.position, true);
+      })();
+      return;
+    }
     cancelRecovery();
     wantPlaying.current = true;
     wantPlayingSince.current = Date.now();
@@ -787,6 +926,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const t = Math.max(0, Math.min(c.duration || sec, sec));
     cancelRecovery(); // a user seek wins over any pending recovery position
     pausedAt.current = null; // the user chose this spot; do not rewind on the next resume
+    chosenAt.current = Date.now();
     lastGoodPosition.current = t;
     lastProgressAt.current = Date.now();
     setSeekBase(t);
@@ -802,6 +942,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (i < 0 || i >= c.chapters.length) return;
     cancelRecovery();
     pausedAt.current = null; // a chapter jump is a chosen spot, not a resume
+    chosenAt.current = Date.now();
     persist(true);
     loadChapter(i, 0, true);
   };

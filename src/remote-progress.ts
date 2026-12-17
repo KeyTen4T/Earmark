@@ -13,3 +13,13 @@ type Stamped = { updated: number };
 export function shouldApplyRemoteProgress(local: Stamped | undefined, incoming: Stamped): boolean {
   return !local || local.updated <= incoming.updated;
 }
+
+/**
+ * The same freshness rule for the stamped local records (meta entries, hidden books, wishlist,
+ * read-along, synced settings and the EPUB search address). A local edit made while a sync request
+ * is in flight has a newer stamp, so the older incoming value must not erase it. A missing local
+ * stamp counts as 0, so any incoming record wins; equal stamps are applied.
+ */
+export function shouldApplyRemoteStamp(localStamp: number | undefined, incoming: number): boolean {
+  return localStamp === undefined || localStamp <= incoming;
+}

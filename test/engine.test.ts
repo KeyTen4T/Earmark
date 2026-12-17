@@ -80,6 +80,8 @@ import './fetch-timeout.test.ts';
 import './settings.test.ts';
 // How far to rewind when playback resumes, by how long it was paused.
 import './rewind.test.ts';
+// When newer saved progress from another device should be adopted over the loaded position.
+import './adopt.test.ts';
 // The listening log: the accumulation rule, the cross-device merge and the pure stats.
 import './listening.test.ts';
 
