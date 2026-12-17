@@ -20,6 +20,23 @@ export type ProgressRecord = {
 
 export type MetaFields = { title?: string; author?: string; narrator?: string; cover?: string; finishedAt?: number; rating?: number };
 
+/** Mirrors HcLink in ../hardcover; repeated here so merge stays dependency-free. */
+export type HcLink = {
+  bookId: number;
+  title: string;
+  authors: string[];
+  image?: string;
+  slug?: string;
+  editionId?: number;
+  audioSeconds?: number;
+  userBookId: number;
+  readId?: number;
+  lastSyncedSeconds?: number;
+  lastSyncedAt?: number;
+  finished?: boolean;
+  hash?: string;
+};
+
 /** Mirrors CatalogBook in ../catalog; repeated here so merge stays dependency-free. */
 export type CatalogBook = {
   id: string;
@@ -57,6 +74,11 @@ export type SyncDoc = {
   ebookSearch: EbookSearch;
   readalong: Record<string, Stamped<ReadalongRecord>>;
   /**
+   * Hardcover links by info-hash; `value: null` is a tombstone so an unlink survives the merge and
+   * is not undone by another device still holding the link.
+   */
+  hcLinks: Record<string, Stamped<HcLink>>;
+  /**
    * Per-device listening log: `{ [deviceId]: { ['YYYY-MM-DD']: { [torrentId]: { book, wall } } } }`.
    * Another top-level key like ebookSearch: older versions carry unknown keys through untouched.
    */
@@ -73,7 +95,7 @@ export function emptyDoc(): SyncDoc {
   return {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
     settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
-    listening: {}, listeningEstimate: null,
+    hcLinks: {}, listening: {}, listeningEstimate: null,
   };
 }
 
@@ -102,6 +124,28 @@ function metaFields(v: Record<string, unknown>): MetaFields {
   if (typeof v.cover === 'string') out.cover = v.cover;
   if (typeof v.finishedAt === 'number' && Number.isFinite(v.finishedAt) && v.finishedAt > 0) out.finishedAt = v.finishedAt;
   if (typeof v.rating === 'number' && Number.isFinite(v.rating)) out.rating = v.rating;
+  return out;
+}
+
+/** Validates a Hardcover link's shape; returns null (dropped) when bookId/userBookId are not numeric. */
+function hcLinkFields(v: Record<string, unknown>): HcLink | null {
+  if (typeof v.bookId !== 'number' || !Number.isFinite(v.bookId)) return null;
+  if (typeof v.userBookId !== 'number' || !Number.isFinite(v.userBookId)) return null;
+  const out: HcLink = {
+    bookId: v.bookId,
+    title: typeof v.title === 'string' ? v.title : '',
+    authors: Array.isArray(v.authors) ? v.authors.filter((a): a is string => typeof a === 'string') : [],
+    userBookId: v.userBookId,
+  };
+  if (typeof v.image === 'string') out.image = v.image;
+  if (typeof v.slug === 'string') out.slug = v.slug;
+  if (typeof v.editionId === 'number' && Number.isFinite(v.editionId)) out.editionId = v.editionId;
+  if (typeof v.audioSeconds === 'number' && Number.isFinite(v.audioSeconds)) out.audioSeconds = v.audioSeconds;
+  if (typeof v.readId === 'number' && Number.isFinite(v.readId)) out.readId = v.readId;
+  if (typeof v.lastSyncedSeconds === 'number' && Number.isFinite(v.lastSyncedSeconds)) out.lastSyncedSeconds = v.lastSyncedSeconds;
+  if (typeof v.lastSyncedAt === 'number' && Number.isFinite(v.lastSyncedAt)) out.lastSyncedAt = v.lastSyncedAt;
+  if (typeof v.finished === 'boolean') out.finished = v.finished;
+  if (typeof v.hash === 'string' && v.hash) out.hash = v.hash.toLowerCase();
   return out;
 }
 
@@ -202,6 +246,16 @@ export function parseDoc(raw: unknown): SyncDoc {
       doc.readalong[k] = { value: rec, updated: num(val.updated) };
     }
   }
+  if (isObj(raw.hcLinks)) {
+    for (const [key, val] of Object.entries(raw.hcLinks)) {
+      if (!isObj(val)) continue;
+      const k = key.toLowerCase();
+      if (val.value === null) { doc.hcLinks[k] = { value: null, updated: num(val.updated) }; continue; }
+      const link = isObj(val.value) ? hcLinkFields(val.value) : null;
+      if (!link) continue; // malformed record: drop rather than throw
+      doc.hcLinks[k] = { value: link, updated: num(val.updated) };
+    }
+  }
   // Malformed devices, days or leaves are dropped; a missing key leaves the empty log.
   doc.listening = parseListening(raw.listening);
   doc.listeningEstimate = parseListeningEstimate(raw.listeningEstimate);
@@ -239,7 +293,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'listening', 'listeningEstimate']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'listening', 'listeningEstimate']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -252,6 +306,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.settings = newerStamped(a.settings, b.settings);
   out.ebookSearch = newerEbookSearch(a.ebookSearch, b.ebookSearch);
   out.readalong = mergeStamped(a.readalong, b.readalong);
+  out.hcLinks = mergeStamped(a.hcLinks ?? {}, b.hcLinks ?? {});
   out.listening = mergeListening(a.listening ?? {}, b.listening ?? {});
   out.listeningEstimate = mergeListeningEstimates(a.listeningEstimate ?? null, b.listeningEstimate ?? null);
 

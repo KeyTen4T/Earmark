@@ -19,7 +19,7 @@ import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownl
 import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
-import { syncRating } from '../hardcover';
+import { syncRating, syncFinished } from '../hardcover';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
 import type { ReadElsewhere } from '../reading-history';
 import { ListeningStatsSheet } from './ListeningStats';
@@ -146,6 +146,7 @@ export function LibraryScreen(props: {
     props.onProgress({ ...progress, [b.id]: p });
     if (b.hash) props.onMeta(await saveMeta(b.hash, { finishedAt: finished ? Date.now() : undefined }));
     syncAfterProgress(true);
+    void syncFinished(b.id, finished, b.hash);
     toast(finished ? 'Marked as finished' : 'Marked as not finished');
   };
 

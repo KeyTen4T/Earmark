@@ -22,11 +22,6 @@ export type ParagraphSource = {
 /** Session cache, keyed by audio hash + the record's paragraph hash (a rebuild invalidates it). */
 const cache = new Map<string, ParagraphSource>();
 
-/** Forgets the cached paragraph lists (used when a read-along is rebuilt/removed). */
-export function clearParagraphsCache(): void {
-  cache.clear();
-}
-
 /**
  * Parses EPUB bytes into the view's source, and checks that the text still matches the record's
  * `paragraphsSha1`. Pure. An empty recorded hash (older records) is treated as a match, so no
@@ -47,13 +42,13 @@ export function paragraphSource(bytes: Uint8Array, expectedSha1: string): Paragr
   };
 }
 
-/** The TorBox torrent the record's EPUB came from, by info-hash. Pure. */
 /** An EPUB small enough to read into memory on a phone. */
 export function isUsableEpub(file: { name: string; size?: number }): boolean {
   return /\.epub$/i.test(file.name) && (file.size ?? 0) <= MAX_EPUB_BYTES;
 }
 const MAX_EPUB_BYTES = 50 * 1024 * 1024;
 
+/** The TorBox torrent the record's EPUB came from, by info-hash. Pure. */
 export function findEpubTorrent(torrents: TBTorrent[], hash: string): TBTorrent | undefined {
   const want = hash.trim().toLowerCase();
   if (!want) return undefined;

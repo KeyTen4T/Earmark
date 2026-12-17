@@ -5,6 +5,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { mapHardcoverHistory, type ReadElsewhere } from './reading-history';
 import { serial } from './write-queue';
 import { fetchWithTimeout } from './fetch-timeout';
+import { hardcoverErrorMessage, linksNeedingCatchUp } from './hardcover-api';
+import { emitLocalChange } from './sync/events';
+import { loadStamps, saveStamps } from './storage';
+import { shouldApplyRemoteStamp } from './remote-progress';
 
 const URL = 'https://api.hardcover.app/v1/graphql';
 const KEY = 'hardcover_token';
@@ -31,11 +35,14 @@ export async function gql<T>(query: string, variables: Record<string, unknown> =
     headers: { 'content-type': 'application/json', authorization: `Bearer ${t}`, 'user-agent': 'Earmark audiobook player (Android)' },
     body: JSON.stringify({ query, variables }),
   }, 20_000);
-  let json: any;
-  try { json = await res.json(); } catch { throw new Error(`Hardcover returned HTTP ${res.status}`); }
-  if (res.status === 401 || res.status === 403) throw new Error('Hardcover rejected the token');
-  if (json.errors?.length) throw new Error(json.errors[0].message ?? 'Hardcover error');
-  if (res.status === 429) throw new Error('Hardcover rate limit reached; try again in a minute');
+  let text: string;
+  try { text = await res.text(); } catch { throw new Error(`Hardcover returned HTTP ${res.status}`); }
+  let json: any = null;
+  if (text) try { json = JSON.parse(text); } catch { json = null; }
+  const mapped = hardcoverErrorMessage(res.status, json);
+  if (mapped) throw new Error(mapped);
+  if (!res.ok) throw new Error(`Hardcover returned HTTP ${res.status}`);
+  if (!json || typeof json !== 'object') throw new Error(`Hardcover returned HTTP ${res.status}`);
   return json.data as T;
 }
 
@@ -132,30 +139,141 @@ export type HcLink = {
   lastSyncedSeconds?: number;
   lastSyncedAt?: number;
   finished?: boolean;
+  /** Info-hash of the torrent, stored so link updates and backups know the sync key too. */
+  hash?: string;
 };
+const normHash = (h?: string | null): string | undefined => (h ? h.toLowerCase() : undefined);
+
 async function loadLinks(): Promise<Record<string, HcLink>> {
   const raw = await AsyncStorage.getItem('hc_links');
   return raw ? JSON.parse(raw) : {};
 }
 export async function getLink(torrentId: number) { return (await loadLinks())[String(torrentId)]; }
-async function putLink(torrentId: number, l: HcLink | null) {
+
+/** Stamps one book hash as changed locally, for the next sync, without nesting a queued call. */
+async function stampLinkHash(hash: string, now = Date.now()) {
+  const stamps = await loadStamps();
+  stamps.hcLinks[hash] = now;
+  await saveStamps(stamps);
+}
+
+async function putLink(torrentId: number, l: HcLink | null, hash?: string) {
   // Shares storage.ts's write queue: backup import and a sync push can both touch hc_links.
   await serial(async () => {
     const all = await loadLinks();
-    if (l) all[String(torrentId)] = l; else delete all[String(torrentId)];
+    const key = String(torrentId);
+    const h = normHash(hash ?? l?.hash ?? all[key]?.hash);
+    if (l) all[key] = h ? { ...l, hash: h } : l; else delete all[key];
     await AsyncStorage.setItem('hc_links', JSON.stringify(all));
+    if (h) await stampLinkHash(h);
+    emitLocalChange();
   });
 }
-export const unlink = (torrentId: number) => putLink(torrentId, null);
+export const unlink = (torrentId: number, hash?: string) => putLink(torrentId, null, hash);
+
+type SyncLinkUpdate = { readId?: number | null; finished?: boolean; lastSyncedAt?: number; lastSyncedSeconds?: number };
+
+/** Updates only the fields a sync changed, and never recreates a link removed or relinked meanwhile. */
+async function updateSyncedLink(torrentId: number, userBookId: number, patch: SyncLinkUpdate, hash?: string) {
+  await serial(async () => {
+    const all = await loadLinks();
+    const key = String(torrentId);
+    const current = all[key];
+    if (!current || current.userBookId !== userBookId) return;
+    const next = { ...current };
+    if (patch.readId !== undefined) {
+      if (patch.readId === null) delete next.readId;
+      else next.readId = patch.readId;
+    }
+    if (patch.finished !== undefined) next.finished = patch.finished;
+    if (patch.lastSyncedAt !== undefined) next.lastSyncedAt = patch.lastSyncedAt;
+    if (patch.lastSyncedSeconds !== undefined) next.lastSyncedSeconds = patch.lastSyncedSeconds;
+    const h = normHash(hash ?? current.hash);
+    if (h) next.hash = h;
+    all[key] = next;
+    await AsyncStorage.setItem('hc_links', JSON.stringify(all));
+    if (h) await stampLinkHash(h);
+    emitLocalChange();
+  });
+}
 
 /** All torrent <-> Hardcover links, for a backup. Not secret: contains no token. */
 export const loadHcLinks = (): Promise<Record<string, HcLink>> => loadLinks();
-export const saveHcLinks = (all: Record<string, HcLink>) => serial(() => AsyncStorage.setItem('hc_links', JSON.stringify(all)));
+/** Writes the links from a backup import, stamping every written or removed hash and scheduling sync. */
+export const saveHcLinks = (all: Record<string, HcLink>) => serial(async () => {
+  const before = await loadLinks();
+  const next: Record<string, HcLink> = {};
+  const hashes = new Set<string>();
+  for (const [id, link] of Object.entries(all)) {
+    const h = normHash(link?.hash ?? before[id]?.hash);
+    next[id] = h ? { ...link, hash: h } : link;
+    if (h) hashes.add(h);
+  }
+  for (const [id, old] of Object.entries(before)) {
+    if (id in next) continue;
+    const h = normHash(old?.hash);
+    if (h) hashes.add(h);
+  }
+  await AsyncStorage.setItem('hc_links', JSON.stringify(next));
+  if (hashes.size) {
+    const stamps = await loadStamps();
+    const now = Date.now();
+    for (const h of hashes) stamps.hcLinks[h] = now;
+    await saveStamps(stamps);
+  }
+  emitLocalChange();
+});
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Applies remote Hardcover links by hash/torrent id, keeping remote stamps so they do not echo back. */
+export async function applyRemoteHcLinks(entries: { id: number; hash: string; value: HcLink | null; updated: number }[]) {
+  if (!entries.length) return;
+  await serial(async () => {
+    const all = await loadLinks();
+    const stamps = await loadStamps();
+    let changed = false;
+    for (const e of entries) {
+      const hash = normHash(e.hash);
+      if (!hash) continue;
+      if (!shouldApplyRemoteStamp(stamps.hcLinks[hash], e.updated)) continue;
+      const key = String(e.id);
+      if (e.value === null) delete all[key];
+      else all[key] = { ...e.value, hash };
+      stamps.hcLinks[hash] = e.updated;
+      changed = true;
+    }
+    if (changed) {
+      await AsyncStorage.setItem('hc_links', JSON.stringify(all));
+      await saveStamps(stamps);
+    }
+  });
+}
+
+type ReadInProgress = { id: number; progress_seconds: number | null };
+
+async function findReadInProgress(userBookId: number): Promise<ReadInProgress | undefined> {
+  const d = await gql<{ user_book_reads?: ReadInProgress[] }>(
+    `query R($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub }, finished_at: { _is_null: true } }, order_by: { id: desc }, limit: 1) { id progress_seconds } }`,
+    { ub: userBookId });
+  return d.user_book_reads?.[0];
+}
+
+async function setBookStatus(userBookId: number, statusId: number) {
+  const r = await gql<{ update_user_book?: { error?: string | null; user_book?: { id: number; status_id?: number } | null } }>(
+    `mutation S($id: Int!, $s: Int!) { update_user_book(id: $id, object: { status_id: $s }) { error user_book { id status_id } } }`,
+    { id: userBookId, s: statusId });
+  if (r.update_user_book?.error) throw new Error(r.update_user_book.error);
+}
+
+async function updateReadProgress(readId: number, object: Record<string, unknown>): Promise<number> {
+  const r = await gql<{ update_user_book_read?: { error?: string | null; user_book_read?: { id: number; progress_seconds?: number | null; started_at?: string | null; finished_at?: string | null } | null } }>(
+    `mutation U($id: Int!, $o: DatesReadInput!) { update_user_book_read(id: $id, object: $o) { error user_book_read { id progress_seconds started_at finished_at } } }`,
+    { id: readId, o: object });
+  if (r.update_user_book_read?.error) throw new Error(r.update_user_book_read.error);
+  return r.update_user_book_read?.user_book_read?.id ?? readId;
+}
 
 /** Links a torrent to a Hardcover book, marks it Currently Reading and opens a read session. */
-export async function linkBook(torrentId: number, book: HcBook): Promise<HcLink> {
+export async function linkBook(torrentId: number, book: HcBook, hash?: string): Promise<HcLink> {
   const me = await cachedMe();
   if (!me) throw new Error('Could not load your Hardcover account');
 
@@ -176,28 +294,26 @@ export async function linkBook(torrentId: number, book: HcBook): Promise<HcLink>
   const ub = existing.user_books?.[0];
   if (ub) {
     userBookId = ub.id;
-    if (ub.status_id !== STATUS.READING) {
-      await gql(`mutation S($id: Int!, $s: Int!) { update_user_book(id: $id, object: { status_id: $s }) { id error } }`, { id: ub.id, s: STATUS.READING });
-    }
+    if (ub.status_id !== STATUS.READING) await setBookStatus(ub.id, STATUS.READING);
   } else {
     const object: Record<string, unknown> = { book_id: book.id, status_id: STATUS.READING };
     if (edition) object.edition_id = edition.id;
-    const ins = await gql<{ insert_user_book: { id: number; error?: string } }>(
-      `mutation I($o: UserBookCreateInput!) { insert_user_book(object: $o) { id error } }`, { o: object });
-    if (ins.insert_user_book.error) throw new Error(ins.insert_user_book.error);
-    userBookId = ins.insert_user_book.id;
+    const ins = await gql<{ insert_user_book?: { error?: string | null; user_book?: { id: number } | null } }>(
+      `mutation I($o: UserBookCreateInput!) { insert_user_book(object: $o) { error user_book { id } } }`, { o: object });
+    if (ins.insert_user_book?.error) throw new Error(ins.insert_user_book.error);
+    const id = ins.insert_user_book?.user_book?.id;
+    if (!id) throw new Error('Hardcover did not return the new user book');
+    userBookId = id;
   }
 
-  const reads = await gql<{ user_book_reads: { id: number; progress_seconds: number | null }[] }>(
-    `query R($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub }, finished_at: { _is_null: true } }, order_by: { id: desc }, limit: 1) { id progress_seconds } }`,
-    { ub: userBookId });
+  const read = await findReadInProgress(userBookId);
 
   const link: HcLink = {
     bookId: book.id, title: book.title, authors: book.authors, image: book.image, slug: book.slug,
     editionId: edition?.id, audioSeconds: edition?.audio_seconds ?? undefined,
-    userBookId, readId: reads.user_book_reads?.[0]?.id,
+    userBookId, readId: read?.id, hash: normHash(hash),
   };
-  await putLink(torrentId, link);
+  await putLink(torrentId, link, hash);
   return link;
 }
 
@@ -211,7 +327,6 @@ export type HcSyncError = { message: string; at: number };
 let syncError: HcSyncError | null = null;
 const syncErrorListeners = new Set<(e: HcSyncError | null) => void>();
 const notifySyncError = () => { for (const l of syncErrorListeners) l(syncError); };
-export const getHcSyncError = (): HcSyncError | null => syncError;
 export function subscribeHcSyncError(fn: (e: HcSyncError | null) => void): () => void {
   syncErrorListeners.add(fn);
   fn(syncError);
@@ -225,47 +340,91 @@ function setSyncError(message: string | null) {
 
 /** Pushes progress to Hardcover. Throttled per book; pass force on pause/finish. */
 export type Spot = { sizes: number[]; index: number; position: number; duration: number };
-export async function syncProgress(torrentId: number, spot: Spot, finished: boolean, force = false) {
-  if (!(await getHcToken()) || inflight.has(torrentId)) return;
-  const link = await getLink(torrentId);
-  if (!link || (link.finished && finished)) return;
-  const seconds = finished && link.audioSeconds
-    ? link.audioSeconds
-    : listenedSeconds(spot.sizes, spot.index, spot.position, spot.duration, link.audioSeconds);
-  const now = Date.now();
-  if (!force && !finished && link.lastSyncedAt && now - link.lastSyncedAt < 120_000) return;
-  if (!finished && link.lastSyncedSeconds !== undefined && Math.abs(seconds - link.lastSyncedSeconds) < 30) return;
-
+export async function syncProgress(torrentId: number, spot: Spot, finished: boolean, force = false, hash?: string) {
+  if (inflight.has(torrentId)) return;
   inflight.add(torrentId);
   try {
-    const read: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
-    if (link.editionId) read.edition_id = link.editionId;
-    if (finished) read.finished_at = today();
+    if (!(await getHcToken())) return;
+    const link = await getLink(torrentId);
+    if (!link || (link.finished && finished)) return;
+    const seconds = finished && link.audioSeconds
+      ? link.audioSeconds
+      : listenedSeconds(spot.sizes, spot.index, spot.position, spot.duration, link.audioSeconds);
+    const now = Date.now();
+    if (!force && !finished && link.lastSyncedAt && now - link.lastSyncedAt < 120_000) return;
+    if (!finished && link.lastSyncedSeconds !== undefined && Math.abs(seconds - link.lastSyncedSeconds) < 30) return;
 
-    if (link.readId) {
-      const r = await gql<{ update_user_book_read: { id: number; error?: string } }>(
-        `mutation U($id: Int!, $o: DatesReadInput!) { update_user_book_read(id: $id, object: $o) { id error } }`, { id: link.readId, o: read });
-      if (r.update_user_book_read?.error) throw new Error(r.update_user_book_read.error);
-    } else {
-      read.started_at = today();
-      const r = await gql<{ insert_user_book_read: { id: number; error?: string } }>(
-        `mutation N($ub: Int!, $o: DatesReadInput!) { insert_user_book_read(user_book_id: $ub, user_book_read: $o) { id error } }`, { ub: link.userBookId, o: read });
-      if (r.insert_user_book_read?.error) throw new Error(r.insert_user_book_read.error);
-      link.readId = r.insert_user_book_read.id;
+    try {
+      const object: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
+      if (link.editionId) object.edition_id = link.editionId;
+
+      // Use the stored read when it is still the one in progress; otherwise find or start it.
+      let readId: number | undefined;
+      if (link.readId) {
+        try {
+          readId = await updateReadProgress(link.readId, object);
+        } catch (e) {
+          console.warn('Hardcover stored read update failed; looking for the read in progress', e);
+        }
+      }
+      if (readId === undefined) {
+        let read = await findReadInProgress(link.userBookId);
+        if (!read) {
+          await setBookStatus(link.userBookId, STATUS.READING);
+          read = await findReadInProgress(link.userBookId);
+        }
+        if (!read) throw new Error('Hardcover did not return a read in progress');
+        readId = await updateReadProgress(read.id, object);
+      }
+      // Status 3 lets the server finish the read and set its finished date itself.
+      if (finished) await setBookStatus(link.userBookId, STATUS.READ);
+
+      const update: SyncLinkUpdate = { lastSyncedAt: now, lastSyncedSeconds: seconds };
+      if (readId !== link.readId) update.readId = readId;
+      if (finished) update.finished = true;
+      await updateSyncedLink(torrentId, link.userBookId, update, hash);
+      setSyncError(null);
+    } catch (e: any) {
+      console.warn('Hardcover sync failed', e);
+      setSyncError(e?.message ?? 'Hardcover sync failed');
     }
-    if (finished) {
-      await gql(`mutation S($id: Int!, $s: Int!) { update_user_book(id: $id, object: { status_id: $s }) { id error } }`, { id: link.userBookId, s: STATUS.READ });
-      link.finished = true;
-    }
-    link.lastSyncedAt = now;
-    link.lastSyncedSeconds = seconds;
-    await putLink(torrentId, link);
-    setSyncError(null);
-  } catch (e: any) {
-    console.warn('Hardcover sync failed', e);
-    setSyncError(e?.message ?? 'Hardcover sync failed');
   } finally {
     inflight.delete(torrentId);
+  }
+}
+
+/** Marks a linked book Read or Currently Reading on Hardcover. */
+export async function syncFinished(torrentId: number, finished: boolean, hash?: string) {
+  if (inflight.has(torrentId)) return;
+  inflight.add(torrentId);
+  try {
+    if (!(await getHcToken())) return;
+    const link = await getLink(torrentId);
+    if (!link) return;
+    try {
+      await setBookStatus(link.userBookId, finished ? STATUS.READ : STATUS.READING);
+      await updateSyncedLink(torrentId, link.userBookId, finished
+        ? { finished: true }
+        : { finished: false, readId: null }, hash);
+      setSyncError(null);
+    } catch (e: any) {
+      console.warn('Hardcover finished sync failed', e);
+      setSyncError(e?.message ?? 'Hardcover sync failed');
+    }
+  } finally {
+    inflight.delete(torrentId);
+  }
+}
+
+/**
+ * One-time catch-up for books already finished locally before finish syncing existed: marks each
+ * linked book Read on Hardcover, sequentially to stay gentle on the rate limit.
+ */
+export async function reconcileFinished(progress: Record<string, { finished?: boolean }>, hashForTorrent?: (torrentId: number) => string | undefined) {
+  if (!(await getHcToken())) return;
+  const links = await loadLinks();
+  for (const { torrentId } of linksNeedingCatchUp(links, progress)) {
+    await syncFinished(torrentId, true, hashForTorrent?.(torrentId));
   }
 }
 
@@ -280,8 +439,8 @@ export async function syncRating(torrentId: number, rating: number | null) {
   const link = await getLink(torrentId);
   if (!link) return;
   try {
-    const r = await gql<{ update_user_book: { id: number; error?: string } }>(
-      `mutation R($id: Int!, $r: numeric) { update_user_book(id: $id, object: { rating: $r }) { id error } }`,
+    const r = await gql<{ update_user_book?: { error?: string | null; user_book?: { id: number } | null } }>(
+      `mutation R($id: Int!, $r: numeric) { update_user_book(id: $id, object: { rating: $r }) { error user_book { id } } }`,
       { id: link.userBookId, r: rating });
     if (r.update_user_book?.error) throw new Error(r.update_user_book.error);
     setSyncError(null);

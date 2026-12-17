@@ -2,25 +2,15 @@
 // through Discover (and so have no remembered cover), plus the sources the cover picker searches.
 // Docs: https://openlibrary.org/dev/docs/api/search · https://performance-partners.apple.com/search-api
 import type { TBTorrent } from './torbox';
-import { BookMeta, saveMetaMany } from './storage';
+import { BookMeta, fillMissingMeta } from './storage';
 import { fetchWithTimeout } from './fetch-timeout';
-import { prettyName } from './theme';
 import { getHcToken, searchBooks } from './hardcover';
 import { matchTitle } from './title-match';
+import { coverQuery } from './meta-fill';
+export { coverQuery };
 
 const RETRY_MS = 7 * 24 * 3600 * 1000; // re-try books with no match after a week
 const inFlight = new Set<string>(); // the library refreshes often; don't look the same book up twice at once
-
-/** Turns a torrent name like "Andy Weir - Project Hail Mary (2021) [Ray Porter] 64kbps" into a search query. */
-export function coverQuery(name: string) {
-  return prettyName(name)
-    .replace(/[\[({][^\])}]*[\])}]/g, ' ') // anything bracketed: years, narrators, formats
-    .replace(/\b(unabridged|abridged|audiobook|audio ?book|m4b|mp3|aac|flac|\d+\s?kbps|retail|read by .*)\b/gi, ' ')
-    .replace(/\b(19|20)\d{2}\b/g, ' ')
-    .replace(/[-–—:|,]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
 
 async function getJSON(url: string) {
   const res = await fetchWithTimeout(url, { headers: { 'User-Agent': 'Earmark audiobook app' } }, 20_000);
@@ -138,7 +128,7 @@ export async function fillMissingCovers(
     }
   }));
   try {
-    if (Object.keys(found).length) onFound(await saveMetaMany(found));
+    if (Object.keys(found).length) onFound(await fillMissingMeta(found));
   } finally {
     todo.forEach((b) => inFlight.delete(b.hash.toLowerCase()));
   }

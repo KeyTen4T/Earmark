@@ -30,6 +30,8 @@ import './mp3seek.test.ts';
 import './seekbase.test.ts';
 // Matching an Open Library result to a torrent name before filling in a missing title.
 import './title-match.test.ts';
+// Background metadata fill: which fields may still be written, and the Open Library cover query.
+import './meta-fill.test.ts';
 // The library's own search: title, author and narrator matching for the shelf.
 import './library-search.test.ts';
 // Ratings and reviews on a Discover book's detail page: title cleaning, matching and formatting.
@@ -71,6 +73,8 @@ import './android-tv-plugin.test.ts';
 import './titles.test.ts';
 // The virtualised Library grid: row building and the per-book card metrics are pure.
 import './library-rows.test.ts';
+// Hardcover error mapping and the one-time finished catch-up selection are pure.
+import './hardcover-api.test.ts';
 // The write queue that serialises read-modify-write storage, the progress-freshness rule, and the
 // composed fetch timeout.
 import './write-queue.test.ts';

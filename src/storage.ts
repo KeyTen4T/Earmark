@@ -12,6 +12,7 @@ import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { serial } from './write-queue';
+import { fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
 import { addListeningLog, mergeListening, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from './listening-log';
@@ -57,7 +58,7 @@ export const saveGistId = (id: string) => setJSON('sync_gist_id', id);
 export const clearGistId = () => AsyncStorage.removeItem('sync_gist_id');
 
 // ---- Sync stamps: when each non-progress record last changed locally, for last-write-wins. ----
-// Progress carries its own `updated`; meta/hidden/wishlist/settings do not, so they are stamped here.
+// Progress carries its own `updated`; meta/hidden/wishlist/settings/hcLinks do not, so they are stamped here.
 export type SyncStamps = {
   meta: Record<string, number>;
   hidden: Record<string, number>;
@@ -65,12 +66,14 @@ export type SyncStamps = {
   settings: number;
   ebookSearch: number;
   readalong: Record<string, number>;
+  hcLinks: Record<string, number>;
 };
 export async function loadStamps(): Promise<SyncStamps> {
   const s = await getJSON<Partial<SyncStamps>>('sync_stamps', {});
   return {
     meta: s.meta ?? {}, hidden: s.hidden ?? {}, wishlist: s.wishlist ?? {},
     settings: s.settings ?? 0, ebookSearch: s.ebookSearch ?? 0, readalong: s.readalong ?? {},
+    hcLinks: s.hcLinks ?? {},
   };
 }
 export const saveStamps = (s: SyncStamps) => setJSON('sync_stamps', s);
@@ -173,6 +176,28 @@ export async function saveMetaMany(patch: Record<string, BookMeta>) {
       const key = hash.toLowerCase();
       const before = all[key];
       const after = { ...before, ...m };
+      all[key] = after;
+      if (metaChanged(before, after)) { stamps.meta[key] = now; changed = true; }
+    }
+    await setJSON('meta', all);
+    if (changed) { await saveStamps(stamps); emitLocalChange(); }
+    return all;
+  });
+}
+/**
+ * Fills fields from a background lookup only where the current record still has them missing;
+ * changes made while the lookup was in flight are preserved. Returns the full updated map.
+ */
+export async function fillMissingMeta(patch: Record<string, BookMeta>) {
+  return serial(async () => {
+    const all = await loadMeta();
+    const stamps = await loadStamps();
+    const now = Date.now();
+    let changed = false;
+    for (const [hash, m] of Object.entries(patch)) {
+      const key = hash.toLowerCase();
+      const before = all[key];
+      const after = fillOnlyMissing(before, m);
       all[key] = after;
       if (metaChanged(before, after)) { stamps.meta[key] = now; changed = true; }
     }

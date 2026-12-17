@@ -189,6 +189,25 @@ test('backup replace: file records re-stamped, device-only records tombstoned', 
   assert.equal(out.ebookSearch.updated, 1000);
 });
 
+test('backup replace: Hardcover links re-stamped, device-only links tombstoned', () => {
+  const link = (userBookId: number): any => ({
+    value: { bookId: 1, title: 'X', authors: [], userBookId },
+    updated: 5,
+  });
+  const device = { ...emptyDoc(), hcLinks: { h1: link(1), h2: link(2) } };
+  const file = {
+    ...emptyDoc(),
+    hcLinks: { h1: link(3), h3: { value: null, updated: 1 } },
+  };
+  const out = replaceDoc(device, file, 1000);
+  assert.equal(out.hcLinks.h1.value?.userBookId, 3);
+  assert.equal(out.hcLinks.h1.updated, 1000);
+  assert.equal(out.hcLinks.h2.value, null);
+  assert.equal(out.hcLinks.h2.updated, 1000);
+  assert.equal(out.hcLinks.h3.value, null);
+  assert.equal(out.hcLinks.h3.updated, 1000);
+});
+
 test('backup: Replace keeps the finish date of a book that only had its progress time', () => {
   const file = parseBackup(buildBackup({
     sync: { v: 1, progress: { aa: { fileId: 1, chapterIndex: 0, chapterCount: 1, position: 9, duration: 9, finished: true, updated: 5000 } },

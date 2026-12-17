@@ -275,18 +275,6 @@ export async function getJob(id: string, opts: RequestOptions = {}): Promise<Ser
   return validateJob(body);
 }
 
-/** The latest job for a book, or null when the server has none (404). */
-export async function jobForHash(hash: string, opts: RequestOptions = {}): Promise<ServerJob | null> {
-  const { cfg, fetchImpl } = await configOrThrow(opts);
-  try {
-    const body = await send(cfg, `/v1/jobs?hash=${encodeURIComponent(hash.toLowerCase())}`, { method: 'GET' }, fetchImpl);
-    return validateJob(body);
-  } catch (e) {
-    if (e instanceof ServerError && e.status === 404) return null;
-    throw e;
-  }
-}
-
 /** Cancel a queued or running job. */
 export async function cancelJob(id: string, opts: RequestOptions = {}): Promise<ServerJobSummary> {
   const { cfg, fetchImpl } = await configOrThrow(opts);

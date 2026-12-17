@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeDocs, parseDoc, emptyDoc, docEquals, SYNC_VERSION } from '../src/sync/merge';
+import { mergeDocs, parseDoc, emptyDoc, docEquals, stableStringify, SYNC_VERSION } from '../src/sync/merge';
 
 // Local aliases keep the test bodies readable; the merge module is imported as-is.
 type Doc = ReturnType<typeof emptyDoc>;
@@ -261,4 +261,66 @@ test('ebookSearch: parse keeps a string, drops junk and a missing key stays neve
   assert.deepEqual(kept.ebookSearch, { value: EBOOK, updated: 7 });
   assert.deepEqual(parseDoc({ ...emptyDoc(), ebookSearch: { value: 5, updated: 7 } }).ebookSearch, { value: '', updated: 0 });
   assert.deepEqual(parseDoc({ ...emptyDoc(), ebookSearch: 'nope' }).ebookSearch, { value: '', updated: 0 });
+});
+
+// ---- hcLinks: synced Hardcover links by info-hash ----
+const hcLink = (userBookId: number, updated: number, title = 'Dune'): any => ({
+  value: { bookId: 1, title, authors: ['Frank Herbert'], userBookId },
+  updated,
+});
+
+test('hcLinks: missing key parses to an empty map and malformed entries are dropped', () => {
+  const old = emptyDoc() as any;
+  delete old.hcLinks;
+  assert.deepEqual(parseDoc(old).hcLinks, {});
+  assert.deepEqual(emptyDoc().hcLinks, {});
+
+  const parsed = parseDoc({
+    ...emptyDoc(),
+    hcLinks: {
+      GOOD: { value: { bookId: 1, title: 'Dune', authors: ['Frank Herbert'], userBookId: 2, editionId: 3, finished: true }, updated: 10 },
+      tomb: { value: null, updated: 5 },
+      notObject: 'nope',
+      badEntryValue: { value: 'wrong', updated: 3 },
+      missingIds: { value: { title: 'No ids', authors: [] }, updated: 3 },
+      stringBookId: { value: { bookId: '1', title: 'X', authors: [], userBookId: 2 }, updated: 3 },
+      stringUserBookId: { value: { bookId: 1, title: 'X', authors: [], userBookId: '2' }, updated: 3 },
+    },
+  });
+  assert.deepEqual(Object.keys(parsed.hcLinks).sort(), ['good', 'tomb']);
+  assert.equal(parsed.hcLinks.good.value?.bookId, 1);
+  assert.equal(parsed.hcLinks.good.value?.userBookId, 2);
+  assert.equal(parsed.hcLinks.good.value?.editionId, 3);
+  assert.equal(parsed.hcLinks.good.value?.finished, true);
+  assert.equal(parsed.hcLinks.good.updated, 10);
+  assert.equal(parsed.hcLinks.tomb.value, null);
+  assert.equal(parsed.hcLinks.tomb.updated, 5);
+});
+
+test('hcLinks: newer link wins in both directions', () => {
+  const a = mk({ hcLinks: { h: hcLink(1, 10, 'Old') } });
+  const b = mk({ hcLinks: { h: hcLink(2, 20, 'New') } });
+  assert.equal(mergeDocs(a, b).hcLinks.h.value?.title, 'New');
+  assert.equal(mergeDocs(b, a).hcLinks.h.value?.title, 'New');
+});
+
+test('hcLinks: a newer tombstone wins; an older tombstone loses to a newer link', () => {
+  const deleted = mergeDocs(
+    mk({ hcLinks: { h: hcLink(1, 10) } }),
+    mk({ hcLinks: { h: { value: null, updated: 20 } } }),
+  );
+  assert.equal(deleted.hcLinks.h.value, null);
+
+  const revived = mergeDocs(
+    mk({ hcLinks: { h: { value: null, updated: 10 } } }),
+    mk({ hcLinks: { h: hcLink(2, 20) } }),
+  );
+  assert.equal(revived.hcLinks.h.value?.userBookId, 2);
+});
+
+test('hcLinks: round trip through stableStringify and docEquals, with tombstones', () => {
+  const doc = mk({ hcLinks: { h: hcLink(1, 10), gone: { value: null, updated: 20 } } });
+  const round = parseDoc(JSON.parse(stableStringify(doc)));
+  assert.ok(docEquals(round, doc));
+  assert.ok(docEquals(mergeDocs(doc, doc), doc));
 });

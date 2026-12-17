@@ -18,6 +18,7 @@ import {
   loadListeningLog, applyRemoteListening, loadListeningEstimate, applyRemoteListeningEstimate,
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
+import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
 
 export { onSyncApplied };
 
@@ -201,8 +202,8 @@ const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing 
 
 /** Local storage -> sync document. Progress is keyed by info-hash via the library list. */
 export async function buildLocalDoc(): Promise<SyncDoc> {
-  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, listening, estimate] = await Promise.all([
-    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadListeningLog(), loadListeningEstimate(),
+  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, listening, estimate] = await Promise.all([
+    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadListeningLog(), loadListeningEstimate(),
   ]);
   const doc = emptyDoc();
 
@@ -238,6 +239,22 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
   for (const [hash, rec] of Object.entries(readalong)) doc.readalong[hash.toLowerCase()] = { value: rec, updated: stampAt(stamps.readalong[hash.toLowerCase()]) };
   for (const [hash, updated] of Object.entries(stamps.readalong)) if (!(hash in doc.readalong)) doc.readalong[hash] = { value: null, updated: stampAt(updated) };
 
+  // Links are stored by torrent id; translate to info-hash through the library like progress.
+  const localLinkHashes = new Set<string>();
+  for (const [id, link] of Object.entries(hcLinks)) {
+    const hash = idToHash.get(Number(id));
+    if (hash) {
+      localLinkHashes.add(hash);
+      doc.hcLinks[hash] = { value: { ...link, hash }, updated: stampAt(stamps.hcLinks[hash]) };
+    } else if (link.hash) {
+      localLinkHashes.add(link.hash.toLowerCase());
+    }
+  }
+  for (const [hash, updated] of Object.entries(stamps.hcLinks)) {
+    const key = hash.toLowerCase();
+    if (!(key in doc.hcLinks) && !localLinkHashes.has(key)) doc.hcLinks[key] = { value: null, updated: stampAt(updated) };
+  }
+
   doc.listening = listening;
   doc.listeningEstimate = estimate;
 
@@ -267,6 +284,15 @@ async function applyMerged(merged: SyncDoc, local: SyncDoc): Promise<boolean> {
 
   const readalong = diffMap(merged.readalong, local.readalong, (hash, e) => ({ hash, value: e.value, updated: e.updated }));
   if (readalong.length) { await applyRemoteReadalong(readalong); changed = true; }
+
+  const hcEntries: { id: number; hash: string; value: HcLink | null; updated: number }[] = [];
+  for (const [hash, e] of Object.entries(merged.hcLinks)) {
+    if (hash in local.hcLinks && same(local.hcLinks[hash], e)) continue;
+    const id = hashToId.get(hash);
+    if (id === undefined) continue; // remote-only link: keep it in the gist, not on this device
+    hcEntries.push({ id, hash, value: e.value, updated: e.updated });
+  }
+  if (hcEntries.length) { await applyRemoteHcLinks(hcEntries); changed = true; }
 
   if (!same(local.settings, merged.settings)) { await applyRemoteSettings(merged.settings.value, merged.settings.updated); changed = true; }
   if (!same(local.ebookSearch, merged.ebookSearch)) { await applyRemoteEbookSearch(merged.ebookSearch.value, merged.ebookSearch.updated); changed = true; }

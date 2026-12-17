@@ -29,6 +29,7 @@ import type { LibraryBook, ReadElsewhere } from './src/reading-history';
 import { initDownloads, cachedBooks } from './src/downloads';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
 import { maybeCreateListeningEstimate } from './src/listening-estimate';
+import { getHcToken, reconcileFinished } from './src/hardcover';
 import { reconcilePendingJobs } from './src/readalong/background';
 import { BUILTIN_SCRAPERS } from './src/scrapers/builtin';
 import type { ScraperDef } from './src/scrapers/engine';
@@ -86,6 +87,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const awaited = useRef(NOT_WAITING); // books just sent to TorBox that the list doesn't show yet
   const corruptChecked = useRef(false);
   const updateChecked = useRef(false);
+  const hcReconciled = useRef(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -196,6 +198,17 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // Sync on first library load, and refresh the on-screen data whenever a sync cycle changes it.
   useEffect(() => { if (loaded) void syncNow(); }, [loaded]);
   useEffect(() => onSyncApplied(() => { void refresh(true); loadProgress().then(setProgress); }), [refresh]);
+
+  // One-time Hardcover catch-up for books already finished locally: after the first library and
+  // progress load, quietly push their links to Read one at a time (if a token is set).
+  useEffect(() => {
+    if (!loaded || hcReconciled.current) return;
+    hcReconciled.current = true;
+    void (async () => {
+      if (!(await getHcToken())) return;
+      await reconcileFinished(progress);
+    })().catch(() => {});
+  }, [loaded, progress]);
 
   // The one-time estimate of listening done before tracking. It waits for sync to be identified and
   // for the first cycle to finish (so a snapshot from another device has had the chance to arrive),

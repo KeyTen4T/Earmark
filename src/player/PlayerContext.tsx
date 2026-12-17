@@ -402,7 +402,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       finished,
     }).then(() => syncAfterProgress(force), () => {});
     if (c.duration > 0) {
-      syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: c.index, position: c.position, duration: c.duration }, finished, force);
+      syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: c.index, position: c.position, duration: c.duration }, finished, force, c.book.hash);
     }
   }, []);
 

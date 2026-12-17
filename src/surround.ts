@@ -18,11 +18,6 @@ try {
   native = null;
 }
 
-/** Whether the native surround module is present (Android builds that ship it). */
-export function surroundSupported(): boolean {
-  return native != null;
-}
-
 /** Turns the AC-3 path on or off. Applies at the next sink configure. */
 export function setSurroundEnabled(enabled: boolean): void {
   try { native?.setSurroundEnabled(enabled); } catch { /* no-op */ }

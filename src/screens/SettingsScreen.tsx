@@ -820,7 +820,7 @@ function EbookSearchSheet({ visible, onClose, onChanged }: {
   return (
     <Sheet visible={visible} onClose={onClose} title="EPUB search address">
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
-        <Text style={T.body}>Where Earmark looks for a book’s EPUB when building a read-along. It is stored only on this device; leave it empty to turn EPUB search off.</Text>
+        <Text style={T.body}>Where Earmark looks for a book’s EPUB when building a read-along. It syncs to your other devices through sync; leave it empty to turn EPUB search off.</Text>
         <Input value={url} onChangeText={setUrl} placeholder="https://…/ebook/search" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="EPUB search address"
           style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
         {result ? <Text style={[T.small, { color: result.kind === 'ok' ? C.good : C.danger }]}>{result.text}</Text> : null}

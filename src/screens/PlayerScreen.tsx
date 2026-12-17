@@ -576,7 +576,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Sheet>
 
         <HardcoverLinkSheet visible={sheet === 'hardcover'} onClose={() => setSheet(null)} link={hcLink ?? null}
-          error={hcError} torrentId={p.book.id} defaultQuery={p.meta.title ?? prettyName(p.book.name)} onLink={setHcLink} />
+          error={hcError} torrentId={p.book.id} hash={p.book.hash} defaultQuery={p.meta.title ?? prettyName(p.book.name)} onLink={setHcLink} />
 
         <ReadalongSheet visible={sheet === 'readalong'} onClose={() => {
           setSheet(null);
@@ -680,8 +680,8 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
   );
 }
 
-function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, defaultQuery, onLink }: {
-  visible: boolean; onClose: () => void; link: HcLink | null; error?: HcSyncError | null; torrentId: number; defaultQuery: string; onLink: (l: HcLink | null) => void;
+function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, defaultQuery, onLink }: {
+  visible: boolean; onClose: () => void; link: HcLink | null; error?: HcSyncError | null; torrentId: number; hash?: string; defaultQuery: string; onLink: (l: HcLink | null) => void;
 }) {
   const [q, setQ] = useState(defaultQuery);
   const [results, setResults] = useState<HcBook[] | null>(null);
@@ -722,7 +722,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, defaultQ
             </View>
           ) : null}
           <Button kind="danger" icon="unlink-outline" label="Stop tracking this book"
-            onPress={async () => { await unlink(torrentId); onLink(null); toast('Unlinked from Hardcover'); onClose(); }} />
+            onPress={async () => { await unlink(torrentId, hash); onLink(null); toast('Unlinked from Hardcover'); onClose(); }} />
         </View>
       </Sheet>
     );
@@ -746,7 +746,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, defaultQ
         renderItem={({ item }) => (
           <Tap onPress={async () => {
             setLinking(item.id);
-            try { const l = await linkBook(torrentId, item); onLink(l); toast('Marked Currently Reading on Hardcover'); onClose(); }
+            try { const l = await linkBook(torrentId, item, hash); onLink(l); toast('Marked Currently Reading on Hardcover'); onClose(); }
             catch (e: any) { toast(e.message, 'err'); }
             finally { setLinking(null); }
           }} scaleTo={0.99} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 }}>

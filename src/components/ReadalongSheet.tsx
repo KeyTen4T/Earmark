@@ -69,6 +69,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }
   const [confirming, setConfirming] = useState<EbookCandidate | null>(null);
   const [lastRun, setLastRun] = useState<EbookCandidate | null>(null);
   const doneRef = useRef(false);
+  const searchRun = useRef(0);
+  const finishedJobs = useRef(new Set<string>());
 
   // The files a build will cover. "Only this file" is for series torrents, where each file is a book.
   const fileIds = scope === 'current' && currentFile ? [currentFile.id] : chapters.map((f) => f.id);
@@ -141,6 +143,9 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }
   // Fold a finished server job into local storage: save the record, clear the pending entry, toast.
   const finishServerJob = useCallback(async (job: ServerJob) => {
     const outcome = pendingOutcome(job);
+    if (outcome.kind === 'pending') return;
+    if (finishedJobs.current.has(job.id)) return;
+    finishedJobs.current.add(job.id);
     if (outcome.kind === 'done') {
       await saveReadalong(book.hash, outcome.record);
       await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
@@ -155,22 +160,29 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }
     }
   }, [book.hash]);
 
-  // Poll the server job every 5 s while the sheet is open and the job is still running.
+  // Poll the server job every 5 s while the sheet is open and the job is still running, scheduling
+  // the next poll only after the previous request finishes.
   useEffect(() => {
     if (!visible || !serverJob || !jobRunning(serverJob.status)) return;
+    const id = serverJob.id;
     let alive = true;
-    const id = setInterval(async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
       try {
-        const j = await fetchServerJob(serverJob.id);
+        const j = await fetchServerJob(id);
         if (!alive) return;
         setServerJob(j);
         await finishServerJob(j);
+        if (!alive || !jobRunning(j.status)) return;
       } catch { /* keep the last state and try again next tick */ }
-    }, 5000);
-    return () => { alive = false; clearInterval(id); };
+      if (alive) timer = setTimeout(poll, 5000);
+    };
+    timer = setTimeout(poll, 5000);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [visible, serverJob?.id, serverJob?.status, finishServerJob]);
 
   const runSearch = useCallback(async (next: 'all' | 'current', text?: string) => {
+    const my = ++searchRun.current;
     setConfirming(null);
     setSearchError('');
     setSearching(true);
@@ -178,17 +190,21 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }
     const file = next === 'current' ? currentFile : undefined;
     try {
       if (text != null) {
-        setCandidates(await searchEpubCandidates(text, searchTerms(book, meta, file).author));
+        const results = await searchEpubCandidates(text, searchTerms(book, meta, file).author);
+        if (my === searchRun.current) setCandidates(results);
       } else {
         // Show the cleaned title the search really uses, so the box can be edited from there.
         setQuery(searchTerms(book, meta, file).title);
-        setCandidates(await findEpubCandidates(book, meta, file));
+        const results = await findEpubCandidates(book, meta, file);
+        if (my === searchRun.current) setCandidates(results);
       }
     } catch (e: any) {
-      setSearchError(e?.message ?? 'Could not search for an EPUB.');
-      setCandidates([]);
+      if (my === searchRun.current) {
+        setSearchError(e?.message ?? 'Could not search for an EPUB.');
+        setCandidates([]);
+      }
     } finally {
-      setSearching(false);
+      if (my === searchRun.current) setSearching(false);
     }
   }, [book, meta, currentFile]);
 
