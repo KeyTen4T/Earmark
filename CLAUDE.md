@@ -14,7 +14,13 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.21** (17 Dec): Hardcover's Currently Reading made correct, Hardcover links
+- **Current release: 1.3.22** (17 Dec): Hardcover progress landed where Hardcover does not show it.
+  The user saw no progress on hardcover.app after 1.3.21. `syncProgress` trusted the `readId` stored
+  with the link, which for links made before 1.3.21 is a read Earmark inserted itself, and never put
+  the book back on Currently Reading. Now each update looks up the book's status and its read in
+  progress (`bookStatus`, `findReadInProgress`), sets status 2 if needed, and updates that read.
+  Typecheck and unit tests only; not run against the real API.
+- **1.3.21** (17 Dec): Hardcover's Currently Reading made correct, Hardcover links
   synced between devices, and four small fixes. Run in a browser against a fake TorBox and gist; the
   Hardcover calls have never been run against the real API (they need the user's token).
   - Hardcover (`src/hardcover.ts`, pure parts in `src/hardcover-api.ts`): the mutations now follow
