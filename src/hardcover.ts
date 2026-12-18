@@ -198,6 +198,7 @@ export async function updateLinkRange(torrentId: number, range: HcRange | null |
     delete next.lastSyncedSeconds;
     delete next.lastSyncedAt;
     delete next.finished;
+    lastPushed.delete(`${torrentId}:${current.userBookId}`);
     const h = normHash(hash ?? current.hash);
     if (h) next.hash = h;
     all[key] = next;
@@ -209,7 +210,14 @@ export async function updateLinkRange(torrentId: number, range: HcRange | null |
   return saved;
 }
 
-type SyncLinkUpdate = { readId?: number | null; finished?: boolean; lastSyncedAt?: number; lastSyncedSeconds?: number };
+type SyncLinkUpdate = { readId?: number | null; finished?: boolean };
+
+/**
+ * When this device last pushed progress for a link (key `torrentId:userBookId`). Device-local and
+ * in memory: the old `lastSyncedAt` / `lastSyncedSeconds` link fields synced, so one device's
+ * throttle held back another's pushes, and writing them re-uploaded the sync document each time.
+ */
+const lastPushed = new Map<string, { at: number; seconds: number }>();
 
 /** Updates only the fields a sync changed, and never recreates a link removed or relinked meanwhile. */
 async function updateSyncedLink(torrentId: number, userBookId: number, patch: SyncLinkUpdate, hash?: string): Promise<boolean> {
@@ -225,8 +233,6 @@ async function updateSyncedLink(torrentId: number, userBookId: number, patch: Sy
       else next.readId = patch.readId;
     }
     if (patch.finished !== undefined) next.finished = patch.finished;
-    if (patch.lastSyncedAt !== undefined) next.lastSyncedAt = patch.lastSyncedAt;
-    if (patch.lastSyncedSeconds !== undefined) next.lastSyncedSeconds = patch.lastSyncedSeconds;
     const h = normHash(hash ?? current.hash);
     if (h) next.hash = h;
     all[key] = next;
@@ -425,8 +431,10 @@ export async function syncProgress(torrentId: number, spot: Spot, finished: bool
       ? link.audioSeconds
       : progress.seconds;
     const now = Date.now();
-    if (!force && !finishing && link.lastSyncedAt && now - link.lastSyncedAt < 120_000) return;
-    if (!finishing && link.lastSyncedSeconds !== undefined && Math.abs(seconds - link.lastSyncedSeconds) < 30) return;
+    const pushKey = `${torrentId}:${link.userBookId}`;
+    const last = lastPushed.get(pushKey);
+    if (!force && !finishing && last && now - last.at < 120_000) return;
+    if (!finishing && last && Math.abs(seconds - last.seconds) < 30) return;
 
     try {
       const object: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
@@ -446,10 +454,15 @@ export async function syncProgress(torrentId: number, spot: Spot, finished: bool
       // Status 3 lets the server finish the read and set its finished date itself.
       if (finishing) await setBookStatus(link.userBookId, STATUS.READ);
 
-      const update: SyncLinkUpdate = { lastSyncedAt: now, lastSyncedSeconds: seconds };
+      lastPushed.set(pushKey, { at: now, seconds });
+      // Only a change other devices need is written to the synced link: a throttle-only write would
+      // stamp the link and upload the whole sync document every two minutes while playing.
+      const update: SyncLinkUpdate = {};
       if (readId !== link.readId) update.readId = readId;
       if (finishing) update.finished = true;
-      const saved = await updateSyncedLink(torrentId, link.userBookId, update, hash);
+      const saved = update.readId !== undefined || update.finished !== undefined
+        ? await updateSyncedLink(torrentId, link.userBookId, update, hash)
+        : true;
       setSyncError(null);
       if (saved && finishing && !link.finished && range) {
         const next = nextRange(spot.sizes.length, range);
