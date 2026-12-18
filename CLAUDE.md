@@ -14,7 +14,21 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.24** (17 Dec): Surprise me from what the user listens to and finished, and
+- **Current release: 1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
+  pieces, and Hardcover progress no longer re-uploads the sync document. Details and what was run are
+  in `tools/readalong/STATUS.md` (18 Dec). The tool was run for real on the laptop GPU (final anchors
+  identical to a normal build); the app was run in a browser against a fake TorBox and a fake server.
+  The server copy has **not** been updated: until `readalong.py` and `server/server.py` (the only
+  two changed) are copied over and the container rebuilt (server 1.1.0), the phone and TV get
+  today's all-at-end builds (an old server ignores `start` and sends no `partialDone`).
+  - Hardcover: the push throttle (`lastSyncedAt` / `lastSyncedSeconds`) is now in memory per device
+    (`lastPushed` in `src/hardcover.ts`); the link is only written when its read id or finished flag
+    changes. Before, each push (every 2 min while playing) stamped the link and uploaded the sync
+    document, and one device's markers throttled another's pushes.
+  - Partial read-along records live under the device-local `readalong_partial` key and must never
+    enter the `readalong` sync key (`stripPartial` guards `saveReadalong` and `buildLocalDoc`): older
+    apps rebuild records field by field and would take a partial for a complete one.
+- **1.3.24** (17 Dec): Surprise me from what the user listens to and finished, and
   listening stats that name books gone from TorBox. Run in a browser against a fake chart and a fake
   Groq; the real Groq was not called. The user confirmed on the phone (1.3.23) that ratings reach
   Hardcover for linked books.
@@ -347,6 +361,10 @@ files are registered in `test/engine.test.ts`.
   `desktop/dist/`).
 - Android APK: `npm run apk:local` → `android/app/build/outputs/apk/release/app-release.apk`.
   Gradle needs Java 17 (the script sets it); the system default Java may lack a compiler.
+  Memory limits for the build (Gradle 2 GB heap, Kotlin daemon 1.5 GB, 3 workers) come from
+  `plugins/withGradleMemory.js`, which writes them into `android/gradle.properties` on prebuild; the
+  laptop has 14 GB and a full build once ran it out of memory. Native (CMake/ninja) compiles are not
+  limited by these settings.
 - `android/`, `dist/`, `desktop/web/`, `desktop/dist/` are generated and not in git. `android/` comes
   from `npx expo prebuild --platform android`; keep `expo.version` and `expo.android.versionCode` in
   `app.json` as the source of truth, and raise `versionCode` on every release or the APK will not
