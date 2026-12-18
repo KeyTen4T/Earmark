@@ -56,6 +56,17 @@ function assertFileIds(fileIds) {
     return id;
   });
 }
+function assertStart(start) {
+  if (start == null) return undefined;
+  if (typeof start !== 'object'
+      || !Number.isInteger(start.fileId)
+      || typeof start.seconds !== 'number'
+      || !Number.isFinite(start.seconds)
+      || start.seconds < 0) {
+    throw new Error('readalong: invalid start');
+  }
+  return { fileId: start.fileId, seconds: start.seconds };
+}
 
 let activeRun = null;
 
@@ -89,6 +100,7 @@ ipcMain.handle('readalong:run', async (event, opts = {}) => {
     fileIds,
     title: typeof opts.title === 'string' ? opts.title : '',
     paragraphs: Array.isArray(opts.paragraphs) ? opts.paragraphs.map(String) : [],
+    start: assertStart(opts.start),
     onEvent: (ev) => { if (!sender.isDestroyed()) sender.send('readalong:event', ev); },
   });
   activeRun = job;

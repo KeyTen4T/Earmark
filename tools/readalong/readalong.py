@@ -78,6 +78,9 @@ CHECK_MIN_GAP_SECONDS = 15.0
 # A dense record's anchors per minute of audio; above this the check samples the chunk grid instead.
 CHECK_DENSE_ANCHORS_PER_MINUTE = 3.0
 
+# Dense mode with --progress-json writes a partial anchors.json every this many processed chunks.
+PARTIAL_EVERY_CHUNKS = 10
+
 USER_AGENT = "readalong/0.1 (+https://github.com/)"
 
 
@@ -513,6 +516,100 @@ def select_dense_anchors(tokens, word_para, max_gap=DENSE_ANCHOR_GAP_SECONDS):
         out.extend(_long_paragraph_anchors(tokens[i:j], max_gap))
         i = j
     return out
+
+
+def _dense_start_chunk_index(duration, lookback, chunk_seconds, overlap):
+    """Index of the dense chunk whose [start, start+length) contains ``lookback``.
+
+    Chunks start every ``chunk_seconds``, so the containing chunk is the floor of
+    ``lookback / chunk_seconds``, clamped to the chunk plan (whose last chunk is trimmed to the
+    file's end).
+    """
+    plan = dense_chunk_plan(duration, chunk_seconds, overlap)
+    if not plan:
+        return 0
+    idx = int(lookback // chunk_seconds)
+    if idx < 0:
+        idx = 0
+    return min(idx, len(plan) - 1)
+
+
+def _dense_phase_order(files, start_idx):
+    """Rotated dense processing order as ``[(fi, phase, reset_prev), ...]``.
+
+    ``phase`` is ``"forward"`` (the start file from its start chunk to the end), ``"all"`` (a
+    whole file) or ``"early"`` (the start file's chunks before the start chunk). ``reset_prev``
+    is True when a phase is not the book-order continuation of the one before it — the wrap to
+    an earlier file and the jump back to the start file's early chunks — where the caller must
+    drop the dense forward prior (``prev_book``).
+    """
+    n = len(files)
+    order = [(start_idx, "forward", False)]
+    for fi in range(start_idx + 1, n):
+        order.append((fi, "all", False))
+    if start_idx > 0:
+        for i, fi in enumerate(range(0, start_idx)):
+            order.append((fi, "all", i == 0))
+    order.append((start_idx, "early", True))
+    return order
+
+
+def merge_ranges(ranges):
+    """Merge ``[start, end]`` intervals that touch or overlap, sorted by start."""
+    if not ranges:
+        return []
+    ordered = sorted(ranges)
+    out = [list(ordered[0])]
+    for s, e in ordered[1:]:
+        if s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+
+
+def _select_dense_anchors(trusted_tokens, word_para):
+    """Dense anchor selection + whole-book ordering, without mutating ``trusted_tokens``.
+
+    Returns ``(all_anchors, kept, dropped)``; ``all_anchors`` is sorted by ``(file_i, t)``.
+    """
+    selected = select_dense_anchors(sorted(trusted_tokens, key=lambda a: a["word"]), word_para)
+    selected.sort(key=lambda a: (a["file_i"], a["t"]))
+    kept, dropped = enforce_order(selected, key="word")
+    return selected, kept, dropped
+
+
+def _anchors_doc(hash_value, book, file_entries, selected, kept, partial=False, covered=None):
+    """Build an anchors.json document from selected, order-enforced anchors.
+
+    Non-mutating: ``file_entries`` (one per selected file, with id/name/duration/seek) is read
+    only. ``covered`` maps file id -> merged ``[[start, end], ...]`` of transcribed ranges and
+    is present only on partial documents (``partial=True``).
+    """
+    anchors_by_file = [[] for _ in file_entries]
+    for i in kept:
+        a = selected[i]
+        anchors_by_file[a["file_i"]].append(
+            {"t": a["t"], "para": a["para"], "word": a["word"], "conf": a["conf"]})
+    files = []
+    for fi, fe in enumerate(file_entries):
+        entry = {"id": fe["id"], "name": fe["name"], "duration": fe["duration"],
+                 "anchors": anchors_by_file[fi]}
+        if fe.get("seek"):
+            entry["seek"] = fe["seek"]
+        if covered is not None:
+            entry["covered"] = covered.get(fe["id"], [])
+        files.append(entry)
+    doc = {
+        "version": 2,
+        "timing": "word",
+        "hash": hash_value,
+        "epub": book.meta(),
+        "files": files,
+    }
+    if partial:
+        doc["partial"] = True
+    return doc
 
 
 def paragraph_start_words(word_para):
@@ -1598,10 +1695,41 @@ def cmd_anchors(args) -> int:
                 total_clips += _planned_units(args, entry["duration"])
         progress.emit("start", files=len(files), clips=total_clips)
 
-    files_out = []
+    # Dense mode can rotate the processing order around --start-file/--start-seconds so a long
+    # build covers the listener's position first, and with --progress-json it writes a partial
+    # anchors.json as it goes. Sampled mode, and dense mode without a start, keep today's order
+    # (byte-identical output).
+    start_chunk_idx = None
+    lookback = 0.0
+    if args.mode == "dense":
+        start_fid = getattr(args, "start_file", None)
+        if start_fid is not None:
+            start_idx = next((i for i, f in enumerate(files) if f.get("id") == start_fid), None)
+            if start_idx is None:
+                log(f"--start-file {start_fid} is not among the selected files; using normal order")
+                order = [(fi, "all", False) for fi in range(len(files))]
+            else:
+                start_seconds = float(getattr(args, "start_seconds", None) or 0.0)
+                lookback = max(0.0, start_seconds - args.dense_chunk)
+                order = _dense_phase_order(files, start_idx)
+        else:
+            if getattr(args, "start_seconds", None) is not None:
+                log("--start-seconds given without --start-file; ignoring it")
+            order = [(fi, "all", False) for fi in range(len(files))]
+    else:
+        order = [(fi, "all", False) for fi in range(len(files))]
+
+    file_entries = []
+    for fi, f in enumerate(files):
+        file_entries.append({
+            "id": f.get("id"),
+            "name": f.get("name", ""),
+            "duration": planned[fi]["duration"] if planned is not None else None,
+            "anchors": [],
+        })
+
     all_anchors = []          # dicts: file_i, t, word, para, conf (, transcript in sampled mode)
-    trusted: list[dict] = []  # dense mode: every trusted aligned token, in book order after sorting
-    seen_words: set = set()   # dense mode: book words already heard (chunk-overlap dedup)
+    trusted: dict = {}        # dense mode: word -> trusted token, earliest (file_i, t) wins
     prev_book = None          # dense mode: highest book word aligned so far, a prior for the next chunk
     clips_cut = 0
     clips_used = 0            # clips/chunks that produced a transcript (fresh or cached)
@@ -1609,27 +1737,58 @@ def cmd_anchors(args) -> int:
     clips_done = 0
     consecutive_failures = 0  # reset on any transcript; fatal at FAIL_FAST_CLIPS
     downloaded: list[str] = []
+    sources: dict = {}        # fi -> {"src","duration","seek_map","fresh_url"} or None (loaded)
+    covered: dict = {}        # file id -> [[start, end], ...] of transcribed chunks (dense partial)
+    chunks_since_partial = 0  # dense chunks processed since the last partial write
 
     tmpdir_obj = tempfile.TemporaryDirectory(prefix="readalong-")
     tmpdir = tmpdir_obj.name
+
+    def write_partial():
+        merged = {fid: merge_ranges(ranges) for fid, ranges in covered.items()}
+        selected, kept, _ = _select_dense_anchors(trusted.values(), book.word_para)
+        doc = _anchors_doc(torrent.get("hash", args.hash), book, file_entries, selected, kept,
+                           partial=True, covered=merged)
+        partial_path = args.out + ".partial.json"
+        tmp_path = partial_path + ".tmp"
+        with open(tmp_path, "w") as fh:
+            json.dump(doc, fh, indent=2)
+        os.replace(tmp_path, partial_path)
+        progress.emit("partial", path=os.path.abspath(partial_path),
+                      done=clips_done, total=total_clips)
+
     try:
-        for fi, f in enumerate(files):
+        for fi, phase, reset_prev in order:
+            f = files[fi]
             fid = f.get("id")
             name = f.get("name", "")
 
-            prep = _load_audio_source(
-                args, fi, f, key, torrent, log, len(files), timings, info_hash,
-                planned[fi] if planned is not None else None, progress)
-            if prep["src"] is None:
-                files_out.append({"id": fid, "name": name, "duration": prep["duration"],
-                                  "anchors": []})
+            if fi in sources:
+                src_info = sources[fi]
+            else:
+                prep = _load_audio_source(
+                    args, fi, f, key, torrent, log, len(files), timings, info_hash,
+                    planned[fi] if planned is not None else None, progress)
+                if prep["src"] is None:
+                    sources[fi] = None
+                    file_entries[fi]["duration"] = prep["duration"]
+                    continue
+                src_info = {
+                    "src": prep["src"], "duration": prep["duration"],
+                    "seek_map": prep["seek_map"], "fresh_url": prep["fresh_url"],
+                }
+                sources[fi] = src_info
+                file_entries[fi]["duration"] = prep["duration"]
+                if prep["seek_map"]:
+                    file_entries[fi]["seek"] = prep["seek_map"]
+                if prep["downloaded"]:
+                    downloaded.append(prep["downloaded"])
+            if src_info is None:
                 continue
-            src = prep["src"]
-            duration = prep["duration"]
-            seek_map = prep["seek_map"]
-            fresh_url = prep["fresh_url"]
-            if prep["downloaded"]:
-                downloaded.append(prep["downloaded"])
+            src = src_info["src"]
+            duration = src_info["duration"]
+            seek_map = src_info["seek_map"]
+            fresh_url = src_info["fresh_url"]
 
             def cut_and_transcribe(source, start, seconds):
                 nonlocal clips_cut
@@ -1647,8 +1806,32 @@ def cmd_anchors(args) -> int:
                     time.sleep(min(took * args.rest, 120.0))
                 return text
 
+            def chunk_done(mid, transcribed):
+                nonlocal clips_done, chunks_since_partial
+                clips_done += 1
+                progress.emit("clip", done=clips_done, total=total_clips,
+                              t=round(mid, 2), file=fi, transcribed=transcribed)
+                if args.mode == "dense" and args.progress_json:
+                    chunks_since_partial += 1
+
+            def maybe_partial():
+                nonlocal chunks_since_partial
+                if args.mode == "dense" and args.progress_json and \
+                        chunks_since_partial >= PARTIAL_EVERY_CHUNKS:
+                    write_partial()
+                    chunks_since_partial = 0
+
             if args.mode == "dense":
-                for start, length in dense_chunk_plan(duration, args.dense_chunk, args.dense_overlap):
+                chunks = dense_chunk_plan(duration, args.dense_chunk, args.dense_overlap)
+                if phase == "forward":
+                    start_chunk_idx = _dense_start_chunk_index(
+                        duration, lookback, args.dense_chunk, args.dense_overlap)
+                    chunks = chunks[start_chunk_idx:]
+                elif phase == "early":
+                    chunks = chunks[:start_chunk_idx] if start_chunk_idx else []
+                if reset_prev:
+                    prev_book = None
+                for start, length in chunks:
                     ckey = (f"{fid}|dense|{start:.3f}|"
                             f"{args.dense_chunk:.1f}|{args.dense_overlap:.1f}")
                     transcript = cache_get(cache, ckey)   # cached transcripts count as done
@@ -1674,42 +1857,44 @@ def cmd_anchors(args) -> int:
 
                     if transcript is None:
                         consecutive_failures += 1
-                        clips_done += 1
-                        progress.emit("clip", done=clips_done, total=total_clips,
-                                      t=round(start + length / 2.0, 2), file=fi, transcribed=False)
+                        chunk_done(start + length / 2.0, False)
                         if consecutive_failures >= FAIL_FAST_CLIPS:
                             raise RuntimeError(
                                 f"{consecutive_failures} consecutive chunks failed to cut; aborting")
+                        maybe_partial()
                         continue
 
                     consecutive_failures = 0
-                    clips_done += 1
-                    progress.emit("clip", done=clips_done, total=total_clips,
-                                  t=round(start + length / 2.0, 2), file=fi, transcribed=True)
+                    chunk_done(start + length / 2.0, True)
+                    if args.mode == "dense" and args.progress_json:
+                        covered.setdefault(fid, []).append(
+                            [round(start, 2), round(start + length, 2)])
                     clips_used += 1
                     clip_tokens = word_tokens(transcript.get("words", ()))
-                    if not clip_tokens:
-                        continue
-                    t0 = time.time()
-                    hit = matcher.locate([tok["token"] for tok in clip_tokens])
-                    timings["match"] += time.time() - t0
-                    if not hit:
-                        continue
-                    clips_matched += 1
-                    for (i, j) in align_tokens_to_book(book.words, clip_tokens, hit["word"],
-                                                       prev_word=prev_book):
-                        if j in seen_words:
-                            continue  # heard in the previous chunk's overlap: keep the first
-                        seen_words.add(j)
-                        trusted.append({
-                            "file_i": fi,
-                            "t": round(start + clip_tokens[i]["start"], 2),
-                            "word": j,
-                            "para": book.para_of_word(j),
-                            "conf": hit["conf"],
-                        })
-                        if prev_book is None or j > prev_book:
-                            prev_book = j
+                    if clip_tokens:
+                        t0 = time.time()
+                        hit = matcher.locate([tok["token"] for tok in clip_tokens])
+                        timings["match"] += time.time() - t0
+                        if hit:
+                            clips_matched += 1
+                            for (i, j) in align_tokens_to_book(book.words, clip_tokens,
+                                                               hit["word"], prev_word=prev_book):
+                                t = round(start + clip_tokens[i]["start"], 2)
+                                earlier = trusted.get(j)
+                                if earlier is None or (fi, t) < (earlier["file_i"], earlier["t"]):
+                                    trusted[j] = {
+                                        "file_i": fi,
+                                        "t": t,
+                                        "word": j,
+                                        "para": book.para_of_word(j),
+                                        "conf": hit["conf"],
+                                    }
+                                if prev_book is None or j > prev_book:
+                                    prev_book = j
+                    maybe_partial()
+                if args.progress_json and chunks_since_partial > 0:
+                    write_partial()
+                    chunks_since_partial = 0
             else:
                 for t in _parse_time_range(duration, args.every, args.clip):
                     ckey = f"{fid}|{t:.3f}|{args.clip}"
@@ -1736,18 +1921,14 @@ def cmd_anchors(args) -> int:
 
                     if transcript is None:
                         consecutive_failures += 1
-                        clips_done += 1
-                        progress.emit("clip", done=clips_done, total=total_clips,
-                                      t=round(t + args.clip / 2.0, 2), file=fi, transcribed=False)
+                        chunk_done(t + args.clip / 2.0, False)
                         if consecutive_failures >= FAIL_FAST_CLIPS:
                             raise RuntimeError(
                                 f"{consecutive_failures} consecutive clips failed to cut; aborting")
                         continue
 
                     consecutive_failures = 0
-                    clips_done += 1
-                    progress.emit("clip", done=clips_done, total=total_clips,
-                                  t=round(t + args.clip / 2.0, 2), file=fi, transcribed=True)
+                    chunk_done(t + args.clip / 2.0, True)
                     clips_used += 1
                     clip_tokens = word_tokens(transcript.get("words", ()))
                     t0 = time.time()
@@ -1766,42 +1947,27 @@ def cmd_anchors(args) -> int:
                             "transcript": transcript.get("text", ""),
                         })
 
-            file_entry = {"id": fid, "name": name, "duration": duration, "anchors": []}
-            if seek_map:
-                file_entry["seek"] = seek_map
-            files_out.append(file_entry)
-
-        # Dense mode builds one anchor set for the whole book from every trusted token; sampled
-        # mode already did it clip by clip.
-        if args.mode == "dense":
-            trusted.sort(key=lambda a: a["word"])
-            all_anchors = select_dense_anchors(trusted, book.word_para)
-
         # ----- order enforcement across the whole book -----
-        all_anchors.sort(key=lambda a: (a["file_i"], a["t"]))
-        kept, dropped = enforce_order(all_anchors, key="word")
+        if args.mode == "dense":
+            all_anchors, kept, dropped = _select_dense_anchors(trusted.values(), book.word_para)
+        else:
+            all_anchors.sort(key=lambda a: (a["file_i"], a["t"]))
+            kept, dropped = enforce_order(all_anchors, key="word")
 
-        for i in kept:
-            a = all_anchors[i]
-            files_out[a["file_i"]]["anchors"].append(
-                {"t": a["t"], "para": a["para"], "word": a["word"], "conf": a["conf"]}
-            )
+        doc = _anchors_doc(torrent.get("hash", args.hash), book, file_entries, all_anchors, kept)
 
         # ----- write anchors.json (no book text) -----
-        docs = {
-            "version": 2,
-            "timing": "word",
-            "hash": torrent.get("hash", args.hash),
-            "epub": book.meta(),
-            "files": [
-                {"id": fo["id"], "name": fo["name"], "duration": fo["duration"],
-                 "anchors": fo["anchors"], **({"seek": fo["seek"]} if fo.get("seek") else {})}
-                for fo in files_out
-            ],
-        }
         with open(args.out, "w") as fh:
-            json.dump(docs, fh, indent=2)
+            json.dump(doc, fh, indent=2)
         log(f"\nWrote {args.out}")
+
+        # The final output supersedes any partial file; drop it once written successfully.
+        partial_path = args.out + ".partial.json"
+        if os.path.exists(partial_path):
+            try:
+                os.remove(partial_path)
+            except OSError:
+                pass
 
         kept_anchors = sorted((all_anchors[i] for i in kept), key=lambda a: (a["file_i"], a["t"]))
         stats = _wpm_stats(kept_anchors) if kept_anchors else None
@@ -1809,7 +1975,7 @@ def cmd_anchors(args) -> int:
                       kept=len(kept_anchors),
                       wpm_median=stats["median"] if stats else None)
 
-        _print_report(book, files, files_out, all_anchors, kept, dropped,
+        _print_report(book, files, doc["files"], all_anchors, kept, dropped,
                       clips_cut, clips_used, clips_matched, timings, device_used, out=out)
 
         if args.download and not args.keep_audio:
@@ -2388,6 +2554,12 @@ def build_parser():
     pa.add_argument("--threads", type=int, default=None,
                     help="CPU threads for faster-whisper when running on CPU (default: all cores)")
     pa.add_argument("--limit-files", type=int, default=None, help="only process the first N files")
+    pa.add_argument("--start-file", type=int, default=None, metavar="ID",
+                    help="dense mode: start at this TorBox file id, rotating the chunk order so the "
+                         "listener's position is covered first (ignored in sampled mode)")
+    pa.add_argument("--start-seconds", type=float, default=None, metavar="S",
+                    help="dense mode: true audio seconds within --start-file to start near "
+                         "(default: the start of that file; ignored without --start-file)")
     pa.add_argument("--download", action="store_true",
                     help="download each audio file once, then cut clips locally (faster for "
                          "Ogg/Opus, which has no seek index)")

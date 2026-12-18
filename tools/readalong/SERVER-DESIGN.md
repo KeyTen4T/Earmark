@@ -58,11 +58,12 @@ lowering its memory.
 
 | Method and path | Purpose |
 |---|---|
-| `POST /v1/jobs` | Queue a build. Body ≤ 5 MB (a long book's paragraphs are about 1 MB). Returns `{id, position}`. A second request for the same book while one is queued or running returns the existing job. |
-| `GET /v1/jobs/{id}` | `{status: queued, downloading, building, done, failed, cancelled; done, total; matched; error; record}`. `record` only when done. |
+| `POST /v1/jobs` | Queue a build. Body ≤ 5 MB (a long book's paragraphs are about 1 MB). Optional `start: {fileId, seconds}` builds from the listener's position. Returns `{id, position}`. A second request for the same book while one is queued or running returns the existing job. |
+| `GET /v1/jobs/{id}` | `{status: queued, downloading, building, done, failed, cancelled; done, total; matched; partialDone; error; record}`. `record` only when done; `partialDone` is the chunk count of the latest partial (0 when none, the body is on its own endpoint). |
+| `GET /v1/jobs/{id}/partial` | The partial record (`{"partial": true, ...}`) while the job is running and one exists; `404` otherwise. |
 | `GET /v1/jobs?hash=…` | The latest job for a book, so any device can see it is in progress. |
 | `DELETE /v1/jobs/{id}` | Cancel. |
-| `GET /v1/health` | Up, version, queue length (no token needed, for Uptime Kuma). |
+| `GET /v1/health` | Up, version, queue length (no token needed, for Uptime Kuma). Version bumps (minor) when the API gains features. |
 
 The server validates everything: hashes are 40 hex characters, file ids are integers, at most 10
 queued jobs, and the paragraph SHA-1 must match the paragraphs sent. Tokens are compared in constant

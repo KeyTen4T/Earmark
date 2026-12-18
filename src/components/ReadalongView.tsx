@@ -18,7 +18,7 @@ import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewT
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
 import { Button, Tap } from './ui';
-import { locate, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
+import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
 import { loadParagraphs, type ParagraphSource } from '../readalong/source';
 import { computeWindow, shouldRecentre, growWindow, type WindowRange } from '../readalong/window';
@@ -94,7 +94,9 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
   const currentRef = useRef(current); currentRef.current = current;
 
   const hasAnchors = useMemo(
-    () => !!record.files.find((f) => f.id === fileId && f.anchors.length > 0),
+    // A partial build shows the text even for a file it has not reached yet, with the
+    // "still building" note in place of a highlight.
+    () => !!record.partial || !!record.files.find((f) => f.id === fileId && f.anchors.length > 0),
     [record, fileId],
   );
 
@@ -179,6 +181,8 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
   // (which following would otherwise position by, and which a prepend invalidates); browsing itself
   // only ever extends the slice, so the rows under the reader never move.
   const [listKey, setListKey] = useState(0);
+  /** The text was opened at an untimed spot by the partial-record path, not by the reader. */
+  const autoOpened = useRef(false);
   const refollow = useCallback(() => {
     if (followTimer.current) { clearTimeout(followTimer.current); followTimer.current = null; }
     const src = sourceRef.current;
@@ -251,6 +255,31 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
     else if (pending.current) scrollToRow(pending.current.index, pending.current.viewPosition, false);
   }, [scrollToRow]);
 
+  // A partial record with no timing for this spot has no current paragraph to centre on: open the
+  // text near the closest timed paragraph instead, so it is there to browse.
+  useEffect(() => {
+    if (phase !== 'ready' || !source || current || !record.partial || !located) return;
+    if (win.end > win.start) return;
+    const N = source.paragraphs.length;
+    if (N <= 0) return;
+    const para = Math.min(N - 1, nearestKnownPara(record, source.wordToPara, fileId, extrapolatePosition(clockRef.current, Date.now())));
+    rowY.current.clear();
+    lastOffset.current = -1;
+    pending.current = { index: para, viewPosition: CURRENT_VIEW_POSITION };
+    setWin(computeWindow(para, N, EMPTY_WINDOW));
+    programmaticUntil.current = Date.now() + PROGRAMMATIC_MS;
+    autoOpened.current = true;
+  }, [phase, source, current, record, located, win, fileId]);
+
+  // Positioning that opening may outlast the programmatic grace period and read as the reader's own
+  // scroll, which turns following off. When timing then arrives for this spot and the reader never
+  // dragged or wheeled, follow again.
+  useEffect(() => {
+    if (!current || follow || !autoOpened.current) return;
+    autoOpened.current = false;
+    refollow();
+  }, [current, follow, refollow]);
+
   // Recentre + follow. While following, a window is chosen so the current paragraph sits ~30 rows
   // in; while the reader browses (follow off), the window is only grown by the viewability handler.
   useEffect(() => {
@@ -289,6 +318,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
   // Drags and (on the web) wheel movement are unambiguous user intent.
   const userIntent = useCallback(() => {
     programmaticUntil.current = 0;
+    autoOpened.current = false;
     pauseFollow();
   }, [pauseFollow]);
 
@@ -414,6 +444,20 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
         </View>
       ) : null}
 
+      {/* A partial build has no timing for the audio outside its covered ranges; the text stays
+          browsable, but the highlight does not follow and tapping an untimed paragraph does nothing. */}
+      {!chromeHidden && record.partial && located && !current ? (
+        <View style={{
+          flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 8, borderRadius: R.md,
+          backgroundColor: 'rgba(255,181,71,0.12)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.35)',
+        }}>
+          <Ionicons name="time-outline" size={16} color={C.accent} />
+          <Text style={{ color: C.text, flex: 1, fontSize: 12 }}>
+            Timing for this part isn’t ready yet — still building.
+          </Text>
+        </View>
+      ) : null}
+
       <View style={{ flex: 1 }}>
         {!hasAnchors ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 }}>
@@ -436,7 +480,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
             <Ionicons name="document-outline" size={30} color={C.faint} />
             <Text style={[T.body, { textAlign: 'center' }]}>This EPUB has no readable paragraphs.</Text>
           </View>
-        ) : located && !current ? (
+        ) : located && !current && !record.partial ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 }}>
             <Ionicons name="help-circle-outline" size={30} color={C.faint} />
             <Text style={[T.body, { textAlign: 'center' }]}>

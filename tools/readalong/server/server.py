@@ -13,6 +13,7 @@ Endpoints (all under ``/readalong``; Nginx Proxy Manager forwards the path uncha
 
     POST   /readalong/v1/jobs            queue a build (deduped per audiobook hash)
     GET    /readalong/v1/jobs/{id}       job status, with the record once done
+    GET    /readalong/v1/jobs/{id}/partial  the partial record while a build is still running
     GET    /readalong/v1/jobs?hash=...   the latest job for a book
     DELETE /readalong/v1/jobs/{id}       cancel a queued/running job
     GET    /readalong/v1/health          up + version + queue length (no auth)
@@ -44,13 +45,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from gist import GistClient
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PREFIX = "/readalong"
 MAX_BODY = 5 * 1024 * 1024          # 5 MB; a long book's paragraphs are about 1 MB
 MAX_FILE_IDS = 200
 MAX_PARAGRAPHS = 50000
 MAX_TITLE = 300
 MAX_QUEUED = 10
+MAX_START_SECONDS = 200000          # --start-seconds upper bound (~55 h; a 23 h book is ~83 ks)
 HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")  # uuid4().hex, the only ids this server creates
 
@@ -200,12 +202,29 @@ def validate_request(body) -> dict:
     if not hmac.compare_digest(_paragraphs_sha1(paragraphs), sent_sha1):
         raise HttpError(400, "paragraphsSha1 does not match the paragraphs")
 
+    start = body.get("start")
+    if start is None:
+        normalized_start = None
+    else:
+        if not isinstance(start, dict):
+            raise HttpError(400, "start must be an object")
+        start_file_id = start.get("fileId")
+        if not _is_int(start_file_id):
+            raise HttpError(400, "start.fileId must be an integer")
+        if start_file_id not in file_ids:
+            raise HttpError(400, "start.fileId must be one of fileIds")
+        seconds = start.get("seconds")
+        if not _is_number(seconds) or seconds < 0 or seconds > MAX_START_SECONDS:
+            raise HttpError(400, f"start.seconds must be a number between 0 and {MAX_START_SECONDS}")
+        normalized_start = {"fileId": start_file_id, "seconds": float(seconds)}
+
     return {
         "audioHash": audio_hash.lower(),
         "fileIds": list(file_ids),
         "epub": {"hash": epub["hash"], "fileId": epub["fileId"], "title": title},
         "paragraphs": list(paragraphs),
         "paragraphsSha1": sent_sha1,
+        "start": normalized_start,
     }
 
 
@@ -288,6 +307,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   dl_total   INTEGER NOT NULL DEFAULT 0,
   error      TEXT,
   record     TEXT,
+  partial    TEXT,
+  partial_done INTEGER NOT NULL DEFAULT 0,
   request    TEXT NOT NULL,
   created    INTEGER NOT NULL,
   updated    INTEGER NOT NULL
@@ -310,7 +331,16 @@ class Store:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            self._migrate()
             self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first release, if a pre-existing DB lacks them."""
+        cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)").fetchall()}
+        if "partial" not in cols:
+            self._conn.execute("ALTER TABLE jobs ADD COLUMN partial TEXT")
+        if "partial_done" not in cols:
+            self._conn.execute("ALTER TABLE jobs ADD COLUMN partial_done INTEGER NOT NULL DEFAULT 0")
 
     @property
     def jobs_root(self) -> str:
@@ -359,8 +389,10 @@ class Store:
 
     def finish(self, job_id: str, status: str, record=None, error=None, matched=None,
                cls_total=None) -> None:
+        # A terminal state replaces any partial: the final record (or the failure) supersedes it.
         fields = {"status": status, "error": error,
-                  "record": json.dumps(record) if record is not None else None}
+                  "record": json.dumps(record) if record is not None else None,
+                  "partial": None, "partial_done": 0}
         if matched is not None:
             fields["matched"] = matched
         if cls_total is not None:
@@ -440,6 +472,7 @@ class Store:
     def _to_job(self, row: sqlite3.Row) -> dict:
         job = dict(row)
         job["record"] = json.loads(job["record"]) if job.get("record") else None
+        job["partial"] = json.loads(job["partial"]) if job.get("partial") else None
         job["request"] = json.loads(job["request"]) if job.get("request") else {}
         return job
 
@@ -541,7 +574,7 @@ class ReadalongServer:
                 proc = self._procs.get(job_id)
             if proc is not None:
                 self._terminate(proc)
-            self.store.update(job_id, status=CANCELLED)
+            self.store.update(job_id, status=CANCELLED, partial=None, partial_done=0)
             if proc is None:
                 # The worker may never pick up a job cancelled while queued; clean it here.
                 self._cleanup_job(job_id)
@@ -570,7 +603,7 @@ class ReadalongServer:
                 self._run_job(job)
             except Exception:  # noqa: BLE001 - a worker must never die
                 log.exception("job %s crashed in the worker", job["id"])
-                self.store.update(job["id"], status=FAILED, error="internal error")
+                self.store.finish(job["id"], FAILED, error="internal error")
 
     def _run_job(self, job: dict) -> None:
         job_id = job["id"]
@@ -658,6 +691,10 @@ class ReadalongServer:
             "--device", "cpu",
             "--threads", str(self.config.cpu_threads),
         ]
+        start = request.get("start")
+        if start:
+            cmd += ["--start-file", str(start["fileId"]),
+                    "--start-seconds", str(start["seconds"])]
         if self.config.nice:
             cmd = list(self.config.nice) + cmd
         return cmd
@@ -697,8 +734,52 @@ class ReadalongServer:
         elif kind == "error":
             self.store.finish(job_id, FAILED, error=str(event.get("message") or "build failed"))
             log.info("job %s -> failed: %s", job_id, event.get("message"))
+        elif kind == "partial":
+            self._store_partial(job_id, event)
         elif kind == "done":
             self._complete(job_id, event, anchors_path)
+
+    def _store_partial(self, job_id: str, event: dict) -> None:
+        """Read and store a partial anchors.json written by the child.
+
+        The path must be inside this job's own directory (anything else is ignored). Failures to
+        read or convert the partial are logged and ignored; the build carries on. A partial is
+        never published to the gist.
+        """
+        try:
+            path = event.get("path")
+            if not isinstance(path, str) or not path:
+                return
+            job_dir = os.path.realpath(self.store.job_dir(job_id))
+            real_path = os.path.realpath(path)
+            if os.path.commonpath([real_path, job_dir]) != job_dir:
+                log.warning("job %s: ignoring partial outside its job dir: %r", job_id, path)
+                return
+            with open(real_path, encoding="utf-8") as fh:
+                partial_json = json.load(fh)
+        except (OSError, ValueError) as e:  # noqa: BLE001 - a bad partial must not kill the worker
+            log.warning("job %s: could not read partial %r: %s", job_id, event.get("path"), e)
+            return
+
+        try:
+            job = self.store.get(job_id)
+            request = job["request"]
+            record = record_from_anchors(partial_json, request["epub"]["hash"],
+                                         request["epub"]["fileId"], int(time.time() * 1000))
+            record["partial"] = True
+            # Carry each file's "covered" list onto the matching record file entry.
+            covered_by_id = {}
+            for f in partial_json.get("files") or []:
+                if isinstance(f, dict) and _is_number(f.get("id")) \
+                        and isinstance(f.get("covered"), list):
+                    covered_by_id[f["id"]] = f["covered"]
+            for entry in record.get("files", []):
+                if entry.get("id") in covered_by_id:
+                    entry["covered"] = covered_by_id[entry["id"]]
+            self.store.update(job_id, partial=json.dumps(record),
+                              partial_done=int(event.get("done") or 0))
+        except Exception as e:  # noqa: BLE001 - a bad partial must not kill the worker
+            log.warning("job %s: could not convert partial: %s", job_id, e)
 
     def _set_status(self, job_id: str, status: str, **fields) -> None:
         self.store.update(job_id, status=status, **fields)
@@ -847,7 +928,18 @@ class Handler(BaseHTTPRequestHandler):
             return 200, self._job_view(job), False
 
         if path.startswith(PREFIX + "/v1/jobs/"):
-            job_id = path[len(PREFIX) + len("/v1/jobs/"):]
+            rest = path[len(PREFIX) + len("/v1/jobs/"):]
+            if rest.endswith("/partial"):
+                job_id = rest[:-len("/partial")]
+                if not JOB_ID.match(job_id):
+                    raise HttpError(404, "not found")
+                if method != "GET":
+                    raise HttpError(404, "not found")
+                job = self.app.store.get(job_id)
+                if not job:
+                    raise HttpError(404, "job not found")
+                return 200, self._partial_view(job), False
+            job_id = rest
             if not JOB_ID.match(job_id):
                 raise HttpError(404, "not found")
             if method == "GET":
@@ -900,10 +992,18 @@ class Handler(BaseHTTPRequestHandler):
             "bytes": job["dl_bytes"],
             "bytesTotal": job["dl_total"],
             "error": job["error"],
+            "partialDone": job.get("partial_done") or 0,
             "record": job["record"] if job["status"] == DONE else None,
             "createdAt": job["created"],
             "updatedAt": job["updated"],
         }
+
+    def _partial_view(self, job: dict) -> dict:
+        # Only served while the job is still running and a partial has been stored; the body is
+        # the partial record itself (the app never needs it in the 5-second job poll).
+        if job["status"] == DONE or not job.get("partial"):
+            raise HttpError(404, "not found")
+        return job["partial"]
 
     def _send_json(self, status: int, payload: dict, close: bool = False) -> None:
         body = json.dumps(payload).encode("utf-8")

@@ -5,7 +5,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { parseEpub, paragraphsSha1, utf8Bytes } from '../src/readalong/epub';
 import {
   normalizeWords, buildWordIndex, fromAnchorsJson, locate, timeForWord, paragraphStartWord,
-  withTimingCorrection, isDenseRecord,
+  withTimingCorrection, isDenseRecord, stripPartial,
   type ReadalongRecord,
 } from '../src/readalong/anchors';
 import { paragraphSource, findEpubTorrent } from '../src/readalong/source';
@@ -271,6 +271,72 @@ test('timeForWord returns null without a file or anchors, and holds a single anc
 });
 
 // --------------------------------------------------------------------------------------
+// Partial records: coverage-aware locate/timeForWord, and the sync guard
+// --------------------------------------------------------------------------------------
+
+// A partial file whose two covered ranges are split by an uncovered gap (15..20 s).
+function partialRecord(): ReadalongRecord {
+  return {
+    epub: { hash: 'h', fileId: 7, title: 'T', paragraphs: 3, paragraphsSha1: 's' },
+    files: [{
+      id: 7, duration: 30,
+      covered: [[0, 15], [20, 30]],
+      anchors: [[0, 0, 0], [10, 1, 20], [20, 2, 40], [29, 2, 59]],
+    }],
+    partial: true,
+    timing: 2,
+    created: 0,
+  };
+}
+
+test('locate returns null outside every covered range', () => {
+  const r = partialRecord();
+  // Inside the first covered range it locates as usual.
+  assert.deepEqual(locate(r, wordToPara, 7, 5), { para: 0, word: 10 });
+  // Inside the gap (15..20 s) it is not covered yet.
+  assert.equal(locate(r, wordToPara, 7, 17), null);
+  // Inside the second range it locates again.
+  assert.deepEqual(locate(r, wordToPara, 7, 25), { para: 2, word: 51 });
+  // Past the last range too.
+  assert.equal(locate(r, wordToPara, 7, 31), null);
+});
+
+test('timeForWord returns null when bracketing anchors span an uncovered gap', () => {
+  const r = partialRecord();
+  // Word 10 is bracketed by t=0 and t=10, both in [0,15): timed.
+  assert.equal(timeForWord(r, 7, 10), 5);
+  // Word 30 is bracketed by t=10 (in [0,15)) and t=20 (in [20,30]): different ranges, no time.
+  assert.equal(timeForWord(r, 7, 30), null);
+  // A final record (no covered) keeps the exact current behaviour.
+  const final: ReadalongRecord = { ...r, files: [{ ...r.files[0], covered: undefined }], partial: undefined };
+  assert.equal(timeForWord(final, 7, 30), 15);
+});
+
+test('fromAnchorsJson carries partial and covered onto the record', () => {
+  const rec = fromAnchorsJson(
+    {
+      version: 2, timing: 'word', partial: true,
+      epub: { title: 'T', paragraphs: 1, words: 2, source: 'epub', paragraphsSha1: 's' },
+      files: [{ id: 5, duration: 60, anchors: [{ t: 10, para: 0, word: 0 }], covered: [[0, 30], [40, 50]] }],
+    },
+    { hash: 'abc', fileId: 5 },
+  );
+  assert.equal(rec.partial, true);
+  assert.deepEqual(rec.files[0].covered, [[0, 30], [40, 50]]);
+});
+
+test('stripPartial drops the partial flag and every file covered list', () => {
+  const rec = partialRecord();
+  const stripped = stripPartial(rec);
+  assert.equal(stripped.partial, undefined);
+  assert.equal(stripped.files[0].covered, undefined);
+  assert.equal(stripped.files[0].anchors.length, 4);
+  // The original is untouched.
+  assert.equal(rec.partial, true);
+  assert.deepEqual(rec.files[0].covered, [[0, 15], [20, 30]]);
+});
+
+// --------------------------------------------------------------------------------------
 // Dense records: an anchor on every paragraph boundary, and isDenseRecord
 // --------------------------------------------------------------------------------------
 
@@ -447,4 +513,16 @@ test('repeated growWindow reaches the start and the end', () => {
   assert.equal(w.start, 0);
   for (let i = 0; w.end < 3000 && i < 100; i++) w = growWindow(w.end - 5, w.end - 1, 3000, w);
   assert.equal(w.end, 3000);
+});
+
+test('nearestKnownPara: this file, then an earlier file, then a later file, else 0', async () => {
+  const { nearestKnownPara } = await import('../src/readalong/anchors');
+  const w2p = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
+  const rec = (files: { id: number; anchors: [number, number, number][] }[]) =>
+    ({ epub: { hash: 'h', fileId: 1, title: '', paragraphs: 5, paragraphsSha1: '' }, created: 0, timing: 2, partial: true,
+       files: files.map((f) => ({ ...f, duration: 100 })) }) as any;
+  assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [[10, 0, 1], [50, 2, 5], [90, 4, 9]] }]), w2p, 1, 55), 2);
+  assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [[10, 1, 3]] }, { id: 2, anchors: [] }]), w2p, 2, 5), 1);
+  assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [] }, { id: 2, anchors: [[180, 3, 7]] }]), w2p, 1, 30), 3);
+  assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [] }]), w2p, 1, 30), 0);
 });

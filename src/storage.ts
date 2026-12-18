@@ -5,6 +5,7 @@ import type { CatalogBook } from './catalog';
 import type { Downloads } from './downloads/state';
 import type { EmbeddedChapter } from './chapters/embedded';
 import type { ReadalongRecord } from './readalong/anchors';
+import { stripPartial } from './readalong/anchors';
 import type { PendingJobs } from './readalong/pending';
 import type { ReadElsewhere } from './reading-history';
 import { emitLocalChange } from './sync/events';
@@ -317,10 +318,16 @@ export async function saveReadalong(hash: string, record: ReadalongRecord) {
     const all = await loadAllReadalong();
     const stamps = await loadStamps();
     const key = hash.toLowerCase();
-    all[key] = record;
+    all[key] = stripPartial(record);   // a partial must never enter the synced store
     stamps.readalong[key] = Date.now();
     await setJSON('readalong', all);
     await saveStamps(stamps);
+    // The final record supersedes any device-local partial for this book.
+    const partials = await loadAllReadalongPartials();
+    if (key in partials) {
+      delete partials[key];
+      await setJSON(READALONG_PARTIAL_KEY, partials);
+    }
     emitLocalChange();
   });
 }
@@ -334,6 +341,12 @@ export async function deleteReadalong(hash: string) {
     stamps.readalong[key] = Date.now();
     await setJSON('readalong', all);
     await saveStamps(stamps);
+    // Removing the record also drops the device-local partial.
+    const partials = await loadAllReadalongPartials();
+    if (key in partials) {
+      delete partials[key];
+      await setJSON(READALONG_PARTIAL_KEY, partials);
+    }
     emitLocalChange();
   });
 }
@@ -343,17 +356,62 @@ export async function applyRemoteReadalong(entries: { hash: string; value: Reada
   await serial(async () => {
     const all = await loadAllReadalong();
     const stamps = await loadStamps();
+    const partials = await loadAllReadalongPartials();
     let changed = false;
     for (const e of entries) {
       const key = e.hash.toLowerCase();
       if (!shouldApplyRemoteStamp(stamps.readalong[key], e.updated)) continue;
       if (e.value === null) delete all[key];
-      else all[key] = e.value;
+      else all[key] = stripPartial(e.value);
+      // Any applied entry (a final record or a delete) supersedes the local partial.
+      if (key in partials) delete partials[key];
       stamps.readalong[key] = e.updated;
       changed = true;
     }
-    if (changed) { await setJSON('readalong', all); await saveStamps(stamps); }
+    if (changed) {
+      await setJSON('readalong', all);
+      await saveStamps(stamps);
+      await setJSON(READALONG_PARTIAL_KEY, partials);
+    }
   });
+}
+
+// ---- Device-local partial read-along records, keyed by info-hash (never synced, never in a backup).
+// A partial is the anchors computed so far while a build is still running; the player shows it until
+// the final record arrives (which clears it). Stored separately from `readalong` so it can never
+// reach the sync document.
+const READALONG_PARTIAL_KEY = 'readalong_partial';
+export const loadAllReadalongPartials = () => getJSON<Record<string, ReadalongRecord>>(READALONG_PARTIAL_KEY, {});
+/** The stored partial for one book, or null. */
+export async function loadReadalongPartial(hash: string): Promise<ReadalongRecord | null> {
+  const all = await loadAllReadalongPartials();
+  return all[hash.toLowerCase()] ?? null;
+}
+/** Saves a partial for one book. No stamp, no sync change, not in backups. */
+export async function saveReadalongPartial(hash: string, record: ReadalongRecord) {
+  await serial(async () => {
+    const all = await loadAllReadalongPartials();
+    all[hash.toLowerCase()] = record;
+    await setJSON(READALONG_PARTIAL_KEY, all);
+  });
+}
+/** Drops a book's partial. */
+export async function clearReadalongPartial(hash: string) {
+  await serial(async () => {
+    const all = await loadAllReadalongPartials();
+    const key = hash.toLowerCase();
+    if (key in all) {
+      delete all[key];
+      await setJSON(READALONG_PARTIAL_KEY, all);
+    }
+  });
+}
+/** The record the player should use: the final record when there is one, else the partial. */
+export async function loadReadalongEffective(hash: string): Promise<ReadalongRecord | null> {
+  const key = hash.toLowerCase();
+  const all = await loadAllReadalong();
+  if (all[key]) return all[key];
+  return loadReadalongPartial(key);
 }
 
 // ---- Listening log: seconds listened per device, local day and book. Syncs and rides a backup. ----

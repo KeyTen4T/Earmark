@@ -38,6 +38,8 @@ export type ServerJob = {
   bytesTotal: number;
   error: string | null;
   record: ReadalongRecord | null;
+  /** Chunks in the latest stored partial (0 when there is none; old servers omit it). */
+  partialDone: number;
   createdAt: number | null;
   updatedAt: number | null;
 };
@@ -52,6 +54,8 @@ export type SubmitInput = {
   epub: { hash: string; fileId: number; title: string };
   paragraphs: string[];
   paragraphsSha1: string;
+  /** Build from the listener's position; omitted for a full build from the start. */
+  start?: { fileId: number; seconds: number };
 };
 
 /** The URL and token as configured in Settings. */
@@ -202,6 +206,7 @@ export function validateJob(raw: unknown): ServerJob {
     bytesTotal: numberOr(o.bytesTotal, 0),
     error: typeof o.error === 'string' && o.error ? o.error : null,
     record: (record as ReadalongRecord | null) ?? null,
+    partialDone: numberOr(o.partialDone, 0),
     createdAt: nullableNumber(o.createdAt),
     updatedAt: nullableNumber(o.updatedAt),
   };
@@ -280,6 +285,19 @@ export async function cancelJob(id: string, opts: RequestOptions = {}): Promise<
   const { cfg, fetchImpl } = await configOrThrow(opts);
   const body = await send(cfg, `/v1/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetchImpl);
   return validateJobSummary(body);
+}
+
+/** The partial record for a running job, or null when there is none yet (a 404). */
+export async function getJobPartial(id: string, opts: RequestOptions = {}): Promise<ReadalongRecord | null> {
+  const { cfg, fetchImpl } = await configOrThrow(opts);
+  let body: unknown;
+  try {
+    body = await send(cfg, `/v1/jobs/${encodeURIComponent(id)}/partial`, { method: 'GET' }, fetchImpl);
+  } catch (e) {
+    if (e instanceof ServerError && e.status === 404) return null;
+    throw e;
+  }
+  return isReadalongRecord(body) ? (body as ReadalongRecord) : null;
 }
 
 // --------------------------------------------------------------------------------------

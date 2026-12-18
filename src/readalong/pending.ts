@@ -6,7 +6,7 @@
 // live in storage.ts; background.ts drives the async checking.
 
 import type { ReadalongRecord } from './anchors';
-import type { JobStatus, ServerJob } from './server';
+import { jobRunning, type JobStatus, type ServerJob } from './server';
 
 export type PendingJob = { jobId: string; submittedAt: number };
 export type PendingJobs = Record<string, PendingJob>;
@@ -54,4 +54,12 @@ export function pendingOutcome(job: ServerJob): PendingOutcome {
     default:
       return { kind: 'pending', status: job.status };
   }
+}
+
+/**
+ * Whether a still-running job has advanced far enough to fetch a fresh partial: only when the
+ * server reports more done chunks than the last one we stored. Pure (drives the 60 s poll).
+ */
+export function partialShouldFetch(job: ServerJob, lastPartialDone: number): boolean {
+  return jobRunning(job.status) && job.partialDone > lastPartialDone;
 }

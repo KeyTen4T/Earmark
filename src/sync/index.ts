@@ -20,6 +20,7 @@ import {
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
+import { stripPartial } from '../readalong/anchors';
 import type { ReadElsewhere } from '../reading-history';
 
 export { onSyncApplied };
@@ -238,7 +239,7 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
   // device that never had one (0), while any stamped change still beats it.
   doc.ebookSearch = { value: ebookUrl, updated: stamps.ebookSearch || (ebookUrl ? 1 : 0) };
 
-  for (const [hash, rec] of Object.entries(readalong)) doc.readalong[hash.toLowerCase()] = { value: rec, updated: stampAt(stamps.readalong[hash.toLowerCase()]) };
+  for (const [hash, rec] of Object.entries(readalong)) doc.readalong[hash.toLowerCase()] = { value: stripPartial(rec), updated: stampAt(stamps.readalong[hash.toLowerCase()]) };
   for (const [hash, updated] of Object.entries(stamps.readalong)) if (!(hash in doc.readalong)) doc.readalong[hash] = { value: null, updated: stampAt(updated) };
 
   // Links are stored by torrent id; translate to info-hash through the library like progress.

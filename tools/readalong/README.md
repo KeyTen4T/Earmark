@@ -38,7 +38,8 @@ readalong.py list --hash <infohash> [--filter TEXT]
 readalong.py ebook-search --title T --author A [--search-url URL] [--limit N] [--timeout S]
 readalong.py anchors --hash <infohash> [--filter TEXT] [--file-ids IDS] (--epub PATH | --paragraphs FILE) \
     --out anchors.json [--mode dense|sampled] [--every 60] [--clip 20] [--model small.en] [--device auto] \
-    [--limit-files N] [--download] [--audio-dir DIR] [--keep-audio] [--progress-json]
+    [--limit-files N] [--start-file ID] [--start-seconds S] [--download] [--audio-dir DIR] \
+    [--keep-audio] [--progress-json]
 readalong.py check --hash <infohash> [--filter TEXT] [--file-ids IDS] (--epub PATH | --paragraphs FILE) \
     --anchors anchors.json [--mode auto|dense|sampled] [--samples 40] [--seed 1] [--clip 12] \
     [--model small.en] [--device auto] [--limit-files N]
@@ -120,6 +121,14 @@ more than ~15 s apart. That is roughly two anchors per paragraph, so the app nev
 linearly across a paragraph boundary. The whole-book monotonic pass is unchanged. The chunks are
 cached in the same `anchors.json.cache.json`, keyed per chunk, so an interrupted dense build resumes
 where it stopped. `--every` and `--clip` apply to sampled mode only.
+
+`--start-file ID --start-seconds S` (dense mode only) rotate the processing order around the
+listener's position: processing starts in that file at the chunk containing
+`max(0, S - DENSE_CHUNK_SECONDS)` (one chunk of look-back), goes forward to the end, then the
+following files, then wraps to the earlier files, then finishes with the start file's earlier chunks.
+The final output is the same as normal order. With `--progress-json` a partial result is written to
+`anchors.json.partial.json` every 10 chunks and at each file end (with `"partial": true` and a
+per-file `"covered"` list of transcribed ranges), and is removed once `anchors.json` is written.
 
 The `check` command detects a dense record (anchors per minute of audio above
 `CHECK_DENSE_ANCHORS_PER_MINUTE`, 3) and then samples seeded clips at random offsets that avoid the

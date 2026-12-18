@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   chooseBuildPath, normalizeServerUrl, serverEndpoint, errorForStatus, networkErrorMessage,
-  validateJob, validateJobSummary, isJobStatus, jobRunning, ServerError,
+  validateJob, validateJobSummary, isJobStatus, jobRunning, getJobPartial, ServerError,
   type ServerJob,
 } from '../src/readalong/server';
 import {
-  addPending, clearPending, pendingFor, pendingOutcome, type PendingJobs,
+  addPending, clearPending, pendingFor, pendingOutcome, partialShouldFetch, type PendingJobs,
 } from '../src/readalong/pending';
 import type { ReadalongRecord } from '../src/readalong/anchors';
 
@@ -88,6 +88,29 @@ test('validateJob normalises a job and rejects a malformed one', () => {
   assert.throws(() => validateJob('not a job'), /unexpected response/);
 });
 
+test('validateJob reads partialDone and defaults it to 0 for an old server', () => {
+  const withPartial = validateJob({ id: 'abc', status: 'building', partialDone: 42, record });
+  assert.equal(withPartial.partialDone, 42);
+  // Old servers send no partialDone; the client treats that as 0 (nothing new to fetch).
+  const old = validateJob({ id: 'abc', status: 'building', record });
+  assert.equal(old.partialDone, 0);
+  assert.equal(validateJob({ id: 'abc', status: 'building', partialDone: 'x', record }).partialDone, 0);
+});
+
+test('getJobPartial returns the record, or null on a 404', async () => {
+  const cfg = { url: 'https://h/readalong', token: 'tok' };
+  const partial: ReadalongRecord = { ...record, partial: true };
+  const ok = (async () => ({ ok: true, status: 200, json: async () => partial } as any)) as unknown as typeof fetch;
+  assert.deepEqual(await getJobPartial('job-1', { config: cfg, fetchImpl: ok }), partial);
+
+  const missing = (async () => ({ ok: false, status: 404, json: async () => ({ error: 'not found' }) } as any)) as unknown as typeof fetch;
+  assert.equal(await getJobPartial('job-1', { config: cfg, fetchImpl: missing }), null);
+
+  // A malformed (non-record) body is also null, not a thrown error.
+  const junk = (async () => ({ ok: true, status: 200, json: async () => ({ nope: 1 }) } as any)) as unknown as typeof fetch;
+  assert.equal(await getJobPartial('job-1', { config: cfg, fetchImpl: junk }), null);
+});
+
 test('job status helpers agree on which states are running', () => {
   assert.ok(isJobStatus('downloading'));
   assert.ok(!isJobStatus('finished'));
@@ -101,7 +124,7 @@ test('job status helpers agree on which states are running', () => {
 
 const runningJob: ServerJob = {
   id: 'j1', status: 'building', position: 1, done: 1, total: 10, matched: 0,
-  bytes: 0, bytesTotal: 0, error: null, record: null, createdAt: 1, updatedAt: 2,
+  bytes: 0, bytesTotal: 0, error: null, record: null, partialDone: 0, createdAt: 1, updatedAt: 2,
 };
 
 test('pending store adds, finds and clears per book', () => {
@@ -128,6 +151,19 @@ test('pendingOutcome hands a done job its record to save', () => {
   assert.deepEqual(pendingOutcome({ ...runningJob, status: 'failed', error: 'boom' }),
     { kind: 'failed', message: 'boom' });
   assert.deepEqual(pendingOutcome({ ...runningJob, status: 'cancelled' }), { kind: 'cancelled' });
+});
+
+test('partialShouldFetch fetches only when a running job advanced past the stored partial', () => {
+  const building = (partialDone: number): ServerJob => ({ ...runningJob, status: 'building', partialDone });
+  // More chunks done than we have -> fetch.
+  assert.equal(partialShouldFetch(building(10), 0), true);
+  assert.equal(partialShouldFetch(building(10), 9), true);
+  // No advance (or a regress) -> skip.
+  assert.equal(partialShouldFetch(building(10), 10), false);
+  assert.equal(partialShouldFetch(building(10), 11), false);
+  // A finished job is never polled for a partial.
+  assert.equal(partialShouldFetch({ ...building(10), status: 'done' }, 0), false);
+  assert.equal(partialShouldFetch({ ...building(10), status: 'failed' }, 0), false);
 });
 
 test('pending store flows a job from submitted to saved record then cleared', () => {

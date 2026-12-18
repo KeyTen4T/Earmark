@@ -1033,6 +1033,311 @@ class TestDenseAnchorsCmd(unittest.TestCase):
         self.assertEqual(done["clips"], 3)
 
 
+class TestDenseStartHelpers(unittest.TestCase):
+    """Pure helpers behind --start-file/--start-seconds rotation and the partial output."""
+
+    def test_start_chunk_index(self):
+        self.assertEqual(readalong._dense_start_chunk_index(360.0, 0.0, 120.0, 3.0), 0)
+        self.assertEqual(readalong._dense_start_chunk_index(360.0, 130.0, 120.0, 3.0), 1)
+        self.assertEqual(readalong._dense_start_chunk_index(360.0, 240.0, 120.0, 3.0), 2)
+        # clamps to the last chunk when the look-back is past the end
+        self.assertEqual(readalong._dense_start_chunk_index(360.0, 1e9, 120.0, 3.0), 2)
+        self.assertEqual(readalong._dense_start_chunk_index(0.0, 0.0, 120.0, 3.0), 0)
+
+    def test_phase_order_marks_the_jumps(self):
+        files = [{"id": 2}, {"id": 3}, {"id": 5}, {"id": 7}]
+        self.assertEqual(readalong._dense_phase_order(files, 2), [
+            (2, "forward", False),
+            (3, "all", False),
+            (0, "all", True),    # wrap to an earlier file
+            (1, "all", False),
+            (2, "early", True),  # jump back to the start file's early chunks
+        ])
+        # single file: only the jump back to the early chunks
+        self.assertEqual(readalong._dense_phase_order([{"id": 2}], 0), [
+            (0, "forward", False),
+            (0, "early", True),
+        ])
+        # start at the first file: no earlier files to wrap to
+        self.assertEqual(readalong._dense_phase_order(files, 0), [
+            (0, "forward", False),
+            (1, "all", False),
+            (2, "all", False),
+            (3, "all", False),
+            (0, "early", True),
+        ])
+
+    def test_merge_ranges(self):
+        self.assertEqual(readalong.merge_ranges([[0, 123], [120, 243], [240, 360]]), [[0, 360]])
+        self.assertEqual(readalong.merge_ranges([[120, 243], [0, 123], [240, 360]]), [[0, 360]])
+        self.assertEqual(readalong.merge_ranges([[0, 10], [20, 30]]), [[0, 10], [20, 30]])
+        self.assertEqual(readalong.merge_ranges([]), [])
+
+
+class TestDenseStart(unittest.TestCase):
+    """Dense-mode --start-file/--start-seconds rotation and partial output."""
+
+    @staticmethod
+    def _transcript(words, base_start=0.3, step=0.6):
+        return {
+            "text": " ".join(words),
+            "words": [{"word": w, "start": base_start + i * step, "end": base_start + i * step + 0.5}
+                      for i, w in enumerate(words)],
+        }
+
+    def _run(self, out_dir, paragraphs, files, durations, transcripts, *,
+             start_file=None, start_seconds=None, progress=False, capture_partial=None):
+        """Run cmd_anchors dense, transcripts keyed by ``(file_id, chunk_start)``.
+
+        Each mock source URL carries the file id (``http://fake/audio/<id>``), so the cutter
+        and ffprobe mocks can tell files apart while the real dense code runs.
+        """
+        paras_path = os.path.join(out_dir, "book.json")
+        with open(paras_path, "w", encoding="utf-8") as fh:
+            json.dump({"title": "T", "paragraphs": paragraphs}, fh)
+        out = os.path.join(out_dir, "anchors.json")
+        torrent = {"id": 1, "hash": "h", "files": files}
+
+        pending = []
+
+        def cutter(src, start, sec, wav, timeout=120):
+            fid = int(str(src).rsplit("/", 1)[-1])
+            pending.append((fid, start))
+            with open(wav, "w") as fh:
+                fh.write("x")
+
+        def reqdl(key, tid, fid):
+            return f"http://fake/audio/{fid}"
+
+        def ffprobe(url, timeout=60):
+            return durations[int(str(url).rsplit("/", 1)[-1])]
+
+        def transcribe(m, w):
+            fid, start = pending.pop(0)
+            return transcripts[(fid, start)]
+
+        argv = ["anchors", "--hash", "h", "--paragraphs", paras_path, "--out", out, "--mode", "dense"]
+        if progress:
+            argv.append("--progress-json")
+        if start_file is not None:
+            argv += ["--start-file", str(start_file)]
+        if start_seconds is not None:
+            argv += ["--start-seconds", str(start_seconds)]
+
+        patches = [
+            mock.patch.object(readalong, "load_api_key", lambda *a, **k: "K"),
+            mock.patch.object(readalong, "torbox_mylist", lambda k: [torrent]),
+            mock.patch.object(readalong, "torbox_requestdl", reqdl),
+            mock.patch.object(readalong, "ffprobe_duration", ffprobe),
+            mock.patch.object(readalong, "load_model", lambda m, device="auto": (object(), "cpu", "s")),
+            mock.patch.object(readalong, "ffmpeg_clip", cutter),
+            mock.patch.object(readalong, "transcribe", transcribe),
+        ]
+        if capture_partial is not None:
+            real_replace = os.replace
+
+            def spy_replace(src, dst):
+                if str(dst).endswith(".partial.json"):
+                    with open(src, encoding="utf-8") as fh:
+                        capture_partial.append(json.load(fh))
+                real_replace(src, dst)
+
+            patches.append(mock.patch.object(readalong.os, "replace", spy_replace))
+
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                rc = readalong.cmd_anchors(readalong.build_parser().parse_args(argv))
+        with open(out, encoding="utf-8") as fh:
+            docs = json.load(fh)
+        return rc, docs, buf.getvalue()
+
+    def test_single_file_rotation_matches_normal_order(self):
+        words = [f"w{i}" for i in range(600)]
+        paragraphs = [" ".join(words[i:i + 10]) for i in range(0, 600, 10)]
+        files = [{"id": 2, "name": "ch.m4b", "size": 10}]
+        durations = {2: 360.0}   # 3 chunks at 0, 120, 240
+        transcripts = {
+            (2, 0.0): self._transcript(words[0:200]),
+            (2, 120.0): self._transcript(words[180:400]),
+            (2, 240.0): self._transcript(words[380:600]),
+        }
+        with tempfile.TemporaryDirectory() as d:
+            _, normal, _ = self._run(d, paragraphs, files, durations, transcripts)
+        with tempfile.TemporaryDirectory() as d:
+            _, rotated, _ = self._run(d, paragraphs, files, durations, transcripts,
+                                      start_file=2, start_seconds=250.0)
+        normal_anchors = normal["files"][0]["anchors"]
+        self.assertTrue(normal_anchors, "the early chunks must still contribute anchors")
+        self.assertEqual(rotated["files"][0]["anchors"], normal_anchors)
+
+    def test_multi_file_rotation_matches_normal_order(self):
+        words = [f"w{i}" for i in range(400)]
+        paragraphs = [" ".join(words[i:i + 10]) for i in range(0, 400, 10)]
+        files = [
+            {"id": 2, "name": "ch1.m4b", "size": 10},
+            {"id": 5, "name": "ch2.m4b", "size": 10},
+        ]
+        durations = {2: 240.0, 5: 240.0}   # 2 chunks per file
+        transcripts = {
+            (2, 0.0): self._transcript(words[0:120]),
+            (2, 120.0): self._transcript(words[100:200]),
+            (5, 0.0): self._transcript(words[200:320]),
+            (5, 120.0): self._transcript(words[300:400]),
+        }
+        with tempfile.TemporaryDirectory() as d:
+            _, normal, _ = self._run(d, paragraphs, files, durations, transcripts)
+        with tempfile.TemporaryDirectory() as d:
+            _, rotated, _ = self._run(d, paragraphs, files, durations, transcripts,
+                                      start_file=5, start_seconds=250.0)
+        normal_anchors = [f["anchors"] for f in normal["files"]]
+        self.assertTrue(any(normal_anchors), "the early chunks must still contribute anchors")
+        self.assertEqual([f["anchors"] for f in rotated["files"]], normal_anchors)
+
+    def test_start_file_not_found_falls_back(self):
+        words = [f"w{i}" for i in range(60)]
+        paragraphs = [" ".join(words[i:i + 10]) for i in range(0, 60, 10)]
+        files = [{"id": 2, "name": "ch.m4b", "size": 10}]
+        durations = {2: 120.0}
+        transcripts = {(2, 0.0): self._transcript(words)}
+        with tempfile.TemporaryDirectory() as d:
+            _, normal, _ = self._run(d, paragraphs, files, durations, transcripts)
+        with tempfile.TemporaryDirectory() as d:
+            _, fell_back, _ = self._run(d, paragraphs, files, durations, transcripts,
+                                        start_file=99, start_seconds=30.0)
+        self.assertEqual(fell_back["files"][0]["anchors"], normal["files"][0]["anchors"])
+
+    def test_no_start_options_matches_start_at_beginning(self):
+        # A start at the very beginning degenerates to normal order, so the no-start path is
+        # unchanged by the new options.
+        words = [f"w{i}" for i in range(400)]
+        paragraphs = [" ".join(words[i:i + 10]) for i in range(0, 400, 10)]
+        files = [
+            {"id": 2, "name": "ch1.m4b", "size": 10},
+            {"id": 5, "name": "ch2.m4b", "size": 10},
+        ]
+        durations = {2: 240.0, 5: 240.0}
+        transcripts = {
+            (2, 0.0): self._transcript(words[0:120]),
+            (2, 120.0): self._transcript(words[100:200]),
+            (5, 0.0): self._transcript(words[200:320]),
+            (5, 120.0): self._transcript(words[300:400]),
+        }
+        with tempfile.TemporaryDirectory() as d:
+            _, normal, _ = self._run(d, paragraphs, files, durations, transcripts)
+        with tempfile.TemporaryDirectory() as d:
+            _, at_zero, _ = self._run(d, paragraphs, files, durations, transcripts,
+                                      start_file=2, start_seconds=0.0)
+        self.assertEqual([f["anchors"] for f in at_zero["files"]],
+                         [f["anchors"] for f in normal["files"]])
+
+    def test_partial_file_event_and_removal(self):
+        words = [f"w{i}" for i in range(60)]
+        paragraphs = [" ".join(words[i:i + 10]) for i in range(0, 60, 10)]
+        files = [{"id": 2, "name": "ch.m4b", "size": 10}]
+        durations = {2: 360.0}
+        transcripts = {
+            (2, 0.0): self._transcript(words[0:30]),
+            (2, 120.0): self._transcript(words[20:50]),
+            (2, 240.0): self._transcript(words[40:60]),
+        }
+        captured = []
+        with tempfile.TemporaryDirectory() as d:
+            rc, docs, text = self._run(d, paragraphs, files, durations, transcripts,
+                                       progress=True, capture_partial=captured)
+            out = os.path.join(d, "anchors.json")
+            self.assertEqual(rc, 0)
+            self.assertTrue(captured, "a partial file must be written")
+            partial = captured[-1]
+            self.assertTrue(partial["partial"])
+            self.assertEqual(partial["files"][0]["covered"], [[0.0, 360.0]])
+            # same code path as the final output: anchors computed so far match the final ones
+            self.assertEqual(partial["files"][0]["anchors"], docs["files"][0]["anchors"])
+            # final output keeps the old format (no partial/covered keys)
+            self.assertNotIn("partial", docs)
+            self.assertNotIn("covered", docs["files"][0])
+            # the .partial.json file is removed once the final output is written
+            self.assertFalse(os.path.exists(out + ".partial.json"))
+        events = [json.loads(line) for line in text.splitlines()]
+        partials = [e for e in events if e["event"] == "partial"]
+        self.assertTrue(partials)
+        self.assertEqual(partials[-1]["done"], 3)
+        self.assertEqual(partials[-1]["total"], 3)
+        self.assertTrue(partials[-1]["path"].endswith("anchors.json.partial.json"))
+
+    def test_partial_every_ten_chunks(self):
+        # >10 chunks so the 10-chunk cadence fires mid-file; foreign words keep anchors empty.
+        files = [{"id": 2, "name": "ch.m4b", "size": 10}]
+        durations = {2: 1440.0}   # 12 chunks of 120 s
+        foreign = ["zz%d" % i for i in range(20)]
+        transcripts = {(2, 120.0 * k): self._transcript(foreign) for k in range(12)}
+        captured = []
+        with tempfile.TemporaryDirectory() as d:
+            rc, _docs, text = self._run(d, ["foreign words here"], files, durations, transcripts,
+                                        progress=True, capture_partial=captured)
+            self.assertEqual(rc, 0)
+        events = [json.loads(line) for line in text.splitlines()]
+        partial_done = [e["done"] for e in events if e["event"] == "partial"]
+        self.assertEqual(partial_done, [10, 12])
+        # the 10-chunk partial covers chunks 0..9 merged into one contiguous range
+        self.assertEqual(captured[0]["files"][0]["covered"], [[0.0, 1203.0]])
+
+    def test_download_downloads_start_file_first(self):
+        files = [
+            {"id": 2, "name": "ch1.m4b", "size": 10},
+            {"id": 5, "name": "ch2.m4b", "size": 10},
+            {"id": 7, "name": "ch3.m4b", "size": 10},
+        ]
+        paragraphs = ["foreign words here"]
+        paras_path = os.path.join(tempfile.mkdtemp(), "book.json")
+        with open(paras_path, "w", encoding="utf-8") as fh:
+            json.dump({"title": "T", "paragraphs": paragraphs}, fh)
+        downloaded = []
+
+        def download_audio(url, dest, expected_size=None, on_progress=None, timeout=120):
+            fid = int(os.path.splitext(os.path.basename(dest))[0].split("-")[-1])
+            downloaded.append(fid)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "w") as fh:
+                fh.write("x")
+            return 0
+
+        def ffprobe(url, timeout=60):
+            return 120.0
+
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            torrent = {"id": 1, "hash": "h", "files": files}
+            argv = ["anchors", "--hash", "h", "--paragraphs", paras_path, "--out", out,
+                    "--mode", "dense", "--download", "--audio-dir", os.path.join(d, "audio"),
+                    "--start-file", "5", "--start-seconds", "0"]
+            patches = [
+                mock.patch.object(readalong, "load_api_key", lambda *a, **k: "K"),
+                mock.patch.object(readalong, "torbox_mylist", lambda k: [torrent]),
+                mock.patch.object(readalong, "torbox_requestdl", lambda k, t, f: f"http://fake/audio/{f}"),
+                mock.patch.object(readalong, "ffprobe_duration", ffprobe),
+                mock.patch.object(readalong, "load_model", lambda m, device="auto": (object(), "cpu", "s")),
+                mock.patch.object(readalong, "ffmpeg_clip",
+                                  lambda src, start, sec, wav, timeout=120: open(wav, "w").write("x")),
+                mock.patch.object(readalong, "transcribe",
+                                  lambda m, w: {"text": "", "words": []}),
+                mock.patch.object(readalong, "audio_is_complete", lambda p, s: False),
+                mock.patch.object(readalong, "download_audio", download_audio),
+                mock.patch.object(readalong, "seek_map_for_path",
+                                  lambda path, intervals=readalong.SEEK_TABLE_INTERVALS: None),
+            ]
+            with contextlib.ExitStack() as stack:
+                for p in patches:
+                    stack.enter_context(p)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    rc = readalong.cmd_anchors(readalong.build_parser().parse_args(argv))
+            self.assertEqual(rc, 0)
+            # the start file (id 5) is downloaded before the files that follow it in play order
+            self.assertEqual(downloaded, [5, 7, 2])
+
+
 class TestDenseCheckMath(unittest.TestCase):
     """The dense `check` sampling and paragraph-coverage maths."""
 

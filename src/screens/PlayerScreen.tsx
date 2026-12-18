@@ -20,12 +20,13 @@ import { ReadalongView } from '../components/ReadalongView';
 import { readalongTime, readalongSeekTarget } from '../player/seekbase';
 import { seekAllowed, CHROME_IDLE_MS, CHROME_HIDE_MS, CHROME_SHOW_MS } from '../player/idle-chrome';
 import type { SeekModel } from '../readalong/mp3seek';
-import { loadReadalong } from '../storage';
+import { loadReadalongEffective } from '../storage';
 import type { BookMeta } from '../storage';
 import type { ReadalongRecord } from '../readalong/anchors';
 import { readalongBridge } from '../readalong/desktop';
 import { serverConfigured } from '../readalong/server';
-import { checkPendingForBook } from '../readalong/background';
+import { checkPendingForBook, checkPartialForBook } from '../readalong/background';
+import { onPartial } from '../readalong/partials';
 import { jobActive } from '../readalong/job';
 import { subscribeSyncStatus } from '../sync';
 import { useLayout, isTV } from '../layout';
@@ -223,12 +224,13 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   }, [p.book?.hash]);
 
   // Look the record up again whenever the player opens and after each sync, because a read-along
-  // made on the desktop arrives through sync while this book may already be loaded.
+  // made on the desktop arrives through sync while this book may already be loaded. A partial (a
+  // build still running) is used until the final record arrives.
   useEffect(() => {
     if (!p.book || !visible) return;
     const hash = p.book.hash;
     let alive = true;
-    const reload = () => { loadReadalong(hash).then((r) => { if (alive) keepRecord(r); }, () => {}); };
+    const reload = () => { loadReadalongEffective(hash).then((r) => { if (alive) keepRecord(r); }, () => {}); };
     let lastSync = -1;
     const unsubscribe = subscribeSyncStatus((s) => {
       if (s.busy || s.lastSyncAt === lastSync) return;
@@ -250,15 +252,50 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     const hash = p.book.hash;
     let alive = true;
     checkPendingForBook(hash)
-      .then(() => loadReadalong(hash).then((r) => { if (alive) keepRecord(r); }, () => {}))
+      .then(() => loadReadalongEffective(hash).then((r) => { if (alive) keepRecord(r); }, () => {}))
       .catch(() => {});
     return () => { alive = false; };
   }, [p.book?.hash, visible]);
 
   useEffect(() => { // a finished build (this book or another) refreshes the record for the pill
     if (!p.book || readalongJob.status !== 'done') return;
-    loadReadalong(p.book.hash).then((r) => keepRecord(r), () => {});
+    loadReadalongEffective(p.book.hash).then((r) => keepRecord(r), () => {});
   }, [readalongJob.status, p.book?.hash]);
+
+  // While the player is visible, poll a pending server job's partial once a minute so a long build
+  // shows its progress as the text arrives, not only when it finishes. When the job finishes the
+  // same tick picks up the final record (and stops polling).
+  useEffect(() => {
+    if (!p.book || !visible || !appActive) return;
+    const hash = p.book.hash;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastPartialDone = 0;
+    const tick = async () => {
+      if (!alive || !appActive) return;
+      const res = await checkPartialForBook(hash, lastPartialDone, (partial) => {
+        if (alive) keepRecord(partial);
+      });
+      if (!alive) return;
+      lastPartialDone = res.partialDone;
+      if (res.hadJob && !res.running) {
+        await checkPendingForBook(hash).catch(() => {});
+        loadReadalongEffective(hash).then((r) => { if (alive) keepRecord(r); }, () => {});
+        lastPartialDone = 0;
+      }
+      // Keep ticking even with no job: a build started from the sheet while this screen stays open
+      // must still get its partials. Without a pending job a tick only reads local storage.
+      if (alive) timer = setTimeout(tick, 60_000);
+    };
+    timer = setTimeout(tick, 60_000);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [p.book?.hash, visible, appActive]);
+
+  useEffect(() => { // a fresh partial (desktop build or server poll) updates the record live
+    return onPartial((hash, partial) => {
+      if (p.book && hash === p.book.hash.toLowerCase()) keepRecord(partial);
+    });
+  }, [p.book?.hash]);
 
   useEffect(() => { // removing the record (via Manage) puts the artwork back
     if (!readalongRecord) setShowText(false);
@@ -283,6 +320,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const raFileId = p.chapters[p.index]?.id ?? -1;
   const raSeek = readalongRecord?.files.find((f) => f.id === raFileId)?.seek ?? null;
   const raModel: SeekModel | null = Platform.OS === 'android' ? 'media3' : Platform.OS === 'web' ? 'ffmpeg' : null;
+  // Where to start a new build: the current chapter and its true audio seconds (falls back to the
+  // raw position when there is no seek map/model).
+  const startSeconds = readalongTime(raSeek, raModel, p.seekBase, t.position);
+  const startAt = raFileId >= 0 && Number.isFinite(startSeconds) && startSeconds >= 0
+    ? { fileId: raFileId, seconds: startSeconds }
+    : undefined;
 
   // The desktop split: what the right pane holds, or no second pane for a one-file book with no
   // read-along. Pure logic, in src/player/panes.ts so the test runner covers it.
@@ -631,9 +674,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         <ReadalongSheet visible={sheet === 'readalong'} onClose={() => {
           setSheet(null);
-          if (p.book) loadReadalong(p.book.hash).then((r) => keepRecord(r), () => {});
+          if (p.book) loadReadalongEffective(p.book.hash).then((r) => keepRecord(r), () => {});
         }}
-          book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} />
+          book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt} />
 
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
 

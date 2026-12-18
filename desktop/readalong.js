@@ -116,6 +116,19 @@ function normalizeFileIds(fileIds) {
   return out;
 }
 
+/** Reads a `partial` file, but only one that lives inside this job's own directory. */
+function readPartial(rawPath, workDir) {
+  if (typeof rawPath !== 'string' || !rawPath) return null;
+  const resolved = path.resolve(rawPath);
+  const root = path.resolve(workDir);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Spawn `readalong.py anchors` for one audiobook.
  *
@@ -125,7 +138,7 @@ function normalizeFileIds(fileIds) {
  *   sends SIGTERM (SIGKILL after 5 s) and rejects with `cancelled`; config.json and
  *   workDir/audio are always removed first.
  */
-function runJob({ python, script, workDir, torboxKey, hash, fileIds, title, paragraphs, onEvent } = {}) {
+function runJob({ python, script, workDir, torboxKey, hash, fileIds, title, paragraphs, start, onEvent } = {}) {
   if (activeJob) throw new Error('readalong: a job is already running');
   if (!python) throw new Error('runJob: python is required');
   if (!script) throw new Error('runJob: script is required');
@@ -150,6 +163,10 @@ function runJob({ python, script, workDir, torboxKey, hash, fileIds, title, para
   if (ids && ids.length) args.push('--file-ids', ids.join(','));
   args.push('--paragraphs', paragraphsPath, '--out', outPath,
     '--download', '--audio-dir', audioDir, '--progress-json');
+  if (start && Number.isInteger(start.fileId)
+      && typeof start.seconds === 'number' && Number.isFinite(start.seconds) && start.seconds >= 0) {
+    args.push('--start-file', String(start.fileId), '--start-seconds', String(start.seconds));
+  }
   // EARMARK_READALONG_REST=2 idles between pieces so a laptop's fans stay down; a build then takes
   // about three times as long. Off by default.
   const rest = Number(process.env.EARMARK_READALONG_REST ?? 0);
@@ -219,6 +236,12 @@ function runJob({ python, script, workDir, torboxKey, hash, fileIds, title, para
     }
     if (event && event.event === 'done') doneEvent = event;
     if (event && event.event === 'error' && event.message) errorMessage = event.message;
+    // A partial event carries a path to `<out>.partial.json`; read it (only inside this job's own
+    // directory) and send the parsed JSON along, so the renderer never reads files itself.
+    if (event && event.event === 'partial') {
+      const json = readPartial(event.path, workDir);
+      if (json) event = { ...event, json };
+    }
     try {
       emit(event);
     } catch {

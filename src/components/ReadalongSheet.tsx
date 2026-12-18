@@ -41,13 +41,15 @@ const downloadLabel = (bytes: number, total: number) =>
 
 const SERVER_HINT = 'Building on the server. It now transcribes the whole book, so a long one can take hours; you can close this.';
 
-export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }: {
+export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, startAt }: {
   visible: boolean;
   onClose: () => void;
   book: TBTorrent;
   meta: BookMeta;
   chapters: TBFile[];
   index: number;
+  /** Build from the listener's position (the current chapter's true audio seconds). */
+  startAt?: { fileId: number; seconds: number };
 }) {
   const bridge = readalongBridge();
   const jobState = useReadalongJob();
@@ -229,20 +231,21 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index }
     setServerError('');
     try {
       if (path === 'server') {
-        const id = await submitServerBuild(book, fileIds, candidate);
+        const id = await submitServerBuild(book, fileIds, candidate, startAt);
         resetJob();
         setServerJob({
           id, status: 'queued', position: 0, done: 0, total: 0, matched: 0,
-          bytes: 0, bytesTotal: 0, error: null, record: null, createdAt: null, updatedAt: null,
+          bytes: 0, bytesTotal: 0, error: null, record: null, partialDone: 0,
+          createdAt: null, updatedAt: null,
         });
       } else {
-        await runReadalong(book, fileIds, candidate);
+        await runReadalong(book, fileIds, candidate, startAt);
       }
     } catch {
       // The local path records the failure in the shared job; the server path sets its own message.
       if (path === 'server') setServerJob(null);
     }
-  }, [book, fileIds, path]);
+  }, [book, fileIds, path, startAt]);
 
   const cancelServer = useCallback(async () => {
     if (serverJob && jobRunning(serverJob.status)) {

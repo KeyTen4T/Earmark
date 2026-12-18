@@ -45,6 +45,11 @@ export type ReadalongFile = {
   anchors: ReadalongAnchor[];
   /** Xing/VBR seek map, present only for a single Xing MP3; see src/readalong/mp3seek.ts. */
   seek?: XingSeekMap;
+  /**
+   * Merged, sorted `[start, end]` audio-second ranges already transcribed, present only on a
+   * *partial* record. When present, `locate`/`timeForWord` refuse to time audio outside them.
+   */
+  covered?: [number, number][];
 };
 
 export type ReadalongRecord = {
@@ -56,6 +61,8 @@ export type ReadalongRecord = {
    * those in memory when they are read.
    */
   timing?: number;
+  /** True for a partial (still-building) record. Partials are device-local, never synced. */
+  partial?: true;
   created: number; // ms epoch
 };
 
@@ -72,7 +79,11 @@ export type AnchorsJson = {
     anchors?: { t?: number; para?: number; word?: number; conf?: number }[];
     /** A Xing seek map; validated and copied through when present. */
     seek?: unknown;
+    /** Merged transcribed ranges, present only on a partial document. */
+    covered?: unknown;
   }[];
+  /** Present (true) only on a partial document. */
+  partial?: boolean;
 };
 
 /**
@@ -94,11 +105,13 @@ export function fromAnchorsJson(
     }
     anchors.sort((x, y) => x[0] - y[0]);
     const seek = decodeSeekMap(f.seek);
+    const covered = parseCovered(f.covered);
     files.push({
       id: f.id,
       duration: typeof f.duration === 'number' ? f.duration : 0,
       anchors,
       ...(seek ? { seek } : {}),
+      ...(covered ? { covered } : {}),
     });
   }
   const wordTimed = anchorsJson.timing === 'word'
@@ -113,8 +126,37 @@ export function fromAnchorsJson(
     },
     files,
     ...(wordTimed ? { timing: 2 } : {}),
+    ...(anchorsJson.partial === true ? { partial: true as const } : {}),
     created,
   };
+}
+
+/** Validate a `covered` list into merged-format `[number, number][]`, or null when absent/bad. */
+function parseCovered(value: unknown): [number, number][] | null {
+  if (!Array.isArray(value)) return null;
+  const out: [number, number][] = [];
+  for (const r of value) {
+    if (!Array.isArray(r) || r.length !== 2) continue;
+    const [s, e] = r;
+    if (typeof s !== 'number' || typeof e !== 'number' || !Number.isFinite(s) || !Number.isFinite(e) || e < s) continue;
+    out.push([s, e]);
+  }
+  return out; // empty on a partial = nothing transcribed in this file yet
+}
+
+/**
+ * Returns a copy of the record with any partial fields removed (`partial` and each file's
+ * `covered`). This is the guard every writer into the synced `readalong` store goes through, so a
+ * partial can never reach the gist. Pure.
+ */
+export function stripPartial(record: ReadalongRecord): ReadalongRecord {
+  const files = record.files.map((f) => {
+    if (!f.covered) return f;
+    const { covered: _drop, ...rest } = f;
+    return rest;
+  });
+  const { partial: _p, ...rest } = record;
+  return { ...rest, files };
 }
 
 /** v1 anchors paired a clip's start word with the clip midpoint; the lag is about 10 s. */
@@ -186,11 +228,52 @@ function lowerBound(anchors: ReadalongAnchor[], value: number, field: 0 | 2): nu
 }
 
 /**
+ * Whether `seconds` falls inside one of a file's transcribed ranges. A file without `covered`
+ * (a final record) is treated as fully covered, so the current behaviour is unchanged.
+ */
+function isCovered(file: ReadalongFile, seconds: number): boolean {
+  if (!file.covered) return true;
+  return file.covered.some(([s, e]) => seconds >= s && seconds < e);
+}
+
+/**
  * Locate the paragraph playing at `seconds` for `fileId`. Linearly interpolates the global word
  * index between the surrounding anchors, and outside the first/last anchor extrapolates at the
  * file's median pace (clamped to the neighbouring anchor and to the book). Maps word -> paragraph
- * via `wordToPara`. Returns null if the file is absent or has no anchors.
+ * via `wordToPara`. Returns null if the file is absent or has no anchors, or — for a partial
+ * record — if `seconds` is outside every covered range.
  */
+/**
+ * Where to open the text when a partial record has no timing for this spot: the paragraph of the
+ * time-nearest anchor in this file, else the last anchor of the nearest earlier file, else the first
+ * anchor of the nearest later file, else the first paragraph. Files are in play order. Pure.
+ */
+export function nearestKnownPara(
+  record: ReadalongRecord,
+  wordToPara: Int32Array | number[],
+  fileId: number,
+  seconds: number,
+): number {
+  if (!wordToPara.length) return 0;
+  const paraOf = (word: number) => wordToPara[Math.max(0, Math.min(wordToPara.length - 1, Math.round(word)))];
+  const idx = record.files.findIndex((f) => f.id === fileId);
+  const here = idx >= 0 ? record.files[idx].anchors : [];
+  if (here.length) {
+    let best = here[0];
+    for (const a of here) if (Math.abs(a[0] - seconds) < Math.abs(best[0] - seconds)) best = a;
+    return paraOf(best[2]);
+  }
+  for (let i = idx - 1; i >= 0; i--) {
+    const an = record.files[i].anchors;
+    if (an.length) return paraOf(an[an.length - 1][2]);
+  }
+  for (let i = Math.max(0, idx + 1); i < record.files.length; i++) {
+    const an = record.files[i].anchors;
+    if (an.length) return paraOf(an[0][2]);
+  }
+  return 0;
+}
+
 export function locate(
   record: ReadalongRecord,
   wordToPara: Int32Array | number[],
@@ -201,6 +284,7 @@ export function locate(
   const file = rec.files.find((f) => f.id === fileId);
   if (!file || !file.anchors.length) return null;
   if (!wordToPara.length) return null;
+  if (!isCovered(file, seconds)) return null;
 
   const anchors = file.anchors; // sorted by time (see fromAnchorsJson / withTimingCorrection)
   const first = anchors[0];
@@ -278,6 +362,13 @@ export function timeForWord(record: ReadalongRecord, fileId: number, word: numbe
   const i = lowerBound(anchors, word, 2); // first anchor whose word is at or after `word`
   const a = anchors[i - 1];
   const b = anchors[i];
+  // A partial record must not interpolate across an uncovered gap: a word whose two bracketing
+  // anchors sit in different transcribed ranges has no reliable time.
+  if (file.covered && file.covered.length) {
+    const ia = file.covered.findIndex(([s, e]) => a[0] >= s && a[0] < e);
+    const ib = file.covered.findIndex(([s, e]) => b[0] >= s && b[0] < e);
+    if (ia < 0 || ib < 0 || ia !== ib) return null;
+  }
   const dw = b[2] - a[2];
   if (dw <= 0) return clamp(a[0]);
   return clamp(a[0] + (b[0] - a[0]) * ((word - a[2]) / dw));

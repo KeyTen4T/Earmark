@@ -6,9 +6,11 @@
 // Not imported by the Node tests (it touches storage and the toast UI); the pure decisions live in
 // pending.ts.
 
-import { getJob, ServerError, type ServerJob } from './server';
-import { clearPending, pendingOutcome, type PendingJobs } from './pending';
-import { loadPendingJobs, savePendingJobs, saveReadalong } from '../storage';
+import { getJob, getJobPartial, jobRunning, ServerError, type ServerJob } from './server';
+import { clearPending, pendingOutcome, partialShouldFetch, type PendingJobs } from './pending';
+import { loadPendingJobs, savePendingJobs, saveReadalong, saveReadalongPartial } from '../storage';
+import type { ReadalongRecord } from './anchors';
+import { notifyPartial } from './partials';
 import { toast } from '../components/ui';
 
 /** Errors from finished-but-failed jobs, kept in memory so the sheet can show them after the
@@ -62,4 +64,44 @@ export async function checkPendingForBook(hash: string): Promise<void> {
   const all = await loadPendingJobs();
   const next = await processOne(all, hash.toLowerCase());
   if (next !== all) await savePendingJobs(next);
+}
+
+/**
+ * One 60 s tick of the partial poll for a book: fetch and store a fresh partial when the server has
+ * advanced past the last one we saved. Returns whether to keep polling and the `partialDone` now
+ * recorded (so the caller can chain the next timeout). Never throws; offline/error just retries on
+ * the next tick.
+ */
+export async function checkPartialForBook(
+  hash: string,
+  lastPartialDone: number,
+  onPartial?: (record: ReadalongRecord) => void,
+): Promise<{ hadJob: boolean; running: boolean; partialDone: number }> {
+  const key = hash.toLowerCase();
+  const all = await loadPendingJobs();
+  const entry = all[key];
+  if (!entry) return { hadJob: false, running: false, partialDone: lastPartialDone };
+
+  let job: ServerJob;
+  try {
+    job = await getJob(entry.jobId);
+  } catch {
+    return { hadJob: true, running: true, partialDone: lastPartialDone }; // offline: retry next tick
+  }
+  if (!partialShouldFetch(job, lastPartialDone)) {
+    return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone };
+  }
+
+  let partial;
+  try {
+    partial = await getJobPartial(entry.jobId);
+  } catch {
+    return { hadJob: true, running: true, partialDone: lastPartialDone };
+  }
+  if (!partial) return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone };
+
+  await saveReadalongPartial(key, partial);
+  notifyPartial(key, partial);
+  onPartial?.(partial);
+  return { hadJob: true, running: jobRunning(job.status), partialDone: job.partialDone };
 }

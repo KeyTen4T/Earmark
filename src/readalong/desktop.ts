@@ -20,7 +20,9 @@ export type ReadalongEvent =
       kept: number;
       wpm_median: number | null;
     }
-  | { event: 'error'; message: string };
+  | { event: 'error'; message: string }
+  // The shell reads the partial file in the main process and sends its parsed JSON along.
+  | { event: 'partial'; path: string; done: number; total: number; json: ReadalongAnchorsJson };
 
 /** One `time -> paragraph` anchor from anchors.json; `t` is the word start within the file. */
 export type ReadalongAnchor = {
@@ -37,6 +39,8 @@ export type ReadalongFile = {
   anchors: ReadalongAnchor[];
   /** Xing/VBR seek map for a single Xing MP3; opaque here, validated by fromAnchorsJson. */
   seek?: unknown;
+  /** Merged transcribed ranges, present only on a partial document. */
+  covered?: [number, number][];
 };
 
 /** The parsed `anchors.json` produced by the tool. It contains no book text. */
@@ -52,6 +56,8 @@ export type ReadalongAnchorsJson = {
     paragraphsSha1: string;
   };
   files: ReadalongFile[];
+  /** True for a partial (still-building) document. */
+  partial?: boolean;
 };
 
 export type ReadalongStatus = {
@@ -66,6 +72,8 @@ export type ReadalongRunOptions = {
   fileIds: number[];
   title: string;
   paragraphs: string[];
+  /** Build from the listener's position (the tool's --start-file/--start-seconds). */
+  start?: { fileId: number; seconds: number };
 };
 
 export type ReadalongBridge = {

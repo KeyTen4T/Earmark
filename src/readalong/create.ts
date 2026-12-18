@@ -18,10 +18,11 @@ import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
 import { cleanName, largestEpub } from './scope';
 import { prettyName } from '../theme';
-import { getApiKey, loadEbookSearchUrl, saveReadalong, loadPendingJobs, savePendingJobs, type BookMeta } from '../storage';
+import { getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, loadPendingJobs, savePendingJobs, type BookMeta } from '../storage';
 import { fetchEpubBytes } from './source';
 import { submitJob } from './server';
 import { addPending } from './pending';
+import { notifyPartial } from './partials';
 import * as job from './job';
 
 const EPUB_POLL_MS = 3_000;
@@ -167,6 +168,7 @@ export async function buildReadalong(
   fileIds: number[],
   epubTorrent: TBTorrent,
   epubFile: TBFile,
+  start?: { fileId: number; seconds: number },
 ): Promise<ReadalongRecord> {
   const bridge = readalongBridge();
   if (!bridge) throw new Error('Read-along is only available in the desktop app.');
@@ -183,16 +185,26 @@ export async function buildReadalong(
   }
 
   job.preparing('Preparing the audiobook…');
-  const off = bridge.onEvent(job.applyJobEvent);
+  const epubHash = epubTorrent.hash.toLowerCase();
+  // The tool's `partial` events arrive as parsed anchors.json; fold each into a device-local partial
+  // so the player picks it up while the build is still running.
+  const off = bridge.onEvent((ev) => {
+    job.applyJobEvent(ev);
+    if (ev.event === 'partial' && ev.json) {
+      const record = fromAnchorsJson(ev.json, { hash: epubHash, fileId: epubFile.id });
+      saveReadalongPartial(book.hash, record).catch(() => {});
+      notifyPartial(book.hash.toLowerCase(), record);
+    }
+  });
   let anchors: ReadalongAnchorsJson;
   try {
-    anchors = await bridge.run({ hash: book.hash, fileIds, title, paragraphs });
+    anchors = await bridge.run({ hash: book.hash, fileIds, title, paragraphs, ...(start ? { start } : {}) });
   } finally {
     off();
   }
 
   // The record points at the EPUB torrent (not the audiobook) so the phone can fetch the same file.
-  const record = fromAnchorsJson(anchors, { hash: epubTorrent.hash.toLowerCase(), fileId: epubFile.id });
+  const record = fromAnchorsJson(anchors, { hash: epubHash, fileId: epubFile.id });
   await saveReadalong(book.hash, record);
   return record;
 }
@@ -207,6 +219,7 @@ export async function submitServerBuild(
   book: TBTorrent,
   fileIds: number[],
   candidate: EbookCandidate,
+  start?: { fileId: number; seconds: number },
 ): Promise<string> {
   const run = ++currentRun;
   const check = () => stopIfCancelled(run);
@@ -231,6 +244,7 @@ export async function submitServerBuild(
       epub: { hash: torrent.hash.toLowerCase(), fileId: file.id, title },
       paragraphs,
       paragraphsSha1: paragraphsSha1(paragraphs),
+      ...(start ? { start } : {}),
     });
 
     const pending = addPending(await loadPendingJobs(), book.hash, summary.id);
@@ -250,12 +264,13 @@ export async function runReadalong(
   book: TBTorrent,
   fileIds: number[],
   candidate: EbookCandidate,
+  start?: { fileId: number; seconds: number },
 ): Promise<ReadalongRecord> {
   const run = ++currentRun;
   job.resetJob();
   try {
     const { torrent, file } = await ensureEpubInTorbox(candidate, () => stopIfCancelled(run));
-    return await buildReadalong(book, fileIds, torrent, file);
+    return await buildReadalong(book, fileIds, torrent, file, start);
   } catch (e) {
     if (run === currentRun && job.getJob().status !== 'cancelled') job.failed(errorMessage(e));
     throw e;

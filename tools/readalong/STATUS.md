@@ -14,6 +14,35 @@ Released without two checks, at the user's call: a long background listening ses
 build (the crash fix was measured over five minutes, not a full session), and updating the desktop PC,
 whose old app strips the seek map from a record when it syncs it (see below).
 
+## 18 Dec 2026 (laptop): builds start where you listen and arrive in pieces (not committed, not released)
+
+- **Why**: a long book takes hours on the server (CPU, 2 threads, and the user keeps the other cores
+  for another service), and nothing arrived until the end. Measured on a 10 min clip with `small.en`,
+  2 threads: batched inference 23% faster but lost 4% of words, VAD no faster, 4 threads 20% faster.
+  So the order of work changed instead of the speed of transcription.
+- **Tool**: `anchors --start-file ID --start-seconds S` (dense mode) starts one chunk before the
+  listener, runs to the end, then wraps; `prev_book` resets at each jump, and a word heard twice keeps
+  the earlier audio time, so the final anchors equal a normal build's. With `--progress-json` it writes
+  `<out>.partial.json` (`"partial": true`, per-file `"covered"` ranges) every 10 chunks and at each file
+  end, emits `{"event": "partial"}`, and removes the file when the final is written. Run for real on the
+  laptop GPU (two 10 min files of a local m4b, start at file 2, 5:00): chunk order as designed, final
+  anchors identical to a normal build (69 + 68), partials at 5 and 11 of 12 chunks.
+- **Server 1.1.0**: optional `start` in POST /jobs; stores the latest partial (`partial`,
+  `partial_done` columns, migrated on an existing DB); GET job gains `partialDone`; GET
+  `/jobs/{id}/partial` returns it. Partials never go to the gist. Not deployed.
+- **App**: builds send the current file and true seconds; while the player is visible a pending server
+  job is checked every 60 s and a newer partial is fetched and kept device-local (`readalong_partial`,
+  never synced: `stripPartial` guards `saveReadalong` and `buildLocalDoc`); the desktop local build
+  relays its partials the same way. The view never interpolates across untimed audio: outside the
+  covered ranges it shows "Timing for this part isn't ready yet — still building" with the text open
+  near the closest timed paragraph (`nearestKnownPara`), and taps there do nothing.
+- **Seen in a browser** (fake TorBox, fake server, the desktop bridge stubbed): the partial fetched on
+  the first 60 s poll and stored only under `readalong_partial`; the note in an untimed file and before
+  3:00 in the timed one; the highlight at 5:00. Not seen: the final record replacing a partial, the
+  desktop local build's partials in Electron, a phone or TV.
+- **Seen, not caused by this**: after a seek in the browser pane the view often shows "Back to current"
+  instead of following; the same happens with a complete record.
+
 ## 12 Oct 2026 (laptop): dense alignment, released in 1.3.13
 
 - **Symptom**: on Harry Potter (Opus, so not the MP3 seek problem) the highlight trails or runs ahead

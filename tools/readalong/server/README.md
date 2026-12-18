@@ -84,11 +84,12 @@ All paths are under `/readalong`. Every endpoint except health needs
 
 | Method & path | Purpose |
 |---|---|
-| `POST /readalong/v1/jobs` | Queue a build. Body ≤ 5 MB. Returns `{id, position, status}`. A second request for a book that is queued/running returns the existing job. More than 10 queued jobs: `429`. |
-| `GET /readalong/v1/jobs/{id}` | `{id, status, done, total, matched, error, record, ...}`; `status` is one of `queued, downloading, building, done, failed, cancelled`. `record` is set once `done`. |
+| `POST /readalong/v1/jobs` | Queue a build. Body ≤ 5 MB. Returns `{id, position, status}`. A second request for a book that is queued/running returns the existing job (it keeps its original start point). More than 10 queued jobs: `429`. |
+| `GET /readalong/v1/jobs/{id}` | `{id, status, done, total, matched, partialDone, error, record, ...}`; `status` is one of `queued, downloading, building, done, failed, cancelled`. `record` is set once `done`. `partialDone` is the number of chunks in the latest partial (0 when none); the partial body is **not** included here (it can be ~300 KB and the app polls every 5 s). |
+| `GET /readalong/v1/jobs/{id}/partial` | The partial record (`{"partial": true, files: [{..., "covered": [[start, end], ...]}]}`) while the job is still running and a partial has been stored; `404` otherwise (including once `done`). |
 | `GET /readalong/v1/jobs?hash=<40 hex>` | The latest job for a book. `404` if there is none. |
 | `DELETE /readalong/v1/jobs/{id}` | Cancel a queued/running job (terminates the child). |
-| `GET /readalong/v1/health` | `{status, version, queue, running}` (no auth, for Uptime Kuma). |
+| `GET /readalong/v1/health` | `{status, version, queue, running}` (no auth, for Uptime Kuma). Version is `1.1.0` or newer when partials/`--start-*` are supported. |
 
 `POST` body:
 
@@ -98,9 +99,14 @@ All paths are under `/readalong`. Every endpoint except health needs
   "fileIds": [7, 8],
   "epub": { "hash": "<40 hex EPUB info-hash>", "fileId": 55, "title": "Book Title" },
   "paragraphs": ["First paragraph.", "Second paragraph."],
-  "paragraphsSha1": "<sha1 hex of the paragraphs joined with \"\\n\", UTF-8>"
+  "paragraphsSha1": "<sha1 hex of the paragraphs joined with \"\\n\", UTF-8>",
+  "start": { "fileId": 7, "seconds": 123.5 }
 }
 ```
+
+`start` is optional (omit or send `null` to build from the beginning). When given, `fileId` must be
+one of `fileIds` and `seconds` a finite number between `0` and `200000`; the tool starts there and
+rotates its chunk order around it.
 
 `paragraphsSha1` must match what `paragraphsSha1()` in `src/readalong/epub.ts` produces, and each
 paragraph is at most one string per block. The server validates hashes, ids, sizes and the SHA-1

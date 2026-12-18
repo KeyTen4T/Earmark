@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -96,6 +97,8 @@ def main():
     p.add_argument("--keep-audio", action="store_true"); p.add_argument("--progress-json", action="store_true")
     p.add_argument("--model", default="base.en"); p.add_argument("--device", default="cpu")
     p.add_argument("--threads", type=int, default=None)
+    p.add_argument("--start-file", type=int, default=None)
+    p.add_argument("--start-seconds", type=float, default=None)
     a = p.parse_args()
 
     sleep = float(os.environ.get("FAKE_SLEEP", "0"))
@@ -124,6 +127,28 @@ def main():
     if sleep:
         time.sleep(sleep)
     total = 6
+
+    def emit_partial(done, total):
+        if os.environ.get("FAKE_PARTIAL") != "1":
+            return
+        path = os.environ.get("FAKE_PARTIAL_PATH") or (os.path.abspath(a.out) + ".partial.json")
+        doc = {"version": 2, "timing": "word", "hash": a.hash,
+               "epub": {"title": data["title"], "paragraphs": len(paras),
+                        "words": sum(len(x.split()) for x in paras), "source": "paragraphs",
+                        "paragraphsSha1": paragraphs_sha1},
+               "files": [
+                   {"id": 7, "name": "book-07.m4b", "duration": 123.5,
+                    "anchors": [{"t": 30.5, "para": 1, "word": 5, "conf": 0.9}],
+                    "covered": [[0.0, 60.0], [60.0, 120.0]]},
+               ],
+               "partial": True}
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(doc, fh)
+        emit({"event": "partial", "path": path, "done": done, "total": total})
+
     emit({"event": "start", "files": 2, "clips": total})
     for i in range(total):
         if sleep:
@@ -132,6 +157,8 @@ def main():
             emit({"event": "download", "file": 0, "bytes": 1000, "total": 6000})
         emit({"event": "clip", "done": i + 1, "total": total, "t": i * 60.0,
               "file": 0, "transcribed": True})
+        if i == 1:
+            emit_partial(i + 1, total)
 
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     doc = {"version": 2, "timing": "word", "hash": a.hash,
@@ -248,6 +275,8 @@ class ServerTestCase(unittest.TestCase):
         os.environ["FAKE_ANCHORS_FILES"] = json.dumps(FAKE_ANCHORS_FILES)
         os.environ["FAKE_SLEEP"] = "0"
         os.environ["FAKE_MARKER"] = os.path.join(self.tmp, "marker")
+        os.environ["FAKE_PARTIAL"] = ""
+        os.environ["FAKE_PARTIAL_PATH"] = ""
         os.environ["TORBOX_API_KEY"] = TORBOX_KEY
         os.environ["API_TOKEN"] = API_TOKEN
         os.environ["GITHUB_GIST_TOKEN"] = GIST_TOKEN
@@ -383,6 +412,134 @@ class ServerTestCase(unittest.TestCase):
         resp = conn.getresponse()
         self.assertEqual(resp.status, 413)
         conn.close()
+
+    # -- start (build from the listener's position) --------------------------------
+
+    def test_start_validation(self):
+        good = self.good_body()
+        # Absent or null = old behaviour.
+        self.assertIsNone(sv.validate_request(good)["start"])
+        self.assertIsNone(sv.validate_request({**good, "start": None})["start"])
+        # Valid start.
+        req = sv.validate_request({**good, "start": {"fileId": 7, "seconds": 123.5}})
+        self.assertEqual(req["start"], {"fileId": 7, "seconds": 123.5})
+        req = sv.validate_request({**good, "start": {"fileId": 8, "seconds": 0}})
+        self.assertEqual(req["start"], {"fileId": 8, "seconds": 0.0})
+        req = sv.validate_request({**good, "start": {"fileId": 7, "seconds": 200000}})
+        self.assertEqual(req["start"]["seconds"], 200000.0)
+        # Wrong file id.
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 99, "seconds": 0}})
+        # Negative / too-large / non-finite seconds.
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 7, "seconds": -1}})
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 7, "seconds": 200001}})
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 7, "seconds": float("inf")}})
+        # Malformed start object.
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": "x"})
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": "7", "seconds": 0}})
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 7}})
+        with self.assertRaises(sv.HttpError):
+            sv.validate_request({**good, "start": {"fileId": 7, "seconds": "x"}})
+
+    def test_build_command_has_start_args_only_when_given(self):
+        paras = os.path.join(self.tmp, "p.json")
+        out = os.path.join(self.tmp, "anchors.json")
+        audio = os.path.join(self.tmp, "audio")
+        base = {"audioHash": AUDIO_HASH, "fileIds": [7, 8],
+                "epub": {"hash": EPUB_HASH, "fileId": EPUB_FILE_ID, "title": "T"}}
+
+        cmd = self.app._build_command({**base, "start": {"fileId": 7, "seconds": 123.5}},
+                                      paras, out, audio)
+        self.assertIn("--start-file", cmd)
+        self.assertIn("--start-seconds", cmd)
+        self.assertEqual(cmd[cmd.index("--start-file") + 1], "7")
+        self.assertEqual(cmd[cmd.index("--start-seconds") + 1], "123.5")
+
+        for no_start in (base, {**base, "start": None}):
+            cmd = self.app._build_command(no_start, paras, out, audio)
+            self.assertNotIn("--start-file", cmd)
+            self.assertNotIn("--start-seconds", cmd)
+
+    # -- partial output ------------------------------------------------------------
+
+    def test_partial_event_stored_and_served(self):
+        os.environ["FAKE_PARTIAL"] = "1"
+        os.environ["FAKE_SLEEP"] = "0.3"
+        status, created = self.post_job()
+        self.assertEqual(status, 200)
+        job_id = created["id"]
+
+        job = wait_for(lambda: self.app.store.get(job_id) if self.app.store.get(job_id).get("partial")
+                       else None, timeout=15)
+        partial = job["partial"]
+        self.assertTrue(partial["partial"])
+        self.assertEqual(partial["timing"], 2)
+        # Same epub hash/fileId as the final record, from the request.
+        self.assertEqual(partial["epub"]["hash"], EPUB_HASH)
+        self.assertEqual(partial["epub"]["fileId"], EPUB_FILE_ID)
+        # The covered list is carried onto the matching record file entry.
+        self.assertEqual(partial["files"][0]["id"], 7)
+        self.assertEqual(partial["files"][0]["covered"], [[0.0, 60.0], [60.0, 120.0]])
+
+        # The 5-second poll view shows partialDone but never the (large) partial body.
+        view = self.get_job(job_id)[1]
+        self.assertEqual(view["partialDone"], 2)
+        self.assertNotIn("partial", view)
+
+        # The dedicated endpoint serves the partial record while the job is running.
+        status, body = self.request("GET", f"/readalong/v1/jobs/{job_id}/partial")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["partial"])
+        self.assertEqual(body["files"][0]["covered"], [[0.0, 60.0], [60.0, 120.0]])
+
+        wait_for(lambda: self.get_job(job_id)[1]["status"] == "done", timeout=15)
+
+    def test_partial_path_outside_job_dir_ignored(self):
+        outside = os.path.join(self.tmp, "outside-partial.json")
+        os.environ["FAKE_PARTIAL"] = "1"
+        os.environ["FAKE_PARTIAL_PATH"] = outside
+        os.environ["FAKE_SLEEP"] = "0"
+        status, created = self.post_job()
+        job_id = created["id"]
+        view = wait_for(lambda: self.get_job(job_id)[1]["status"] == "done"
+                        and self.get_job(job_id)[1])
+        self.assertEqual(view["status"], "done")
+        self.assertIsNone(self.app.store.get(job_id)["partial"])
+        self.assertEqual(self.app.store.get(job_id)["partial_done"], 0)
+
+    def test_gist_not_called_for_partials(self):
+        os.environ["FAKE_PARTIAL"] = "1"
+        os.environ["FAKE_SLEEP"] = "0.3"
+        status, created = self.post_job()
+        job_id = created["id"]
+        wait_for(lambda: self.app.store.get(job_id).get("partial"), timeout=15)
+        # The partial never reaches the gist.
+        self.assertIsNone(self.fake_gist.get_doc().get("readalong", {}).get(AUDIO_HASH.lower()))
+        # The final record (no partial key) does.
+        entry = wait_for(lambda: self.fake_gist.get_doc().get("readalong", {}).get(AUDIO_HASH.lower()),
+                         timeout=15)
+        self.assertNotIn("partial", entry["value"])
+
+    def test_done_clears_partial(self):
+        os.environ["FAKE_PARTIAL"] = "1"
+        os.environ["FAKE_SLEEP"] = "0"
+        status, created = self.post_job()
+        job_id = created["id"]
+        view = wait_for(lambda: self.get_job(job_id)[1]["status"] == "done"
+                        and self.get_job(job_id)[1])
+        self.assertEqual(view["status"], "done")
+        self.assertEqual(view["partialDone"], 0)
+        job = self.app.store.get(job_id)
+        self.assertIsNone(job["partial"])
+        self.assertEqual(job["partial_done"], 0)
+        status, _ = self.request("GET", f"/readalong/v1/jobs/{job_id}/partial")
+        self.assertEqual(status, 404)
 
     # -- dedup / queue limit --------------------------------------------------------
 
@@ -654,6 +811,54 @@ class GistTestCase(unittest.TestCase):
                             retries=1, retry_delay=0.01)
         with self.assertLogs("readalong.gist", level="ERROR"):
             client.publish_safe(AUDIO_HASH, {"epub": {}, "files": []})
+
+
+class StoreMigrationTestCase(unittest.TestCase):
+    """A database created before the partial columns existed is migrated on open."""
+
+    def test_existing_db_without_partial_columns_migrates(self):
+        old_schema = """
+        CREATE TABLE jobs (
+          id         TEXT PRIMARY KEY,
+          audio_hash TEXT NOT NULL,
+          status     TEXT NOT NULL,
+          cls_done   INTEGER NOT NULL DEFAULT 0,
+          cls_total  INTEGER NOT NULL DEFAULT 0,
+          matched    INTEGER NOT NULL DEFAULT 0,
+          dl_bytes   INTEGER NOT NULL DEFAULT 0,
+          dl_total   INTEGER NOT NULL DEFAULT 0,
+          error      TEXT,
+          record     TEXT,
+          request    TEXT NOT NULL,
+          created    INTEGER NOT NULL,
+          updated    INTEGER NOT NULL
+        );
+        """
+        with tempfile.TemporaryDirectory() as d:
+            conn = sqlite3.connect(os.path.join(d, "jobs.db"))
+            conn.executescript(old_schema)
+            conn.execute(
+                "INSERT INTO jobs (id, audio_hash, status, request, created, updated) "
+                "VALUES ('jobx', ?, 'queued', '{}', 1, 2)", (AUDIO_HASH,))
+            conn.commit()
+            conn.close()
+
+            store = sv.Store(d)
+            cols = {row["name"] for row in store._conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            self.assertIn("partial", cols)
+            self.assertIn("partial_done", cols)
+
+            job = store.get("jobx")
+            self.assertEqual(job["status"], "queued")
+            self.assertIsNone(job["partial"])
+            self.assertEqual(job["partial_done"], 0)
+
+            # The new columns are writable and readable.
+            store.update("jobx", partial=json.dumps({"partial": True}), partial_done=3)
+            job = store.get("jobx")
+            self.assertEqual(job["partial"], {"partial": True})
+            self.assertEqual(job["partial_done"], 3)
+            store.close()
 
 
 if __name__ == "__main__":
