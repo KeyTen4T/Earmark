@@ -14,7 +14,22 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.23** (17 Dec): Hardcover for books inside an omnibus, Mark as read from
+- **Current release: 1.3.24** (17 Dec): Surprise me from what the user listens to and finished, and
+  listening stats that name books gone from TorBox. Run in a browser against a fake chart and a fake
+  Groq; the real Groq was not called. The user confirmed on the phone (1.3.23) that ratings reach
+  Hardcover for linked books.
+  - Surprise me (`surprise()` in `CatalogSearch.tsx`, pure parts in `src/recommend.ts`): the taste
+    list (`tasteHistory`) is library books being listened to or finished, finished books gone from
+    TorBox, read-elsewhere entries and Hardcover-linked books (a range link names the book inside an
+    omnibus), with the user's ratings in the prompt; not-started books are left out. Candidates that
+    match any known book (`isKnownBook`: `titlesPlausiblyMatch` plus a shared author surname) are
+    removed before the AI sees them; an AI answer outside the pool falls back. Without a key
+    `noKeyPick` prefers authors the user rated 4+ or left unrated.
+  - Listening stats: the log is keyed by TorBox torrent id, so `BookMeta` now carries `torrentIds` and
+    `torrentName`, recorded once per start for every library book; `statsBookInfo` names a gone torrent
+    from them. The torrent name sits in its own field because filling `title` would stop the cover
+    lookup from filling the catalogue title. Torrents that left TorBox before 1.3.24 stay "Unknown".
+- **1.3.23** (17 Dec): Hardcover for books inside an omnibus, Mark as read from
   Discover, and a Finished shelf that keeps books after TorBox drops them. Run in a browser against a
   fake TorBox, gist and Hardcover (a six-file "saga" torrent). On the user's Pixel 7 against the real
   Hardcover: Dune Messiah linked to chapter 2 alone showed on Currently Reading with the right time
