@@ -68,6 +68,16 @@ test('backup: carries no secure-storage key name and no token/key/secret field',
   for (const bad of ['token', 'key', 'secret']) assert.ok(!names.includes(bad), `found field ${bad}`);
 });
 
+test('backup: torrent ids on book metadata survive round trip', () => {
+  const file = buildBackup(data({
+    sync: {
+      ...emptyDoc(),
+      meta: { h1: { value: { title: 'Dune', torrentIds: [1, 2] }, updated: 1 } },
+    },
+  }), '1.3.23');
+  assert.deepEqual(parseBackupText(JSON.stringify(file)).data.sync.meta.h1.value?.torrentIds, [1, 2]);
+});
+
 test('backup: summary counts what the file holds', () => {
   const file = buildBackup(data({
     sync: {

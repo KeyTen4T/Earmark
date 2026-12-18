@@ -158,8 +158,10 @@ export async function saveEmbeddedChapters(hash: string, fileId: number, chapter
 // coverChecked: when a cover lookup last found nothing (ms), so it isn't repeated on every refresh.
 // finishedAt: ms epoch the book was marked finished; cleared when it is un-finished. rating: the
 // user's own 0.5–5 half-star rating, or absent. finished: legacy marker for a book finished before
-// finish dates were stored; cleared when it is un-finished. All ride the same meta stamp.
-export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number; finished?: boolean };
+// finish dates were stored; cleared when it is un-finished. torrentIds: TorBox torrent ids this
+// info-hash has lived under, kept so listening stats can name a book after its torrent leaves TorBox.
+// All ride the same meta stamp; a change to torrentIds is a real edit for metaChanged.
+export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number; finished?: boolean; torrentIds?: number[]; torrentName?: string };
 export const loadMeta = () => getJSON<Record<string, BookMeta>>('meta', {});
 export const saveMeta = (hash: string, m: BookMeta) => saveMetaMany({ [hash]: m });
 

@@ -8,7 +8,7 @@ import { C, R, T, prettyName } from '../theme';
 import { Sheet, Cover, Empty } from '../components/ui';
 import { loadListeningEstimate, loadListeningLog } from '../storage';
 import { onSyncApplied } from '../sync';
-import { listeningStats, formatListening, formatListeningHours, type ListeningLog, type ListeningEstimate, type StatsBook } from '../listening-log';
+import { listeningStats, statsBookInfo, formatListening, formatListeningHours, type ListeningLog, type ListeningEstimate } from '../listening-log';
 import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
@@ -71,14 +71,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
     return () => { alive = false; off(); };
   }, [visible]);
 
-  const bookInfo = useMemo(() => {
-    const out: Record<string, StatsBook> = {};
-    for (const b of books) {
-      const m = meta[b.hash?.toLowerCase() ?? ''] ?? {};
-      out[String(b.id)] = { title: m.title ?? prettyName(b.name), cover: m.cover, finishedAt: m.finishedAt };
-    }
-    return out;
-  }, [books, meta]);
+  const bookInfo = useMemo(() => statsBookInfo(books, meta, prettyName), [books, meta]);
 
   const stats = useMemo(() => (log ? listeningStats(log, bookInfo, Date.now(), estimate) : null), [log, bookInfo, estimate]);
   const hasData = (!!log && Object.keys(log).length > 0)

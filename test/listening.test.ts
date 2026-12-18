@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   plausibleBookSeconds, listeningAdvance, addListening, addListeningLog,
-  parseListening, mergeListening, listeningStats, formatListening, formatListeningHours,
+  parseListening, mergeListening, listeningStats, statsBookInfo, formatListening, formatListeningHours,
   guessedBitrate, secondsFromBytes, DEFAULT_BITRATE_BPS,
   estimateBookSeconds, buildListeningEstimate, buildHistoryEstimate, reconstructHistory,
   mergeListeningEstimates, parseListeningEstimate, HISTORY_DAY_CAP,
@@ -200,6 +200,58 @@ test('listening: books finished this year, the top five and the average speed', 
   assert.deepEqual(s.topBooks.map((b) => b.torrentId), ['6', '5', '4', '3', '2']);
   assert.equal(s.topBooks[0].title, undefined); // book 6 has no metadata, only 1–3 do
   assert.equal(s.topBooks.find((b) => b.torrentId === '3')?.title, 'Three');
+});
+
+test('statsBookInfo: a meta entry names its torrent even after it leaves the library', () => {
+  const meta = {
+    'old-hash': {
+      title: 'Gone Book',
+      cover: 'https://cover/gone',
+      finishedAt: 12345,
+      torrentIds: [42],
+    },
+  };
+  const info = statsBookInfo([], meta, (name) => `pretty:${name}`);
+  assert.equal(info['42'].title, 'Gone Book');
+  assert.equal(info['42'].cover, 'https://cover/gone');
+  assert.equal(info['42'].finishedAt, 12345);
+});
+
+test('statsBookInfo: a library book without meta gets its pretty torrent name', () => {
+  const info = statsBookInfo(
+    [{ id: 7, hash: 'no-meta', name: 'Dune - Frank Herbert - MP3 64kbps' }],
+    {},
+    (name) => `pretty:${name}`,
+  );
+  assert.equal(info['7'].title, 'pretty:Dune - Frank Herbert - MP3 64kbps');
+  assert.equal(info['7'].cover, undefined);
+});
+
+test('statsBookInfo: the current library wins over a stale meta torrent id', () => {
+  const meta = {
+    stale: { title: 'Stale Title', cover: 'https://cover/stale', torrentIds: [5] },
+    current: { title: 'Current Title', cover: 'https://cover/current', finishedAt: 99, torrentIds: [5] },
+  };
+  const info = statsBookInfo(
+    [{ id: 5, hash: 'CURRENT', name: 'Current Torrent' }],
+    meta,
+    (name) => `pretty:${name}`,
+  );
+  assert.equal(info['5'].title, 'Current Title');
+  assert.equal(info['5'].cover, 'https://cover/current');
+  assert.equal(info['5'].finishedAt, 99);
+});
+
+test('statsBookInfo: a gone torrent with no title is named from its saved torrent name', () => {
+  const info = statsBookInfo([], { h: { torrentName: 'Dune Saga MP3', torrentIds: [9] } }, (name) => `pretty:${name}`);
+  assert.equal(info['9'].title, 'pretty:Dune Saga MP3');
+});
+
+test('statsBookInfo: a meta entry with no title is skipped', () => {
+  const meta = {
+    untitled: { cover: 'https://cover', finishedAt: 1, torrentIds: [8] },
+  };
+  assert.deepEqual(statsBookInfo([], meta, (name) => name), {});
 });
 
 test('listening: formatListening reads as "12 h 40 min"', () => {

@@ -26,7 +26,7 @@ import { checkForUpdate, startUpdate, clearInstalledUpdates, currentVersion, set
 import { shouldAutoCheck, summary, notesToBlocks, whatsNewDecision, type NoteBlock } from './src/update-check';
 import { ADD_POLL_MS, NOT_WAITING, awaitAdded, settleAwaited, stillWaiting } from './src/library-poll';
 import { fillMissingCovers } from './src/covers';
-import { bookFinishedAt } from './src/shelf';
+import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
 import { initDownloads, cachedBooks } from './src/downloads';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
@@ -35,7 +35,7 @@ import { getHcToken, reconcileFinished } from './src/hardcover';
 import { reconcilePendingJobs } from './src/readalong/background';
 import { BUILTIN_SCRAPERS } from './src/scrapers/builtin';
 import type { ScraperDef } from './src/scrapers/engine';
-import type { HistoryItem } from './src/recommend';
+import { tasteHistory, type HistoryItem, type KnownBook } from './src/recommend';
 
 // Readable names for the stored keys that can go corrupt; anything else is shown as its raw key.
 const CORRUPT_LABELS: Record<string, string> = {
@@ -206,8 +206,10 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     loadReadElsewhere().then(setReadElsewhere);
   }), [refresh]);
 
-  // Once per app start, give books finished before finish dates existed a legacy `finished` flag
-  // (and a title/author if missing), so their shelf row survives the torrent leaving TorBox.
+  // Once per app start, record each library book's torrent id and a missing title on its meta (so
+  // listening stats can still name it after the torrent leaves TorBox), and give books finished
+  // before finish dates existed a legacy `finished` flag (and a title/author if missing), so their
+  // shelf row survives too. One write for both passes, and only when something actually changes.
   useEffect(() => {
     if (!loaded || legacyFinishedChecked.current) return;
     legacyFinishedChecked.current = true;
@@ -215,11 +217,22 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     for (const b of books) {
       const hash = b.hash?.toLowerCase();
       if (!hash) continue;
-      if (!progress[b.id]?.finished) continue;
-      const m = meta[hash];
-      if (typeof m?.finishedAt === 'number' && m.finishedAt > 0) continue;
-      const filled = fillOnlyMissing(m, { title: prettyName(b.name), ...(m?.author ? { author: m.author } : {}) });
-      patch[hash] = { ...filled, finished: true };
+      const base = patch[hash] ?? meta[hash];
+      const ids = Array.isArray(base?.torrentIds) ? base!.torrentIds! : [];
+      const needsId = !ids.includes(b.id);
+      // The torrent's name is kept in its own field: filling `title` here would stop the cover
+      // lookup from filling the catalogue's title and author, which it only does while title is empty.
+      const needsName = !base?.torrentName;
+      const needsLegacyFinish = !!progress[b.id]?.finished
+        && !(typeof base?.finishedAt === 'number' && base.finishedAt > 0)
+        && base?.finished !== true;
+      if (!needsId && !needsName && !needsLegacyFinish) continue;
+      let next: BookMeta = { ...(base ?? {}) };
+      if (needsLegacyFinish) next = fillOnlyMissing(base, { title: prettyName(b.name), ...(base?.author ? { author: base.author } : {}) });
+      if (needsName) next = { ...next, torrentName: b.name };
+      if (needsId) next = { ...next, torrentIds: [...ids, b.id] };
+      if (needsLegacyFinish) next = { ...next, finished: true };
+      patch[hash] = next;
     }
     if (!Object.keys(patch).length) return;
     void saveMetaMany(patch).then(setMeta).catch(() => {});
@@ -290,11 +303,31 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     return map;
   }, [books, meta, progress]);
 
-  // What the listener has and how far they got, for personal recommendations.
-  const history = useMemo<HistoryItem[]>(() => books.map((b) => {
-    const f = metrics.get(b.id)!;
-    return { title: f.title, author: f.author, status: f.fraction >= 1 ? 'finished' : f.fraction > 0 ? 'listening' : 'not started', percent: f.fraction * 100 };
-  }), [books, metrics]);
+  // What the listener has listened to (and how they rated it), for personal recommendations: books
+  // in progress or finished in the library, finished books that left TorBox, and books read elsewhere.
+  const history = useMemo<HistoryItem[]>(() => tasteHistory({
+    library: books.map((b) => {
+      const f = metrics.get(b.id)!;
+      const status: 'finished' | 'listening' | 'not started' = f.fraction >= 1 ? 'finished' : f.fraction > 0 ? 'listening' : 'not started';
+      return { hash: b.hash, title: f.title, author: f.author, status, percent: f.fraction * 100 };
+    }),
+    meta,
+    readElsewhere,
+  }), [books, metrics, meta, readElsewhere]);
+
+  // Everything the listener already knows (any library status, finished-gone books and read-elsewhere
+  // entries), so "Surprise me" never suggests a book they have read or are listening to.
+  const knownBooks = useMemo<KnownBook[]>(() => {
+    const library = books.map((b) => {
+      const f = metrics.get(b.id)!;
+      return { title: f.title, author: f.author };
+    });
+    const gone = finishedGoneBooks(meta, books.map((b) => b.hash ?? ''), [])
+      .map((g) => ({ title: g.meta.title ?? '', author: g.meta.author }))
+      .filter((b) => !!b.title.trim());
+    const elsewhere = readElsewhere.map((e) => ({ title: e.title, author: e.author }));
+    return [...library, ...gone, ...elsewhere];
+  }, [books, metrics, meta, readElsewhere]);
 
   // The books an import can match against: the same finished books the shelf shows, with the date and
   // rating it would fill only where they are blank.
@@ -344,7 +377,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           lastBookId={lastBookId} addRequest={addRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} />
       </TabPane>
       <TabPane active={tab === 'search'}>
-        <DiscoverScreen token={token} history={history} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
+        <DiscoverScreen token={token} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
           narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
           readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} />
       </TabPane>

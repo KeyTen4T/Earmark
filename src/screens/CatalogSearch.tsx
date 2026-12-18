@@ -12,7 +12,8 @@ import { loadBookInfo, type BookInfo, type Rating } from '../ratings';
 import { formatAverage, formatRatings, ratingAccessibilityLabel, type Review } from '../ratings-match';
 import { loadWishlist, saveWishlist, getAiKey } from '../storage';
 import { onSyncApplied } from '../sync';
-import { HistoryItem, recommend } from '../recommend';
+import { HistoryItem, KnownBook, isKnownBook, noKeyPick, recommend } from '../recommend';
+import { loadHcLinks } from '../hardcover';
 import { usePlayer } from '../player/PlayerContext';
 import { useLayout, isTV } from '../layout';
 import { MarkReadSheet } from '../components/MarkReadSheet';
@@ -29,9 +30,9 @@ const HERO_STEP = HERO_SIZE + 14; // one cover plus the gap after it
 const HERO_GAP = 18; // the gap on the wide chart row
 const HERO_TV_TARGET = 112; // makes the TV fit about five covers per row
 const CARD_PAD = 4; // inner padding that keeps the TV focus ring off the card's text
-export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history, goSettings, readElsewhere, onReadElsewhere }: {
+export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history, known, goSettings, readElsewhere, onReadElsewhere }: {
   modeToggle: React.ReactNode; bottomPad: number; onFindInSources: (query: string) => void;
-  history: HistoryItem[]; goSettings: () => void;
+  history: HistoryItem[]; known: KnownBook[]; goSettings: () => void;
   readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -87,35 +88,44 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
 
   // ---- Surprise me: one pick from the current chart, personal when an AI key is set, random otherwise ----
   const [surprising, setSurprising] = useState(false);
-  const [pick, setPick] = useState<{ id: string; reason: string; personal: boolean } | null>(null);
+  const [pick, setPick] = useState<{ id: string; reason: string; personal: boolean; hadKey?: boolean } | null>(null);
   const suggested = useRef<string[]>([]);
   const surprise = async () => {
     if (surprising) return;
     setSurprising(true);
     try {
-      const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const pool0 = shelf === SAVED ? await topCharts('') : chart.length ? chart : shelf === FULL_CAST ? await fullCastShelf() : await topCharts(shelf);
-      // Leave out what they already have, already saved, or were just shown.
-      const have = history.map((h) => norm(h.title)).filter(Boolean);
-      const fresh = pool0.filter((b) => !wishlist.some((w) => w.id === b.id) && !have.some((t) => norm(b.title).startsWith(t) || t.startsWith(norm(b.title))));
+      // Leave out everything they already know: the library (any status), finished-gone books, books
+      // read elsewhere and the wishlist. Never fall back to known books when the chart runs out.
+      // Hardcover links name the book actually being heard inside a multi-book torrent (the saga's
+      // chapter 2 is Dune Messiah), which the torrent's own title does not.
+      const linked = Object.values(await loadHcLinks().catch(() => ({}))).filter((l) => !!l?.title);
+      const linkedHistory: HistoryItem[] = linked
+        .filter((l) => !history.some((h) => isKnownBook({ title: l.title, author: l.authors?.[0] }, [h])))
+        .map((l) => ({ title: l.title, author: l.authors?.[0], status: l.finished ? 'finished' : 'listening' }));
+      const taste = [...history, ...linkedHistory];
+      const knownAll: KnownBook[] = [...known, ...linked.map((l) => ({ title: l.title, author: l.authors?.[0] })), ...wishlist.map((w) => ({ title: w.title, author: w.author }))];
+      const fresh = pool0.filter((b) => !wishlist.some((w) => w.id === b.id) && !isKnownBook(b, knownAll));
       let pool = fresh.filter((b) => !suggested.current.includes(b.id));
-      if (!pool.length) { suggested.current = []; pool = fresh.length ? fresh : pool0; }
-      if (!pool.length) throw new Error('The charts haven’t loaded yet');
+      if (!pool.length) { suggested.current = []; pool = fresh; }
+      if (!pool.length) throw new Error(pool0.length ? 'Nothing new in this chart to suggest' : 'The charts haven’t loaded yet');
       pool = [...pool].sort(() => Math.random() - 0.5);
       const key = await getAiKey();
-      let chosen = { id: pool[0].id, reason: '', personal: false };
+      const fallback = () => noKeyPick(pool, taste) ?? pool[0];
+      let chosen = { id: fallback().id, reason: '', personal: false };
       if (key) {
         try {
-          const full: HistoryItem[] = [...history, ...wishlist.map((w): HistoryItem => ({ title: w.title, author: w.author, status: 'wants to listen' }))];
+          const full: HistoryItem[] = [...taste, ...wishlist.map((w): HistoryItem => ({ title: w.title, author: w.author, status: 'wants to listen' }))];
           const r = await recommend(key, full, pool.map((b) => ({ id: b.id, title: b.title, author: b.author, genre: b.genre })), suggested.current.slice(-10));
-          chosen = { ...r, personal: true };
+          chosen = pool.some((b) => b.id === r.id) ? { ...r, personal: true } : { id: fallback().id, reason: '', personal: false };
         } catch (e: any) {
           toast(`${e.message ?? 'The AI pick failed'} Here’s a random one instead.`, 'err');
+          chosen = { id: fallback().id, reason: '', personal: false };
         }
       }
       suggested.current.push(chosen.id);
       haptic('bump');
-      setPick(chosen);
+      setPick({ ...chosen, hadKey: !!key });
       openDetail(pool.find((b) => b.id === chosen.id)!);
     } catch (e: any) {
       toast(e.message ?? 'Couldn’t pick a book', 'err');
@@ -367,7 +377,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
               <FadeIn key={pick.id} y={10} style={{ backgroundColor: 'rgba(255,181,71,0.10)', borderColor: C.accent, borderWidth: 1, borderRadius: R.md, padding: 12, gap: 8 }}>
                 <Text style={[T.label, { color: C.accent }]}>{pick.personal ? 'Picked for you' : 'Random pick'}</Text>
                 {pick.personal && pick.reason ? <Text style={[T.body, { lineHeight: 21 }]}>{pick.reason}</Text> : null}
-                {!pick.personal ? (
+                {!pick.personal && !pick.hadKey ? (
                   <Text style={T.small}>
                     Want picks based on what you’ve listened to?{' '}
                     <Text style={{ color: C.accent, fontWeight: '700' }} onPress={() => { closeDetail(); goSettings(); }}>Add an AI key in Settings.</Text>

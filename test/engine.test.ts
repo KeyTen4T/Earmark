@@ -90,6 +90,8 @@ import './rewind.test.ts';
 import './adopt.test.ts';
 // The listening log: the accumulation rule, the cross-device merge and the pure stats.
 import './listening.test.ts';
+// Personal "Surprise me" picks: taste history, known-book filtering, no-key preference and prompt.
+import './recommend.test.ts';
 
 test('sha1 matches node crypto across lengths', () => {
   for (const n of [0, 1, 55, 56, 63, 64, 65, 119, 1000, 70000]) {

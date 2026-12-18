@@ -451,6 +451,34 @@ export function parseListeningEstimate(raw: unknown): ListeningEstimate | null {
 /** What the stats need to know about a book, keyed by torrent id. */
 export type StatsBook = { title?: string; cover?: string; finishedAt?: number };
 
+/** Synced book metadata as the stats see it: its display fields plus the torrent ids it answers to. */
+export type StatsBookMeta = StatsBook & { torrentIds?: number[]; torrentName?: string };
+
+/**
+ * Builds the torrent id -> book info map for the listening stats. First every titled meta entry names
+ * the torrents it was saved under (so a book that left TorBox keeps its title and cover); then the
+ * current library overrides with today's behaviour: its meta title, else `pretty` of the torrent name.
+ */
+export function statsBookInfo(
+  books: { id: number; hash?: string; name: string }[],
+  meta: Record<string, StatsBookMeta>,
+  pretty: (name: string) => string,
+): Record<string, StatsBook> {
+  const out: Record<string, StatsBook> = {};
+  for (const m of Object.values(meta ?? {})) {
+    const title = m?.title ?? (m?.torrentName ? pretty(m.torrentName) : undefined);
+    if (!title) continue;
+    for (const id of m.torrentIds ?? []) {
+      out[String(id)] = { title, cover: m.cover, finishedAt: m.finishedAt };
+    }
+  }
+  for (const b of books ?? []) {
+    const m = meta?.[b.hash?.toLowerCase() ?? ''] ?? {};
+    out[String(b.id)] = { title: m.title ?? pretty(b.name), cover: m.cover, finishedAt: m.finishedAt };
+  }
+  return out;
+}
+
 export type ListeningDayStat = { day: string; book: number; wall: number; /** Estimated part of `book`. */ estBook: number };
 export type ListeningTopBook = { torrentId: string; title?: string; cover?: string; book: number; estimated?: boolean };
 

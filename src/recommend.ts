@@ -2,11 +2,117 @@
 // service the user has a key for, and gets back which candidate to suggest and why.
 // The provider is recognised from the key itself, so Settings needs only one field.
 import { fetchWithTimeout } from './fetch-timeout';
+import { authorsShareSurname, titlesPlausiblyMatch } from './hardcover-api';
+import { finishedGoneBooks, type FinishedMeta } from './shelf';
 
 export type AiProvider = 'gemini' | 'groq' | 'xai';
-export type HistoryItem = { title: string; author?: string; status: 'finished' | 'listening' | 'not started' | 'wants to listen'; percent?: number };
+export type HistoryItem = { title: string; author?: string; status: 'finished' | 'listening' | 'not started' | 'wants to listen'; percent?: number; rating?: number };
 export type Candidate = { id: string; title: string; author?: string; genre?: string };
 export type Recommendation = { id: string; reason: string };
+export type KnownBook = { title: string; author?: string };
+
+/** A library book as tasteHistory needs it: the per-book numbers and its title/author. */
+export type TasteLibraryBook = {
+  hash?: string;
+  title: string;
+  author?: string;
+  status: 'finished' | 'listening' | 'not started';
+  percent?: number;
+};
+
+export type TasteMeta = FinishedMeta;
+
+/** Whether two books are the same title by the same author (missing authors leave the title to decide). */
+function sameBook(a: KnownBook, b: KnownBook): boolean {
+  if (!titlesPlausiblyMatch(a.title, b.title)) return false;
+  if (!a.author || !b.author) return true;
+  return authorsShareSurname(a.author, b.author);
+}
+
+/**
+ * Whether a catalogue candidate is a book the listener already knows: same plausible title and, when
+ * both sides name an author, a shared surname. "Dune Messiah" stays distinct from "Dune", while
+ * "Dune (Unabridged)" matches "Dune".
+ */
+export function isKnownBook(candidate: KnownBook, known: KnownBook[]): boolean {
+  return known.some((k) => sameBook(candidate, k));
+}
+
+/**
+ * The listener's taste history for recommendations: library books being listened to or finished
+ * (with their ratings), finished books that left TorBox (from meta), and books finished elsewhere.
+ * Not-started books are left out, and duplicates (same title + author rule as isKnownBook) collapse
+ * to the first source listed: library, then gone books, then read elsewhere.
+ */
+export function tasteHistory(input: {
+  library: TasteLibraryBook[];
+  meta: Record<string, TasteMeta>;
+  readElsewhere: { title: string; author?: string; rating?: number }[];
+  hiddenHashes?: string[];
+}): HistoryItem[] {
+  const { library, meta, readElsewhere, hiddenHashes = [] } = input;
+  const out: HistoryItem[] = [];
+  const add = (item: HistoryItem) => {
+    if (!item.title.trim() || isKnownBook(item, out)) return;
+    out.push(item);
+  };
+
+  for (const b of library) {
+    if (b.status !== 'finished' && b.status !== 'listening') continue;
+    const rating = meta[b.hash?.toLowerCase() ?? '']?.rating;
+    add({
+      title: b.title,
+      author: b.author,
+      status: b.status,
+      ...(b.status === 'listening' && b.percent != null ? { percent: b.percent } : {}),
+      ...(rating != null ? { rating } : {}),
+    });
+  }
+
+  const libraryHashes = library.map((b) => b.hash ?? '').filter(Boolean);
+  for (const gone of finishedGoneBooks(meta as Record<string, FinishedMeta>, libraryHashes, hiddenHashes)) {
+    const rating = gone.meta.rating;
+    add({
+      title: gone.meta.title ?? '',
+      author: gone.meta.author,
+      status: 'finished',
+      ...(rating != null ? { rating } : {}),
+    });
+  }
+
+  for (const entry of readElsewhere) {
+    const rating = entry.rating;
+    add({
+      title: entry.title,
+      author: entry.author,
+      status: 'finished',
+      ...(rating != null ? { rating } : {}),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Without an AI key, prefer a random candidate whose author shares a surname with a finished or
+ * listening book the listener rated 4+ (or left unrated); otherwise pick one at random from all.
+ */
+export function noKeyPick<T extends { author?: string }>(
+  candidates: T[],
+  history: HistoryItem[],
+  random: () => number = Math.random,
+): T | undefined {
+  if (!candidates.length) return undefined;
+  const loved = history.filter((h) =>
+    (h.status === 'finished' || h.status === 'listening')
+    && (h.rating == null || h.rating >= 4)
+    && !!h.author);
+  const preferred = candidates.filter((c) =>
+    !!c.author && loved.some((h) => authorsShareSurname(c.author, h.author)));
+  const list = preferred.length ? preferred : candidates;
+  const i = Math.min(list.length - 1, Math.max(0, Math.floor(random() * list.length)));
+  return list[i];
+}
 
 const PROVIDERS: Record<AiProvider, { name: string; base: string; prefer: RegExp[] }> = {
   gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', prefer: [/^gemini-flash-latest$/, /^gemini-[\d.]+-flash$/, /^gemini-.*flash/] },
@@ -70,13 +176,17 @@ export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promi
   return { provider, model };
 }
 
-function buildPrompt(history: HistoryItem[], candidates: Candidate[], avoid: string[]) {
-  const line = (h: HistoryItem) =>
-    `- ${h.title}${h.author ? ` by ${h.author}` : ''} (${h.status}${h.status === 'listening' && h.percent != null ? `, ${Math.round(h.percent)}% through` : ''})`;
+export function buildPrompt(history: HistoryItem[], candidates: Candidate[], avoid: string[]) {
+  const line = (h: HistoryItem) => {
+    const bits: string[] = [h.status];
+    if (h.status === 'listening' && h.percent != null) bits.push(`${Math.round(h.percent)}% through`);
+    if (h.rating != null) bits.push(`rated ${h.rating}/5`);
+    return `- ${h.title}${h.author ? ` by ${h.author}` : ''} (${bits.join(', ')})`;
+  };
   return [
     'You recommend audiobooks. Choose exactly ONE book from CANDIDATES that this listener is most likely to love, judging by HISTORY.',
-    'Finished books and ones they are far into show what they like; books barely started and abandoned count for less.',
-    'Never choose a book that is already in HISTORY, or another edition of one. Prefer something a little unexpected over the most obvious choice.',
+    'Favour authors and kinds of books the listener rated highly (4/5 or more) and is listening to now; books barely started and abandoned count for less.',
+    'Never suggest a book they have finished or are listening to, nor another edition of one. Never choose a book that is already in HISTORY. Prefer something a little unexpected over the most obvious choice.',
     avoid.length ? `Do not choose any of these ids, they were just suggested: ${avoid.join(', ')}.` : '',
     'Answer with JSON only: {"id": "<candidate id>", "reason": "<one or two warm sentences to the listener saying why, naming a book from their history it connects to>"}',
     '',

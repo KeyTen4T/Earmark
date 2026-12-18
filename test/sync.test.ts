@@ -365,6 +365,28 @@ test('readElsewhere: newer entry wins; newer tombstone wins and older loses', ()
   assert.equal(revived.readElsewhere['em:1'].value?.title, 'Back');
 });
 
+test('meta: parse keeps up to 10 unique positive torrent ids', () => {
+  const parsed = parseDoc({
+    ...emptyDoc(),
+    meta: {
+      h: { value: {
+        title: 'Dune',
+        torrentIds: [1, 2, 1, -3, 0, 1.5, '4', 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      }, updated: 5 },
+      junk: { value: { title: 'Junk', torrentIds: 'nope' }, updated: 5 },
+      empty: { value: { title: 'Empty', torrentIds: [-1, 0, 1.2] }, updated: 5 },
+    },
+  });
+  assert.deepEqual(parsed.meta.h.value?.torrentIds, [1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(parsed.meta.junk.value?.torrentIds, undefined);
+  assert.equal(parsed.meta.empty.value?.torrentIds, undefined);
+
+  const a = mk({ meta: { h: { value: { title: 'Old', torrentIds: [1] }, updated: 10 } } });
+  const b = mk({ meta: { h: { value: { title: 'New', torrentIds: [1, 2] }, updated: 20 } } });
+  assert.deepEqual(mergeDocs(a, b).meta.h.value?.torrentIds, [1, 2]);
+  assert.deepEqual(mergeDocs(b, a).meta.h.value?.torrentIds, [1, 2]);
+});
+
 test('meta: parse keeps the legacy finished flag and clearing survives a merge', () => {
   const parsed = parseDoc({
     ...emptyDoc(),
