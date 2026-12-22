@@ -17,7 +17,8 @@ read-along work.
   book titles and read-along text in Literata, warm colours. The Library looks right on the Pixel 7. Not yet
   seen in the new look: the player and read-along on the phone, anything on a TV or in Electron.
   Also on the branch: a roomier Continue listening card (large cover and its own progress row on a phone), and the
-  screen stays on while a read-along plays. Neither seen on the phone yet.
+  screen stays on while a read-along plays; books saved in Discover are listed under Not started in the Library.
+  None of these seen on the phone yet.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, shelves, less Library clutter, chapter marks, cleaner chapter list, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and

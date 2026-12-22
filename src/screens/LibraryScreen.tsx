@@ -7,9 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
 import { Tap, Cover, Bar, Chip, ChipRow, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere, loadWishlist } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
+import { onLocalChange } from '../sync/events';
+import { savedNotStarted, sameSaved } from '../saved-books';
+import type { CatalogBook } from '../catalog';
+import type { KnownBook } from '../recommend';
 import { formatBytes } from '../scrapers/template';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
@@ -51,10 +55,11 @@ type FinishedItem =
   | { kind: 'gone'; hash: string; meta: BookMeta; finishedAt?: number }
   | { kind: 'elsewhere'; entry: ReadElsewhere; finishedAt?: number };
 
-/** One row of the virtualised list: a heading, a row of grid cards, or one finished-shelf row. */
+/** One row of the virtualised list: a heading, a row of grid cards, a row of saved books, or one finished-shelf row. */
 type Row =
   | { kind: 'heading'; key: string; label: string }
   | { kind: 'cards'; key: string; books: TBTorrent[] }
+  | { kind: 'saved'; key: string; books: CatalogBook[] }
   | { kind: 'item'; key: string; index: number; item: FinishedItem };
 
 const rowKey = (row: { key: string }) => row.key;
@@ -77,6 +82,8 @@ export function LibraryScreen(props: {
   onProgress: (all: Record<string, Progress>) => void;
   onReadElsewhere: (list: ReadElsewhere[]) => void;
   goDiscover: () => void;
+  known: KnownBook[]; // every book already in the library, finished or read elsewhere
+  onOpenSaved: (b: CatalogBook) => void; // shows a saved book's details
 }) {
   const { progress, meta, refreshing, refresh, onOpen } = props;
   const insets = useSafeAreaInsets();
@@ -114,6 +121,14 @@ export function LibraryScreen(props: {
   useEffect(() => { loadHiddenBooks().then(setHiddenHashes); }, []);
   // A sync from another device may have hidden or unhidden books.
   useEffect(() => onSyncApplied(() => { loadHiddenBooks().then(setHiddenHashes); }), []);
+  // Books saved from Discover. Saving one there counts as a local change; another device's arrives with a sync.
+  const [saved, setSaved] = useState<CatalogBook[]>([]);
+  useEffect(() => {
+    const load = () => { loadWishlist().then((next) => setSaved((prev) => (sameSaved(prev, next) ? prev : next))); };
+    load();
+    const offs = [onLocalChange(load), onSyncApplied(load)];
+    return () => offs.forEach((off) => off());
+  }, []);
   const isHidden = useCallback((b: TBTorrent) => hiddenHashes.includes(b.hash?.toLowerCase()), [hiddenHashes]);
   const setBookHidden = (b: TBTorrent, hide: boolean) => {
     const hash = b.hash?.toLowerCase();
@@ -300,6 +315,12 @@ export function LibraryScreen(props: {
   const series = useMemo(() => new Map(props.books.map((b) => [b.id, bookSeries(b, meta[b.hash?.toLowerCase() ?? ''])])), [props.books, meta]);
   /** Shelf entry id -> the download in the library that has this book. */
   const seriesOf = useMemo(() => new Map([...series.values()].flatMap((s) => (s?.books ?? []).map((b) => [b.id, s!.title] as const))), [series]);
+  // Saved books are only listed under Not started. One that is part of a series already here counts as here.
+  const savedShown = useMemo(() => {
+    if (filter !== 'new') return [];
+    const inSeries = [...series.values()].flatMap((s) => (s?.books ?? []).map((b) => ({ title: b.title, author: s!.author })));
+    return savedNotStarted(saved, [...props.known, ...inSeries], q);
+  }, [filter, saved, props.known, series, q]);
   // The Finished chip shows the shelf: finished library books, gone-from-TorBox books whose metadata
   // remains, and "read elsewhere" entries together, in the same year groups.
   const finishedGroups = useMemo(() => {
@@ -365,8 +386,11 @@ export function LibraryScreen(props: {
         item.kind === 'book' ? `b${item.book.id}` : item.kind === 'gone' ? `g${item.hash}` : item.entry.id,
       ) as Row[];
     }
-    return cardRows(shown, cols) as Row[];
-  }, [filter, finishedGroups, shown, cols]);
+    const cards = cardRows(shown, cols) as Row[];
+    if (!savedShown.length) return cards;
+    return [...cards, { kind: 'heading', key: 'saved', label: 'Want to listen' },
+      ...cardRows(savedShown, cols).map((r) => ({ ...r, kind: 'saved', key: `saved-${r.key}` }) as Row)];
+  }, [filter, finishedGroups, shown, cols, savedShown]);
 
   // The filter is part of each row's key, so a filter change remounts the rows (their entrance plays
   // again) and leaves the header alone: the search field and a TV remote's focus on a chip survive.
@@ -375,8 +399,15 @@ export function LibraryScreen(props: {
   const renderRow = ({ item: row }: { item: Row }) => {
     if (row.kind === 'heading') {
       return (
-        <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined, marginTop: 6 }}>
+        <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined, marginTop: row.key === 'saved' ? 20 : 6 }}>
           <Text style={[T.label, { marginBottom: 10 }]}>{row.label}</Text>
+        </View>
+      );
+    }
+    if (row.kind === 'saved') {
+      return (
+        <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap }}>
+          {row.books.map((b, i) => <SavedCard key={b.id} book={b} col={col} index={i} tv={isTV} onPress={props.onOpenSaved} />)}
         </View>
       );
     }
@@ -558,7 +589,7 @@ export function LibraryScreen(props: {
       <Text style={[T.body, { textAlign: 'center', marginTop: 30 }]}>{q ? `Nothing matches “${q}”.` : 'No finished books yet.'}</Text>
     ) : null
   ) : shown.length === 0 ? (
-    <Text style={[T.body, { textAlign: 'center', marginTop: 30 }]}>{q ? `Nothing matches “${q}”.` : 'Nothing here yet.'}</Text>
+    <Text style={[T.body, { textAlign: 'center', marginTop: 30, paddingHorizontal: 32 }]}>{q ? `Nothing matches “${q}”.` : filter === 'new' ? 'Books you haven’t begun, and ones you save in Discover, show up here.' : 'Nothing here yet.'}</Text>
   ) : null;
 
   const footer = loaded && !nothing && hiddenBooks.length > 0 ? (
@@ -729,6 +760,28 @@ function HeroPlayPill({ bookId }: { bookId: number }) {
     </View>
   );
 }
+
+/** A book saved in Discover but not in TorBox yet: there is nothing to play, so it opens its details. */
+const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress }: {
+  book: CatalogBook; col: number; index: number; tv: boolean; onPress: (b: CatalogBook) => void;
+}) {
+  return (
+    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 8 }}>
+      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, 'saved, not in TorBox yet'].filter(Boolean).join(', ')}
+        hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
+        <View>
+          <Cover title={book.title} uri={book.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
+          <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+            <Ionicons name="bookmark" size={12} color={C.accent} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Saved</Text>
+          </View>
+        </View>
+        <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{book.title}</Text>
+        {book.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{book.author}</Text> : null}
+        <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>Not in TorBox yet</Text>
+      </Tap>
+    </FadeIn>
+  );
+});
 
 /**
  * One book in the grid. Memoised with stable props (the precomputed metrics object, stable callbacks)

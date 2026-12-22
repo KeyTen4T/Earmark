@@ -13,7 +13,7 @@ import { addMagnet, checkCached, torrentHealth, listTorrents, getStreamUrl, dele
 import { createPreviewController, canPreview, magnetFor, type PreviewController, type PreviewState } from '../preview';
 import { usePlayer } from '../player/PlayerContext';
 import { saveMeta } from '../storage';
-import { CatalogSearch } from './CatalogSearch';
+import { CatalogSearch, type OpenRequest } from './CatalogSearch';
 import { useLayout } from '../layout';
 import type { HistoryItem, KnownBook } from '../recommend';
 import { MarkReadSheet } from '../components/MarkReadSheet';
@@ -21,13 +21,14 @@ import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
 
-type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void };
+type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void };
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
 export function DiscoverScreen(props: Props) {
   const [mode, setMode] = useState<Mode>('catalog');
   const [seed, setSeed] = useState<{ q: string; n: number } | null>(null);
+  useEffect(() => { if (props.openRequest) setMode('catalog'); }, [props.openRequest]);
   const modeToggle = (
     <View style={{ flexDirection: 'row', backgroundColor: C.surface, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, padding: 4, marginBottom: 14 }}>
       {([['catalog', 'All audiobooks', 'library-outline'], ['sources', 'My sources', 'extension-puzzle-outline']] as [Mode, string, any][]).map(([k, label, icon]) => (
@@ -44,6 +45,7 @@ export function DiscoverScreen(props: Props) {
       <View style={{ flex: 1, display: mode === 'catalog' ? 'flex' : 'none' }}>
         <CatalogSearch modeToggle={modeToggle} bottomPad={props.bottomPad} history={props.history} known={props.known} goSettings={props.goSources}
           readElsewhere={props.readElsewhere} onReadElsewhere={props.onReadElsewhere}
+          openRequest={props.openRequest} onRequestClosed={props.onRequestClosed}
           onFindInSources={(q) => { setSeed({ q, n: Date.now() }); setMode('sources'); }} />
       </View>
       <View style={{ flex: 1, display: mode === 'sources' ? 'flex' : 'none' }}>

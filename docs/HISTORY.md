@@ -23,6 +23,10 @@ in the private `KeyTen4T/Earmark-private`.
   - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
     be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
     device (`clip_memory`), so two devices can show different clips.
+- **Unreleased: saved books under Not started** (22 Dec, branch `cover-colours`, asked for by the user). The Library's
+  Not started chip ends with a "Want to listen" section (`src/saved-books.ts`), leaving out books already in the
+  library, finished or read elsewhere. Nothing can play yet, so a tap opens the book's details in Discover, and
+  closing them returns to the Library.
 - **Unreleased: Continue listening card and read-along screen** (22 Dec, branch `cover-colours`). The user chose the
   bigger cover from a mockup: long titles and the time left were cut off. On a phone the title gets three lines and
   the progress its own row, time left first; desktop and TV keep the short card. The label is gone.

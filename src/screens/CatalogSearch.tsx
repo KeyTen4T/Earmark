@@ -30,10 +30,13 @@ const HERO_STEP = HERO_SIZE + 14; // one cover plus the gap after it
 const HERO_GAP = 18; // the gap on the wide chart row
 const HERO_TV_TARGET = 112; // makes the TV fit about five covers per row
 const CARD_PAD = 4; // inner padding that keeps the TV focus ring off the card's text
-export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history, known, goSettings, readElsewhere, onReadElsewhere }: {
+/** A book another screen wants shown here; `n` tells two requests for the same book apart. */
+export type OpenRequest = { book: CatalogBook; n: number } | null;
+export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottomPad, onFindInSources, history, known, goSettings, readElsewhere, onReadElsewhere }: {
   modeToggle: React.ReactNode; bottomPad: number; onFindInSources: (query: string) => void;
   history: HistoryItem[]; known: KnownBook[]; goSettings: () => void;
   readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void;
+  openRequest: OpenRequest; onRequestClosed: () => void; // closing a requested book goes back to where it was tapped
 }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -143,6 +146,13 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
     }).catch(() => {});
   };
 
+  const requested = useRef(false);
+  useEffect(() => {
+    if (!openRequest) return;
+    requested.current = true;
+    openDetail(openRequest.book);
+  }, [openRequest]);
+
   const search = async () => {
     const query = q.trim();
     if (!query) return;
@@ -189,7 +199,9 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
       toast(e.message ?? 'Could not play the sample', 'err');
     }
   };
-  const closeDetail = () => { stopSample(); setDetail(null); setPick(null); setMarkOpen(false); };
+  const closeDetail = () => { requested.current = false; stopSample(); setDetail(null); setPick(null); setMarkOpen(false); };
+  // Dismissed rather than followed on to a search: a book opened from the Library returns there.
+  const dismissDetail = () => { const back = requested.current; closeDetail(); if (back) onRequestClosed(); };
   useEffect(() => stopSample, []);
 
   // The top ten: a snapping, swipeable row on a phone; a plain grid on desktop, where there's no swiping.
@@ -361,7 +373,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
       />
       <StickyBar y={y} title={searched ? `“${searched}”` : showingFullCast ? 'Full cast' : showingWishlist ? 'Want to listen' : genre?.id ? genre.name : 'Discover'} />
 
-      <Sheet visible={!!detail} onClose={closeDetail}>
+      <Sheet visible={!!detail} onClose={dismissDetail}>
         {detail && (
           <ScrollView style={{ maxHeight: height * 0.72 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8, gap: 14 }}>
             <View style={{ flexDirection: 'row', gap: 16 }}>

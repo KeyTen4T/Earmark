@@ -102,7 +102,7 @@ export type LibraryRow<T> =
  * Groups books into rows of at most `cols` cards, keeping their order. `cols` is clamped to at least
  * one so a zero-width first layout still produces one card per row rather than nothing.
  */
-export function cardRows<T extends { id: number }>(books: T[], cols: number): LibraryRow<T>[] {
+export function cardRows<T extends { id: number | string }>(books: T[], cols: number): LibraryRow<T>[] {
   const n = Math.max(1, Math.floor(cols) || 1);
   const rows: LibraryRow<T>[] = [];
   for (let i = 0; i < books.length; i += n) {

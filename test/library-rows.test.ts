@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardRows, finishedRows, bookMetrics } from '../src/library-rows';
+import { savedNotStarted, sameSaved } from '../src/saved-books';
 import type { TBTorrent } from '../src/torbox';
 
 const book = (id: number, name: string, files: { id: number; name: string; size: number }[] = []): TBTorrent => ({
@@ -70,4 +71,25 @@ test('library-rows: bookMetrics computes fraction, remaining time and the spoken
   assert.equal(playing.fraction, 0);
   assert.equal(playing.leftSeconds, null);
   assert.equal(playing.label, 'Dune, now playing');
+});
+
+test('saved-books: lists saved books that are not already in the library', () => {
+  const saved = [
+    { id: '1', title: 'Dune Messiah', author: 'Frank Herbert' },
+    { id: '2', title: 'Dune (Unabridged)', author: 'Frank Herbert' },
+    { id: '3', title: 'Winter Letters', author: 'Ana Voss' },
+  ];
+  const known = [{ title: 'Dune', author: 'Frank Herbert' }];
+  const ids = (q?: string) => savedNotStarted(saved, known, q).map((b) => b.id);
+  assert.deepEqual(ids(), ['1', '3']);
+  assert.deepEqual(ids('voss winter'), ['3']);
+  assert.deepEqual(ids('unabridged'), []);
+  assert.deepEqual(savedNotStarted(saved, []).length, 3);
+});
+
+test('saved-books: sameSaved notices an added, removed or reordered book', () => {
+  const a = { id: '1', title: 'A' }, b = { id: '2', title: 'B' };
+  assert.equal(sameSaved([a, b], [{ ...a }, { ...b }]), true);
+  assert.equal(sameSaved([a, b], [b, a]), false);
+  assert.equal(sameSaved([a, b], [a]), false);
 });

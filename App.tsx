@@ -1,3 +1,4 @@
+import type { CatalogBook } from './src/catalog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFonts } from 'expo-font';
 import { catchUpSeries, onSeriesShelf } from './src/series-shelf';
@@ -307,6 +308,10 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const doRefresh = useCallback(() => { refresh(); }, [refresh]);
   const goDiscover = useCallback(() => setTab('search'), []);
   const goSources = useCallback(() => setTab('sources'), []);
+  // A saved book tapped in the Library opens its details in Discover; closing them comes back here.
+  const [savedRequest, setSavedRequest] = useState<{ book: CatalogBook; n: number } | null>(null);
+  const openSaved = useCallback((book: CatalogBook) => { setSavedRequest({ book, n: Date.now() }); setTab('search'); }, []);
+  const goLibrary = useCallback(() => setTab('library'), []);
 
   // The per-book numbers, done once per change of the underlying data so history and the import
   // match set share the same work rather than each mapping the books again.
@@ -387,12 +392,12 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>
       <TabPane active={tab === 'library'}>
         <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded}
-          lastBookId={lastBookId} addRequest={addRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} />
+          lastBookId={lastBookId} addRequest={addRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
       <TabPane active={tab === 'search'}>
         <DiscoverScreen token={token} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
           narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
-          readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} />
+          readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} />
       </TabPane>
       <TabPane active={tab === 'sources'}>
         <SettingsScreen builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}
