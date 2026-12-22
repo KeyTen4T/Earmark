@@ -380,8 +380,9 @@ files are registered in `test/engine.test.ts`.
   Gradle needs Java 17 (the script sets it); the system default Java may lack a compiler.
   Memory limits for the build (Gradle 2 GB heap, Kotlin daemon 1.5 GB, 3 workers) come from
   `plugins/withGradleMemory.js`, which writes them into `android/gradle.properties` on prebuild; the
-  laptop has 14 GB and a full build once ran it out of memory. Native (CMake/ninja) compiles are not
-  limited by these settings.
+  laptop has 14 GB and a full build once ran it out of memory. Those do not reach the native
+  (CMake/ninja) compiles, so both `apk:` scripts run through `tools/build/gentle.sh`: half the cores,
+  half the memory and the lowest priority for everything the build starts. Use it for any heavy command.
 - `android/`, `dist/`, `desktop/web/`, `desktop/dist/` are generated and not in git. `android/` comes
   from `npx expo prebuild --platform android`; keep `expo.version` and `expo.android.versionCode` in
   `app.json` as the source of truth, and raise `versionCode` on every release or the APK will not
