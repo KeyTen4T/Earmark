@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { catchUpSeries, onSeriesShelf } from './src/series-shelf';
 import { View, AppState, BackHandler, Animated, Easing, Platform, Text, ScrollView } from 'react-native';
 import { useLayout, applyDesktopStyles, DESKTOP_GUTTER } from './src/layout';
 import { StatusBar } from 'expo-status-bar';
@@ -207,6 +208,10 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     loadProgress().then(setProgress);
     loadReadElsewhere().then(setReadElsewhere);
   }), [refresh]);
+
+  // Books of a series download the listener is past get their own place on the Finished shelf.
+  useEffect(() => onSeriesShelf(setReadElsewhere), []);
+  useEffect(() => { if (loaded) void catchUpSeries(books, meta, progress).catch(() => {}); }, [loaded, books, meta, progress]);
 
   // Once per app start, record each library book's torrent id and a missing title on its meta (so
   // listening stats can still name it after the torrent leaves TorBox), and give books finished

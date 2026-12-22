@@ -181,6 +181,48 @@ export function mergeListening(a: ListeningLog, b: ListeningLog): ListeningLog {
   return out;
 }
 
+// ---- Time of day ----
+/** Wall-clock seconds by local hour: `{ [deviceId]: { ['YYYY']: [24 numbers] } }`. Merges like the log. */
+export type ListeningHours = Record<string, Record<string, number[]>>;
+
+/** Adds one observation's wall seconds to the local hour `ms` falls in, in place. */
+export function addListeningHour(hours: ListeningHours, deviceId: string, ms: number, wall: number): void {
+  if (!deviceId || !(wall > 0) || !Number.isFinite(wall)) return;
+  const d = new Date(ms);
+  const years = (hours[deviceId] ??= {});
+  const list = (years[String(d.getFullYear())] ??= new Array<number>(24).fill(0));
+  list[d.getHours()] += wall;
+}
+
+const combineHours = (a: ListeningHours, b: ListeningHours, pick: (x: number, y: number) => number): ListeningHours => {
+  const out: ListeningHours = {};
+  for (const dev of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])) {
+    out[dev] = {};
+    for (const y of new Set([...Object.keys(a?.[dev] ?? {}), ...Object.keys(b?.[dev] ?? {})])) {
+      out[dev][y] = Array.from({ length: 24 }, (_, h) => pick(num(a?.[dev]?.[y]?.[h]), num(b?.[dev]?.[y]?.[h])));
+    }
+  }
+  return out;
+};
+/** Adds a device's new seconds to what is stored. */
+export const sumListeningHours = (a: ListeningHours, b: ListeningHours) => combineHours(a, b, (x, y) => x + y);
+/** Cross-device merge: each device only grows its own numbers, so the larger one is right. */
+export const mergeListeningHours = (a: ListeningHours, b: ListeningHours) => combineHours(a, b, Math.max);
+
+/** Reads the synced document or a hand-edited file; anything malformed is dropped. */
+export function parseListeningHours(raw: unknown): ListeningHours {
+  const out: ListeningHours = {};
+  if (!isObj(raw)) return out;
+  for (const [dev, years] of Object.entries(raw)) {
+    if (!dev || !isObj(years)) continue;
+    for (const [y, list] of Object.entries(years)) {
+      if (!/^\d{4}$/.test(y) || !Array.isArray(list) || list.length !== 24) continue;
+      (out[dev] ??= {})[y] = list.map((s) => Math.max(0, num(s)));
+    }
+  }
+  return out;
+}
+
 // ---- Estimate of listening done before tracking existed ----
 // A one-time snapshot built from the progress records that were already there. Book time only: the
 // wall time behind it is unknowable, so it never touches streaks, the 7-day bars or average speed.

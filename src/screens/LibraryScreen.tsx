@@ -24,9 +24,12 @@ import { progressFraction, isComplete, type DownloadBook, type Downloads } from 
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
 import { syncRating, syncFinished } from '../hardcover';
+import { bookSeries } from '../series-shelf';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
 import type { ReadElsewhere } from '../reading-history';
 import { ListeningStatsSheet } from './ListeningStats';
+import { YearReviewScreen } from './YearReview';
+import { reviewSeason, reviewYear } from '../year-review';
 import { Stars } from '../components/Stars';
 
 type Filter = 'all' | 'listening' | 'new' | 'done';
@@ -92,6 +95,7 @@ export function LibraryScreen(props: {
   const [shelfQuizFor, setShelfQuizFor] = useState<ShelfBook | null>(null);
   const [showStuck, setShowStuck] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [yearOpen, setYearOpen] = useState<number | null>(null);
   // Books being removed. TorBox can keep listing one for a few seconds after confirming the delete.
   const [removing, setRemoving] = useState<number[]>([]);
   const books = useMemo(() => props.books.filter((b) => !removing.includes(b.id)), [props.books, removing]);
@@ -286,11 +290,16 @@ export function LibraryScreen(props: {
     () => finishedGoneBooks(meta, props.books.map((b) => b.hash ?? ''), hiddenHashes),
     [meta, props.books, hiddenHashes],
   );
+  const series = useMemo(() => new Map(props.books.map((b) => [b.id, bookSeries(b, meta[b.hash?.toLowerCase() ?? ''])])), [props.books, meta]);
+  /** Shelf entry id -> the download in the library that has this book. */
+  const seriesOf = useMemo(() => new Map([...series.values()].flatMap((s) => (s?.books ?? []).map((b) => [b.id, s!.title] as const))), [series]);
   // The Finished chip shows the shelf: finished library books, gone-from-TorBox books whose metadata
   // remains, and "read elsewhere" entries together, in the same year groups.
   const finishedGroups = useMemo(() => {
     if (filter !== 'done') return [];
-    const bookItems: FinishedItem[] = shown.map((book) => ({
+    // A series whose books are all here would only repeat them; it stays under All.
+    const onShelf = new Set(props.readElsewhere.map((e) => e.id));
+    const bookItems: FinishedItem[] = shown.filter((b) => !series.get(b.id)?.books.every((x) => onShelf.has(x.id))).map((book) => ({
       kind: 'book', book, finishedAt: bookFinishedAt(meta[book.hash?.toLowerCase() ?? ''], progress[book.id]),
     }));
     const ql = q.toLowerCase();
@@ -301,7 +310,7 @@ export function LibraryScreen(props: {
       .filter((e) => !q || `${e.title} ${e.author ?? ''}`.toLowerCase().includes(q.toLowerCase()))
       .map((entry) => ({ kind: 'elsewhere', entry, finishedAt: entryFinishedAt(entry) }));
     return shelfGroups([...bookItems, ...goneItems, ...entryItems]);
-  }, [filter, shown, meta, progress, props.readElsewhere, q, goneFinished]);
+  }, [filter, shown, meta, progress, props.readElsewhere, q, goneFinished, series]);
   const finishedCount = finishedGroups.reduce((n, g) => n + g.books.length, 0);
 
   // Two covers across on a phone; on desktop as many ~190px covers as fit. Measure the list itself
@@ -383,7 +392,7 @@ export function LibraryScreen(props: {
             </FadeIn>
           ) : (
             <FadeIn index={row.index} delay={80}>
-              <ElsewhereRow entry={e.entry} onMenu={() => setElsewhereMenu(e.entry)} onRate={(star) => rateElsewhere(e.entry, star)} />
+              <ElsewhereRow entry={e.entry} inSeries={seriesOf.has(e.entry.id)} onMenu={() => setElsewhereMenu(e.entry)} onRate={(star) => rateElsewhere(e.entry, star)} />
             </FadeIn>
           )}
         </View>
@@ -506,6 +515,7 @@ export function LibraryScreen(props: {
         {([['all', 'All'], ['listening', 'In progress'], ['new', 'Not started'], ['done', 'Finished']] as [Filter, string][]).map(([k, l]) => (
           <Chip key={k} label={l} active={filter === k} onPress={() => setFilter(k)} />
         ))}
+        {reviewSeason(Date.now()) ? <Chip label={`Your ${reviewYear(Date.now())}`} icon="sparkles" accessibilityLabel={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} /> : null}
         <Chip label="Listening stats" icon="stats-chart" onPress={() => setStatsOpen(true)} />
       </ChipRow>
     </>
@@ -644,7 +654,7 @@ export function LibraryScreen(props: {
       <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''}>
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Text style={T.small}>Read elsewhere · not in your TorBox library, so there is nothing to play.</Text>
+            <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : 'Read elsewhere · not in your TorBox library, so there is nothing to play.'}</Text>
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
@@ -670,6 +680,7 @@ export function LibraryScreen(props: {
       {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
       {shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}
       {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
+      {yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
   );
@@ -886,8 +897,10 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
  * "Read elsewhere" label. Tapping the row does nothing (there is nothing to play); the stars and the
  * options button still work.
  */
-function ElsewhereRow({ entry, onMenu, onRate }: {
+function ElsewhereRow({ entry, inSeries, onMenu, onRate }: {
   entry: ReadElsewhere;
+  /** It is one of the books in a download in the library. */
+  inSeries: boolean;
   onMenu: () => void;
   onRate: (star: number) => void;
 }) {
@@ -904,7 +917,7 @@ function ElsewhereRow({ entry, onMenu, onRate }: {
         <Text numberOfLines={1} style={[T.title, { fontSize: 15 }]}>{entry.title}</Text>
         {/* The label shares the author line: beside the stars there is no room on a phone. */}
         <Text numberOfLines={1} style={T.small}>
-          {[entry.author, entry.finishedAt ? `Read elsewhere ${formatFinishedDate(entry.finishedAt)}` : 'Read elsewhere'].filter(Boolean).join(' · ')}
+          {[entry.author, [inSeries ? 'Finished' : 'Read elsewhere', formatFinishedDate(entry.finishedAt)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
         </Text>
         <View style={{ marginLeft: -8, marginTop: -4, marginBottom: -6 }}>
           <Stars rating={entry.rating} onRate={onRate} />

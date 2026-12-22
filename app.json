@@ -37,7 +37,8 @@
       "expo-document-picker",
       "expo-status-bar",
       "./plugins/withAndroidTV",
-      "./plugins/withGradleMemory"
+      "./plugins/withGradleMemory",
+      "expo-sharing"
     ],
     "web": {
       "bundler": "metro",

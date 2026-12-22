@@ -11,7 +11,8 @@ import type { SurroundSetting } from '../settings';
 import { displayAuthor, displayTitle, parsedDetails } from '../book-name';
 import { syncProgress } from '../hardcover';
 import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
-import { listeningAdvance, addListening, localDay, type ListenAnchor, type ListeningLog } from '../listening-log';
+import { finishedSeriesFile } from '../series-shelf';
+import { listeningAdvance, addListening, addListeningHour, localDay, type ListeningHours, type ListenAnchor, type ListeningLog } from '../listening-log';
 import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
@@ -172,6 +173,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const listenDevice = useRef('');
   const listenAnchor = useRef<ListenAnchor>(null);
   const listenPending = useRef<ListeningLog>({});
+  const listenHours = useRef<ListeningHours>({});
   const listenFlushedAt = useRef(0);
 
   // ---- Rewind after a pause. `pausedAt` is the wall-clock ms a genuine pause began (any cause:
@@ -423,8 +425,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   function flushListen() {
     const snapshot = listenPending.current;
     listenPending.current = {};
+    const hours = listenHours.current;
+    listenHours.current = {};
     if (!Object.keys(snapshot).length) return;
-    void flushListening(snapshot).catch(() => {});
+    void flushListening(snapshot, hours).catch(() => {});
   }
 
   // One playback status observation, recorded entirely in refs. The advance is only counted when it
@@ -436,6 +440,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     listenAnchor.current = r.anchor;
     if (!book || !listenDevice.current || !r.book) return;
     addListening(listenPending.current, listenDevice.current, localDay(now), String(book.id), r.book, r.wall);
+    addListeningHour(listenHours.current, listenDevice.current, now, r.wall);
     if (now - listenFlushedAt.current >= LISTEN_FLUSH_MS) {
       listenFlushedAt.current = now;
       flushListen();
@@ -563,6 +568,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         const c = st.current;
         pausedAt.current = null; // a finished chapter (or book) is an end, not a pause
         const hasNext = c.index < c.chapters.length - 1;
+        if (c.book) void finishedSeriesFile(c.book, c.chapters[c.index].id).catch(() => {});
         if (!hasNext) {
           st.current = { ...c, position: status.duration ?? c.position, playing: false };
           wantPlaying.current = false;
@@ -954,6 +960,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     pausedAt.current = null; // a chapter jump is a chosen spot, not a resume
     chosenAt.current = Date.now();
     persist(true);
+    // Moving on during the closing credits finishes a book of a series too.
+    if (c.book && i === c.index + 1 && c.duration > 0 && c.position / c.duration >= 0.97) void finishedSeriesFile(c.book, c.chapters[c.index].id).catch(() => {});
     loadChapter(i, 0, true);
   };
 

@@ -297,5 +297,6 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   // The listening log has no tombstones and is additive by device, so Replace simply takes the file's.
   out.listening = file.listening ?? {};
   out.listeningEstimate = file.listeningEstimate ?? null;
+  out.listeningHours = file.listeningHours ?? {};
   return out;
 }

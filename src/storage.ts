@@ -15,8 +15,9 @@ import { mergeRemoteBuiltins } from './scrapers/merge';
 import { serial } from './write-queue';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
+import { addToShelf } from './series-books';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
-import { addListeningLog, mergeListening, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from './listening-log';
+import { addListeningLog, mergeListening, mergeListeningEstimates, mergeListeningHours, sumListeningHours, type ListeningHours, type ListeningLog, type ListeningEstimate } from './listening-log';
 
 const KEY = 'torbox_api_key';
 export const getApiKey = () => getSecret(KEY);
@@ -427,13 +428,20 @@ export async function loadReadalongEffective(hash: string): Promise<ReadalongRec
 export const loadListeningLog = () => getJSON<ListeningLog>('listening_log', {});
 
 /** Adds the player's in-memory pending log to storage. Additive: repeated flushes must not double-count. */
-export async function flushListening(patch: ListeningLog) {
+export async function flushListening(patch: ListeningLog, hours: ListeningHours = {}) {
   if (!patch || !Object.keys(patch).length) return;
   await serial(async () => {
     const all = await loadListeningLog();
     addListeningLog(all, patch);
     await setJSON('listening_log', all);
+    if (Object.keys(hours).length) await setJSON('listening_hours', sumListeningHours(await loadListeningHours(), hours));
   });
+}
+
+/** Listening by local hour of the day, for the year in review. Synced and merged like the log. */
+export const loadListeningHours = () => getJSON<ListeningHours>('listening_hours', {});
+export async function applyRemoteListeningHours(hours: ListeningHours) {
+  await serial(async () => { await setJSON('listening_hours', mergeListeningHours(await loadListeningHours(), hours)); });
 }
 
 /** Writes the merged log that came from sync, taking the larger leaf per device/day/book. */
@@ -547,6 +555,25 @@ export async function addReadElsewhere(entry: ReadElsewhere): Promise<ReadElsewh
     emitLocalChange();
   });
   return next;
+}
+
+/**
+ * Adds finished books of a series download by the rules of `addToShelf`; null when nothing changed.
+ * Unless `live`, new entries get no stamp, so what another device knows about the same book (a date,
+ * a rating, its removal) wins the next sync.
+ */
+export async function addSeriesEntries(entries: ReadElsewhere[], live: boolean): Promise<ReadElsewhere[] | null> {
+  return serial(async () => {
+    const [shelf, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+    const { list, fresh, dated } = addToShelf(shelf, removed, entries);
+    if (!list) return null;
+    const stamps = await loadStamps();
+    for (const id of live ? [...fresh, ...dated] : dated) stamps.readElsewhere[id] = Date.now();
+    await setJSON('read_elsewhere', list);
+    await saveStamps(stamps);
+    emitLocalChange();
+    return list;
+  });
 }
 
 /** Takes one entry off the shelf and remembers its id, so a later import does not restore it. */

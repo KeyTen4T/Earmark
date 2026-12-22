@@ -409,3 +409,7 @@ test('recommend picks a candidate through Gemini and Groq, key in a header', asy
   assert.equal(JSON.parse(calls[calls.length - 1].init.body).model, 'llama-3.3-70b-versatile');
   assert.equal(calls[calls.length - 1].init.headers.Authorization, 'Bearer gsk_TEST');
 });
+// The year in review: totals, finished books, people, streaks and which cards to show.
+import './year-review.test.ts';
+// Books of a series download: telling them from chapters, and finishing them one by one.
+import './series-books.test.ts';

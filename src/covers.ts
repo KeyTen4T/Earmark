@@ -77,6 +77,12 @@ const hardcover: CoverSource = {
 
 export const COVER_SOURCES = [apple, openLibrary, hardcover];
 
+/** The cover of exactly this book, or undefined. */
+export async function findCover(title: string, author?: string): Promise<string | undefined> {
+  const doc = (await lookup(coverQuery([title, author].filter(Boolean).join(' ')))).find((d) => d.cover_i && isSameBook({ title, author }, { title: d.title ?? '', author: d.author_name?.join(', ') }));
+  return doc && olCover(doc.cover_i!);
+}
+
 /**
  * Looks up covers a few at a time. Results (including "no match") are saved so each book is only
  * searched once; onFound is called once with everything new. Only a result with the book's own title

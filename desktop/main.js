@@ -70,6 +70,7 @@ function assertStart(start) {
 
 let activeRun = null;
 
+ipcMain.handle('window:capture', async (event, rect) => (await event.sender.capturePage(rect)).toPNG());
 ipcMain.handle('readalong:status', () =>
   readalong.status({ python: READALONG_PYTHON(), script: READALONG_SCRIPT() }));
 

@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('earmarkDesktop', {
     set: (key, value) => ipcRenderer.invoke('secret:set', key, value),
     delete: (key) => ipcRenderer.invoke('secret:delete', key),
   },
+  // A PNG of part of this window, for saving the year in review.
+  capture: (rect) => ipcRenderer.invoke('window:capture', rect),
   readalong: {
     status: () => ipcRenderer.invoke('readalong:status'),
     readEpub: (hash) => ipcRenderer.invoke('readalong:readEpub', hash),

@@ -14,6 +14,20 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: year in review** (branch `year-in-review`, 22 Dec). `src/year-review.ts` (pure) works
+  out the year and which cards have something to say; `year-review-source.ts` gathers the data,
+  `screens/YearReview.tsx` draws it. Opened from a Library chip (December and January) and Listening stats.
+  - Biggest day and streak use the tracked log only: the estimate lumps a book's past onto one day.
+  - Books in a series download finish one by one: `src/series-books.ts` (pure, stricter than
+    `looksLikeSeries`: every file 100 MB or more and distinct titles without part numbers) and
+    `src/series-shelf.ts`. Each becomes a `ReadElsewhere` entry: dated when its file ends in the player,
+    undated (and unstamped, so other devices' data wins) when found already passed. The year in review
+    counts an undated one only when all listening to that download falls in the year. One long file
+    holding several books is not split.
+  - Listening by hour of the day is recorded from this version on: top-level sync key `listeningHours`,
+    per device and year, merged by max like `listening`.
+  - The picture: `share-image.ts` (phone: react-native-view-shot and expo-sharing, two new native
+    modules, so `expo prebuild` is needed) and `share-image.web.ts` (Electron `window:capture`).
 - **Not released: Catch me up, a trial quiz** (branch `catch-me-up`, 22 Dec). Run in a browser against a
   fake Groq and a made-up EPUB; question quality with a real model is not yet known.
   - `src/quiz.ts` (pure) picks what can be asked, the passages and the prompt, and checks the answer;

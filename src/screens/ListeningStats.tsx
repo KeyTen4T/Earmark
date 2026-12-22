@@ -6,11 +6,13 @@ import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
 import { displayTitle } from '../book-name';
-import { Sheet, Cover, Empty } from '../components/ui';
+import { Button, Sheet, Cover, Empty } from '../components/ui';
 import { loadListeningEstimate, loadListeningLog } from '../storage';
 import { onSyncApplied } from '../sync';
 import { listeningStats, statsBookInfo, formatListening, formatListeningHours, type ListeningLog, type ListeningEstimate } from '../listening-log';
 import { isTV } from '../layout';
+import { reviewYear } from '../year-review';
+import { YearReviewScreen } from './YearReview';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 
@@ -57,6 +59,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
   meta: Record<string, BookMeta>;
 }) {
   const [log, setLog] = useState<ListeningLog | null>(null);
+  const [yearOpen, setYearOpen] = useState<number | null>(null);
   const [estimate, setEstimate] = useState<ListeningEstimate | null>(null);
 
   // Reload whenever it opens, and again after a sync (another device's listening may have arrived).
@@ -82,12 +85,14 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
   const todayDay = stats?.last7[stats.last7.length - 1]?.day;
 
   return (
+    <>
     <Sheet visible={visible} onClose={onClose} title="Listening stats">
       <ScrollView focusable={isTV} style={{ paddingHorizontal: 20 }} contentContainerStyle={{ gap: 20, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
         {!stats || !hasData ? (
           <Empty icon="stats-chart-outline" title="No stats yet" body="Listen to something and your stats will show up here." />
         ) : (
           <>
+            <Button icon="sparkles" label={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
               <BigStat label="This week" value={stats.estWeek > 0 ? formatListeningHours(stats.weekBook) : formatListening(stats.weekBook)}
                 sub={stats.estWeek > 0 ? `Includes about ${formatListeningHours(stats.estWeek)} estimated from before tracking started` : `${formatListening(stats.weekWall)} of listening`} />
@@ -161,5 +166,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
         )}
       </ScrollView>
     </Sheet>
+    {yearOpen !== null && <YearReviewScreen year={yearOpen} books={books} onClose={() => setYearOpen(null)} />}
+    </>
   );
 }
