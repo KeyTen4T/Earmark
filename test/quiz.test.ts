@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileTitle, heardRange, makeQuiz, pickPassages, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
+import { fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { pickModel, recommend } from '../src/recommend';
 
@@ -110,4 +110,40 @@ test('fileTitle drops the numbering of a series download', () => {
   assert.equal(fileTitle('Dune 02 - Dune Messiah'), 'Dune Messiah');
   assert.equal(fileTitle('Frank Herbert - Dune 2 - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
   assert.equal(fileTitle('1984'), '1984');
+});
+
+test('pickEpub finds exactly this book, never a neighbour or a box set', () => {
+  const t = (name: string, ...files: string[]) => ({ hash: 'AB', name, files: files.map((n, i) => ({ id: i, name: n })) });
+  const pick = (x: ReturnType<typeof t>) => pickEpub(x, 'Dune', 'Frank Herbert');
+  assert.deepEqual(pick(t('x', 'x/Frank Herbert - Dune Messiah.epub', 'x/Dune - Frank Herbert.epub')), { hash: 'ab', fileId: 1 });
+  assert.deepEqual(pick(t('Frank Herbert - Dune [EPUB]', 'book.epub')), { hash: 'ab', fileId: 0 });
+  assert.equal(pick(t('Dune Messiah', 'Dune Messiah.epub')), null);
+  for (const n of ['Frank Herbert - [Dune Chronicles 01] - Dune (retail) (epub)', 'Dune by Frank Herbert', 'Dune (1965) - Frank Herbert', 'Dune_ Deluxe Edition - Frank Herbert']) assert.ok(pick(t('x', `${n}.epub`)), n);
+  for (const n of ['Dune (Books 1-3)', 'Dune [Omnibus]', 'Dune (Children of Dune) - Dune Messiah', 'Dune 02 - Dune Messiah', 'Dune - Dune Messiah', 'Dune Messiah - Dune', 'Dune 2']) assert.equal(pick(t('x', `${n}.epub`)), null, n);
+  assert.equal(pick(t('Dune Saga Books 1-6', 'Dune Saga Books 1-6.epub')), null);
+  assert.equal(pick(t('Frank Herbert - Dune', 'Dune.mp3')), null);
+  assert.equal(pickedEpub(t('retail', 'fh_01.epub'), 'Dune')?.fileId, 0);
+  assert.equal(pickedEpub(t('retail', 'fh_01.epub', 'fh_02.epub'), 'Dune'), null);
+});
+
+test('severalBooks tells a box set from one book of a series', () => {
+  for (const t of ['Dune Omnibus', 'Dune Chronicles Books 1-6', 'The Complete Dune Series']) assert.ok(severalBooks(t, 'Dune'), t);
+  for (const t of ['Dune', 'Dune (Dune Chronicles #1)', 'Dune (40th Anniversary Edition)']) assert.ok(!severalBooks(t, 'Dune'), t);
+});
+
+test('storyRange stops at the back matter and refuses several books', () => {
+  const p = [...paragraphs.slice(0, 380), 'Excerpt from Dune Messiah', ...paragraphs.slice(380)];
+  assert.deepEqual(storyRange('Dune (Dune Chronicles, Book 1)', p, 'Dune'), { from: 8, to: 380 });
+  assert.deepEqual(storyRange('Dune', paragraphs, 'Dune'), { from: 8, to: 384 });
+  for (const t of ['Dune Chronicles', 'The Great Dune Trilogy', 'Dune: Books 1-3', 'Dune Omnibus']) assert.throws(() => storyRange(t, p, 'Dune'), /several books/, t);
+  assert.ok(storyRange('The Martian Chronicles', paragraphs, 'The Martian Chronicles'));
+  assert.throws(() => storyRange('Dune', Array(40).fill('x'.repeat(100_000)), 'Dune'), /several books/);
+});
+
+test('a finished book with its ebook is quizzed from the text, never from the next book’s excerpt', async () => {
+  const p = [...paragraphs.slice(0, 380), 'Excerpt from Dune Messiah', ...paragraphs.slice(380).map((x) => `SPOILER ${x}`)];
+  let sent = '';
+  const ask = async (prompt: string) => { sent = prompt; const first = prompt.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' '); return { questions: [1, 2, 3].map((n) => good(n, first)) }; };
+  const quiz = await makeQuiz({ kind: 'memory', key: 'm', label: '', title: 'Dune' }, null, ask, zero, { title: 'Dune', paragraphs: p });
+  assert.ok(quiz.fromText && !/SPOILER/.test(sent) && /which the listener has finished/.test(sent));
 });

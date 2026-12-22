@@ -199,7 +199,7 @@ export function buildPrompt(history: HistoryItem[], candidates: Candidate[], avo
 }
 
 /** Sends one prompt that asks for a JSON object. `out` is null when the answer holds no readable one. */
-export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher = fetch, temperature = 1): Promise<{ out: any; name: string }> {
+export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher = fetch, temperature = 1, effort: 'low' | 'medium' = 'low'): Promise<{ out: any; name: string }> {
   const key = cleanKey(rawKey);
   const { provider, model } = await pickModel(key, fetcher);
   const { base, name } = PROVIDERS[provider];
@@ -214,8 +214,8 @@ export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher =
   } else {
     const json = await getJson(fetcher, `${base}/chat/completions`, {
       method: 'POST', headers,
-      // Reasoning counts against Groq's small per-minute token limit, so gpt-oss is asked to keep it short.
-      body: JSON.stringify({ model, temperature, response_format: { type: 'json_object' }, ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}), messages: [{ role: 'user', content: prompt }] }),
+      // Reasoning counts against Groq's small per-minute token limit, so a long prompt asks for little of it.
+      body: JSON.stringify({ model, temperature, response_format: { type: 'json_object' }, ...(/gpt-oss/.test(model) ? { reasoning_effort: effort } : {}), messages: [{ role: 'user', content: prompt }] }),
     }, name);
     text = json?.choices?.[0]?.message?.content ?? '';
   }

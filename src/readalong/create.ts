@@ -113,10 +113,11 @@ function findTorrent(all: TBTorrent[], hash?: string, id?: number): TBTorrent | 
 export async function ensureEpubInTorbox(
   candidate: EbookCandidate,
   check: () => void = () => {},
+  say: (text: string) => void = (text) => job.preparing(text),
 ): Promise<{ torrent: TBTorrent; file: TBFile; added: boolean }> {
   const token = await requireKey();
   let hash = candidate.infoHash?.toLowerCase();
-  job.preparing('Checking your TorBox…');
+  say('Checking your TorBox…');
 
   let all = await listTorrents(token);
   check();
@@ -126,7 +127,7 @@ export async function ensureEpubInTorbox(
 
   if (!torrent) {
     if (!candidate.magnet) throw new Error('That result has no magnet, so it can’t be added to TorBox.');
-    job.preparing(`Adding “${candidate.title}” to your TorBox…`);
+    say(`Adding “${candidate.title}” to your TorBox…`);
     const res = await addMagnet(token, candidate.magnet, candidate.title);
     added = true;
     addedId = res?.torrent_id;
@@ -146,7 +147,7 @@ export async function ensureEpubInTorbox(
     const file = torrent?.files ? largestEpub(torrent.files) : null;
     if (torrent && isReady(torrent) && file) return { torrent, file, added };
     if (Date.now() >= deadline) break;
-    job.preparing(torrent ? 'Waiting for TorBox to finish the EPUB…' : 'Waiting for TorBox to add the EPUB…');
+    say(torrent ? 'Waiting for TorBox to finish the EPUB…' : 'Waiting for TorBox to add the EPUB…');
     await sleep(EPUB_POLL_MS);
     check();
     if (torrent) {

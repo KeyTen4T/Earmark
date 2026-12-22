@@ -1,11 +1,20 @@
-// The glue between "Catch me up" and the app: the book's files, read-along, saved position and AI key.
-import { chapterList, chapterTitle, type TBTorrent } from './torbox';
-import { getAiKey, loadProgress, loadReadalongEffective, type BookMeta } from './storage';
+// The glue between "Catch me up" and the app: the book's files, read-along, saved position, ebooks in
+// TorBox and the AI key.
+import { chapterList, chapterTitle, isReady, listTorrents, type TBTorrent } from './torbox';
+import { getAiKey, getApiKey, loadProgress, loadQuizEbooks, loadReadalongEffective, saveQuizEbook, type BookMeta } from './storage';
 import { displayAuthor, displayTitle } from './book-name';
 import { looksLikeSeries } from './readalong/scope';
-import { loadParagraphs } from './readalong/source';
+import { fetchEpubBytes, loadParagraphs } from './readalong/source';
+import { parseEpub, paragraphsSha1 } from './readalong/epub';
+import { readalongBridge } from './readalong/desktop';
+import { ensureEpubInTorbox } from './readalong/create';
+import type { EbookCandidate } from './readalong/ebookSearch';
 import { askJson } from './recommend';
-import { makeQuiz, quizTargets, type Quiz, type QuizTarget } from './quiz';
+import { makeQuiz, pickEpub, pickedEpub, quizTargets, storyRange, type Quiz, type QuizEbook, type QuizTarget } from './quiz';
+
+export type FinishedTarget = Extract<QuizTarget, { kind: 'memory' }>;
+
+const ebookKey = (book: TBTorrent, t: QuizTarget) => `${book.hash.toLowerCase()}|${t.key}`;
 
 /** `live` is the player's position when this book is loaded; otherwise the saved one is used. */
 export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { fileId: number; position: number }): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
@@ -14,25 +23,74 @@ export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { 
   ]);
   const saved = progress[String(book.id)];
   const files = chapterList(book);
-  return {
-    hasKey: !!key,
-    targets: quizTargets({
-      title: displayTitle(book.name, meta),
-      author: displayAuthor(book.name, meta),
-      files: files.map((f) => ({ id: f.id, name: chapterTitle(f) })),
-      series: files.length > 1 && looksLikeSeries(files, book.name),
-      at: live ?? (saved && { fileId: saved.fileId, position: saved.position }),
-      finished: !!saved?.finished,
-      record,
-    }),
-  };
+  const targets = quizTargets({
+    title: displayTitle(book.name, meta),
+    author: displayAuthor(book.name, meta),
+    files: files.map((f) => ({ id: f.id, name: chapterTitle(f) })),
+    series: files.length > 1 && looksLikeSeries(files, book.name),
+    at: live ?? (saved && { fileId: saved.fileId, position: saved.position }),
+    finished: !!saved?.finished,
+    record,
+  });
+  return { hasKey: !!key, targets: key ? await withEbooks(book, targets) : targets };
+}
+
+/** Notes which finished books have their ebook in TorBox. Without a connection they stay as they are. */
+async function withEbooks(book: TBTorrent, targets: QuizTarget[]): Promise<QuizTarget[]> {
+  const token = targets.some((t) => t.kind === 'memory') && await getApiKey();
+  if (!token) return targets;
+  const [all, picked] = await Promise.all([listTorrents(token).catch(() => [] as TBTorrent[]), loadQuizEbooks()]);
+  const ready = all.filter(isReady);
+  return targets.map((t) => {
+    if (t.kind !== 'memory') return t;
+    const mine = picked[ebookKey(book, t)];
+    if (mine && ready.some((x) => x.hash?.toLowerCase() === mine.hash)) return { ...t, ebook: mine };
+    for (const x of ready) {
+      const ebook = pickEpub(x, t.title, t.author);
+      if (ebook) return { ...t, ebook };
+    }
+    return t;
+  });
+}
+
+const parsed = new Map<string, { title: string; paragraphs: string[] }>();
+
+async function loadEbook(ebook: QuizEbook): Promise<{ title: string; paragraphs: string[] }> {
+  // The file is kept under its own name: saving it under the audiobook's hash would replace the
+  // EPUB of that book's read-along.
+  const id = paragraphsSha1(['quiz', ebook.hash, String(ebook.fileId)]);
+  const hit = parsed.get(id);
+  if (hit) return hit;
+  let bytes = await readalongBridge()?.readEpub(id);
+  if (!bytes?.length) {
+    const torrent = (await listTorrents((await getApiKey()) ?? '')).find((t) => t.hash?.toLowerCase() === ebook.hash);
+    const file = torrent?.files?.find((f) => f.id === ebook.fileId);
+    if (!torrent || !file) throw new Error('The ebook is no longer in your TorBox.');
+    bytes = await fetchEpubBytes(torrent, file, id);
+  }
+  const out = parseEpub(bytes);
+  parsed.set(id, out);
+  return out;
+}
+
+/** Puts a searched ebook to use for a finished book: adds it to TorBox if needed, checks it, remembers it. */
+export async function useEbook(book: TBTorrent, target: FinishedTarget, candidate: EbookCandidate, say: (text: string) => void, check: () => void): Promise<FinishedTarget> {
+  const { torrent } = await ensureEpubInTorbox(candidate, check, say);
+  const ebook = pickedEpub(torrent, target.title, target.author);
+  if (!ebook) throw new Error(`Couldn’t tell which file in that download is “${target.title}”. Try another result.`);
+  say('Reading the ebook…');
+  const { title, paragraphs } = await loadEbook(ebook);
+  storyRange(title, paragraphs, target.title); // refuses a box set
+  await saveQuizEbook(ebookKey(book, target), ebook);
+  return { ...target, ebook };
 }
 
 export async function createQuiz(book: TBTorrent, target: QuizTarget): Promise<Quiz> {
   const key = await getAiKey();
   if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
-  let text = null;
-  if (target.kind === 'text') {
+  let text = null, ebook = null;
+  if (target.kind === 'memory') ebook = target.ebook ? await loadEbook(target.ebook) : null;
+  else {
     const record = await loadReadalongEffective(book.hash);
     if (!record) throw new Error('This book has no read-along any more.');
     const { paragraphs, wordToPara, sha1Ok } = await loadParagraphs(book.hash, record);
@@ -40,5 +98,7 @@ export async function createQuiz(book: TBTorrent, target: QuizTarget): Promise<Q
     if (!sha1Ok) throw new Error('The book’s text has changed since its read-along was made. Rebuild the read-along first.');
     text = { record, paragraphs, wordToPara };
   }
-  return makeQuiz(target, text, async (prompt) => (await askJson(key, prompt, undefined, 0.6)).out);
+  // Without passages the prompt is short, so there is room for the model to think longer.
+  const effort = text || ebook ? 'low' : 'medium';
+  return makeQuiz(target, text, async (prompt) => (await askJson(key, prompt, undefined, 0.6, effort)).out, undefined, ebook);
 }

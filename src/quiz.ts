@@ -14,8 +14,11 @@ import { parseBookName } from './book-name';
 export type QuizTarget =
   /** From the book's own text: first file, last file, and the second reached in the last one (null = all of it). */
   | { kind: 'text'; key: string; label: string; title: string; author?: string; fromFile: number; toFile: number; until: number | null }
-  /** From what the AI remembers of a book the listener has finished. */
-  | { kind: 'memory'; key: string; label: string; title: string; author?: string };
+  /** A finished book without a read-along: from its ebook when there is one, else from what the AI remembers. */
+  | { kind: 'memory'; key: string; label: string; title: string; author?: string; ebook?: QuizEbook };
+
+/** An EPUB in the user's TorBox. */
+export type QuizEbook = { hash: string; fileId: number };
 
 export type QuizQuestion = { question: string; options: string[]; answer: number; recap: string };
 export type Quiz = { questions: QuizQuestion[]; fromText: boolean };
@@ -46,12 +49,17 @@ export type QuizBook = {
  * "Frank Herbert - Dune 2 - Dune Messiah" are all "Dune Messiah". A title like "1984" stays.
  */
 export function fileTitle(name: string, author = ''): string {
+  return parseBookName(nameParts(name, author).join(' - ')).title || name;
+}
+
+/** The dash-separated parts of a name, without the author, leading numbering and "Dune 02" parts. */
+function nameParts(name: string, author: string): string[] {
   const bare = name.replace(/^\s*(?:(?:book|vol(?:ume)?\.?)\s*\d+(?:\.\d+)?\s*[-–—:._)]*|0\d+\s+|\d{1,3}\s*[-–—._)]+)\s*(?=\S)/i, '');
-  const all = bare.split(/\s+[-–—]\s+/);
+  const all = bare.split(/\s+[-–—]\s+/).map((p) => p.trim()).filter(Boolean);
   const others = all.filter((p) => plain(p) !== plain(author));
   const parts = others.length ? others : all;
-  const unnumbered = parts.filter((p) => !/(?:^|\s)#?\d{1,2}$/.test(p.trim()));
-  return parseBookName((unnumbered.length ? unnumbered : parts).join(' - ')).title || name;
+  const unnumbered = parts.filter((p) => !/(?:^|\s)#?\d{1,2}$/.test(p));
+  return unnumbered.length ? unnumbered : parts;
 }
 
 /** What this listener can be quizzed on, most useful first. Empty when there is nothing safe to ask. */
@@ -109,6 +117,68 @@ export function heardRange(t: Extract<QuizTarget, { kind: 'text' }>, record: Rea
   return to > from ? { from, to } : null;
 }
 
+// ---- the ebook of a finished book ----
+
+/** Whether an ebook's title says it holds more than one book: its text would spoil the later ones. */
+export function severalBooks(ebookTitle: string, title: string): boolean {
+  // A word like "Chronicles" is no warning when the book's own title has it.
+  const rest = ebookTitle.toLowerCase().replace(title.toLowerCase(), ' ');
+  if (/\d{1,2}\s*(?:-|–|—|to|&|and)\s*#?\d{1,2}\b|\b(?:omnibus|box(?:ed)?\s*set|books in one)\b/.test(rest)) return true;
+  // "Dune (Dune Chronicles, Book 1)" names one book of a series; "Dune Chronicles" alone does not.
+  const one = /(?:\b(?:book|vol(?:ume)?\.?|part|no\.?)\s*|#)(?:\d|one|two|three|four|five|six|seven|eight|nine|ten)|\b\d{1,2}\b/.test(rest);
+  return !one && /\b(?:series|saga|chronicles|collection|collected|complete|trilogy|quartet|anthology)\b/.test(rest);
+}
+const MAX_BOOK_CHARS = 3_500_000; // War and Peace is about 3.2 million
+
+type EbookTorrent = { hash?: string; name: string; files?: { id: number; name: string }[] | null };
+const base = (name: string) => (name.split('/').pop() ?? name).replace(/\.epub$/i, '');
+const epubs = (t: EbookTorrent) => (t.files ?? []).filter((f) => /\.epub$/i.test(f.name));
+
+/**
+ * Whether an ebook's name says it is exactly this book: "Dune by Frank Herbert (retail) [EPUB]" is
+ * "Dune". Anything left over beside the title is a no: "Dune - Dune Messiah" is the second book.
+ */
+function namesBook(name: string, title: string, author: string): boolean {
+  if (severalBooks(name, title)) return false;
+  const s = name.replace(/_/g, ' ').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\b(?:epub|retail|(?:deluxe|anniversary|illustrated|revised)\s+edition)\b/gi, ' ').replace(/\s+/g, ' ');
+  const by = author ? s.toLowerCase().lastIndexOf(` by ${author.toLowerCase()}`) : -1;
+  const parts = nameParts(by > 0 ? s.slice(0, by) : s, author);
+  return parts.length > 0 && parts.every((p) => plain(p) === plain(title));
+}
+
+/** The EPUB of exactly this book in a torrent, or null. A lone EPUB may take its name from the torrent. */
+export function pickEpub(t: EbookTorrent, title: string, author = ''): QuizEbook | null {
+  const want = plain(title);
+  const files = epubs(t);
+  const is = (name: string) => namesBook(name, title, author);
+  const file = files.find((f) => is(base(f.name))) ?? (files.length === 1 && is(base(t.name)) ? files[0] : undefined);
+  return want && file && t.hash ? { hash: t.hash.toLowerCase(), fileId: file.id } : null;
+}
+
+/** The same for an EPUB the user picked from a search: a lone file is taken at their word. */
+export function pickedEpub(t: EbookTorrent, title: string, author = ''): QuizEbook | null {
+  const files = epubs(t);
+  return pickEpub(t, title, author) ?? (files.length === 1 && t.hash ? { hash: t.hash.toLowerCase(), fileId: files[0].id } : null);
+}
+
+const BACK_MATTER = /^(?:appendi(?:x|ces)\b|glossary|terminology of|afterword|acknowledge?ments?|about the author|also by|(?:an )?excerpt from|read on for|preview of|(?:a )?sneak peek|bonus (?:chapter|material))/i;
+
+/**
+ * The story itself in a finished book's ebook: without the first pages, and stopping at the back
+ * matter, which can hold a chapter of the next book. Throws when it looks like several books.
+ */
+export function storyRange(ebookTitle: string, paragraphs: string[], title: string): { from: number; to: number } {
+  if (severalBooks(ebookTitle, title) || paragraphs.reduce((n, p) => n + p.length, 0) > MAX_BOOK_CHARS) {
+    throw new Error('That ebook holds several books, so it could spoil the later ones. Pick one with only this book.');
+  }
+  const n = paragraphs.length;
+  let to = Math.floor(n * 0.96);
+  for (let i = Math.floor(n * 0.6); i < to; i++) {
+    if (paragraphs[i].length < 80 && BACK_MATTER.test(paragraphs[i].trim())) { to = i; break; }
+  }
+  return { from: Math.floor(n * 0.02), to };
+}
+
 /** Capitalised words that are not opening a sentence: a cheap stand-in for names of people and places. */
 const namesIn = (s: string): string[] => [...s.matchAll(/(?<=[\p{Ll},;] )\p{Lu}[\p{Ll}'’]{2,}/gu)].map((m) => m[0]);
 
@@ -160,18 +230,22 @@ export function quizPrompt(t: QuizTarget, passages: string[]): string {
     'Each has exactly 4 short options with one clearly right answer; "answer" is its position from 0. The wrong options must be believable but definitely wrong. Do not give the answer away in the question.',
     '"recap" is 2 or 3 plain sentences for someone who got it wrong: the right answer and the background needed to follow the story. Write it in your own words.',
   ];
-  if (t.kind === 'memory') {
+  if (t.kind === 'memory' && !passages.length) {
     return [
       `The listener has finished ${book} and is about to go on with the series.`,
       ...common,
+      // Without passages to work from, models ask what the back cover already says.
+      'They have read the whole book, so ask what a good reader forgets after a few months. Never ask who the main character is, where the story is set, what the famous thing is called, or anything the back cover or a one-paragraph summary would tell. Tie every question to one particular scene, conversation or decision, and name the people in it.',
+      'Cover: two hidden motives or schemes and who was behind them; two secondary characters, their loyalties and what became of them; two turning points and what caused them; two of the groups in power and what each wanted from the others; two matters left unsettled at the end that the next book is likely to build on (without saying how).',
+      'The wrong options must be other real people, groups or events from this same book that fit the question, so that it cannot be guessed.',
       `Use only what happens in ${book} itself. Never mention or hint at anything from later books or from films. Leave out anything you are not certain of; fewer questions are fine. If you do not know this book well, answer {"questions":[]}.`,
       `Answer with JSON only: ${SHAPE}}]}`,
     ].join('\n');
   }
   return [
-    `Below are passages, in order, from the part of ${book} the listener has already heard.`,
+    `Below are passages, in order, from ${t.kind === 'memory' ? `${book}, which the listener has finished` : `the part of ${book} the listener has already heard`}.`,
     ...common,
-    'Use ONLY the passages. You may know this book: never use, mention or hint at anything that is not in them, because the listener has not heard the rest. Spread the questions over the passages.',
+    'Use ONLY the passages. You may know this book: never use, mention or hint at anything that is not in them, because the listener may not know the rest. Spread the questions over the passages.',
     '"passage" is the number of the passage that proves the answer, and "quote" is 6 to 20 consecutive words copied exactly from it.',
     `Answer with JSON only: ${SHAPE},"passage":1,"quote":"..."}]}`,
     '',
@@ -220,8 +294,13 @@ export async function makeQuiz(
   text: { record: ReadalongRecord; paragraphs: string[]; wordToPara: Int32Array | number[] } | null,
   ask: (prompt: string) => Promise<any>,
   random: () => number = Math.random,
+  ebook: { title: string; paragraphs: string[] } | null = null,
 ): Promise<Quiz> {
   let passages: string[] | null = null;
+  if (t.kind === 'memory' && ebook) {
+    passages = pickPassages(ebook.paragraphs, storyRange(ebook.title, ebook.paragraphs, t.title), random);
+    if (!passages.length) throw new Error('That ebook has too little text for a quiz.');
+  }
   if (t.kind === 'text') {
     const range = text && heardRange(t, text.record, text.wordToPara);
     if (!text || !range) throw new Error('The read-along isn’t timed up to your spot yet. Try again a little later.');
@@ -230,7 +309,7 @@ export async function makeQuiz(
   }
   const questions = readQuiz(await ask(quizPrompt(t, passages ?? [])), passages, random);
   if (questions.length < MIN_QUESTIONS) {
-    throw new Error(t.kind === 'text' ? 'Too few questions could be checked against the book. Try again.' : 'The AI doesn’t know this book well enough for a quiz.');
+    throw new Error(passages ? 'Too few questions could be checked against the book. Try again.' : 'The AI doesn’t know this book well enough for a quiz.');
   }
   return { questions, fromText: !!passages };
 }

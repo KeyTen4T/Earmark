@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
-import { Tap, Sheet, Button, Empty, Bar } from './ui';
+import { Tap, Sheet, Button, Empty, Bar, confirmAction } from './ui';
 import { TBTorrent } from '../torbox';
 import { BookMeta } from '../storage';
-import { loadQuizTargets, createQuiz } from '../quiz-source';
-import type { Quiz, QuizTarget } from '../quiz';
+import { loadQuizTargets, createQuiz, useEbook as takeEbook, type FinishedTarget } from '../quiz-source';
+import { searchEpubCandidates } from '../readalong/create';
+import type { EbookCandidate } from '../readalong/ebookSearch';
+import { severalBooks, type Quiz, type QuizTarget } from '../quiz';
 
-type Phase = 'loading' | 'choose' | 'making' | 'question' | 'done' | 'recaps';
+type Phase = 'loading' | 'choose' | 'ebooks' | 'making' | 'question' | 'done' | 'recaps';
 
 export function QuizSheet({ book, meta, live, onClose }: {
   book: TBTorrent; meta: BookMeta; live?: { fileId: number; position: number }; onClose: () => void;
@@ -20,6 +22,8 @@ export function QuizSheet({ book, meta, live, onClose }: {
   const [target, setTarget] = useState<QuizTarget | null>(null);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [error, setError] = useState('');
+  const [found, setFound] = useState<EbookCandidate[] | null>(null); // ebook search results
+  const [status, setStatus] = useState('');
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [showRecap, setShowRecap] = useState(false);
@@ -51,6 +55,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
     const my = ++run.current;
     setTarget(t);
     setError('');
+    setStatus('Writing your questions…');
     setPhase('making');
     try {
       const q = await createQuiz(book, t);
@@ -64,6 +69,38 @@ export function QuizSheet({ book, meta, live, onClose }: {
       if (my !== run.current) return;
       setError(e?.message ?? 'Could not make a quiz. Try again.');
       setPhase('making');
+    }
+  };
+
+  const findEbook = async (t: FinishedTarget) => {
+    const my = ++run.current;
+    setTarget(t);
+    setFound(null);
+    setError('');
+    setPhase('ebooks');
+    try {
+      const list = await searchEpubCandidates(t.title, t.author ?? '');
+      if (my === run.current) setFound(list.filter((c) => !severalBooks(c.title, t.title)));
+    } catch (e: any) {
+      if (my === run.current) setError(e?.message ?? 'Could not search for the ebook.');
+    }
+  };
+
+  const pickEbook = async (t: FinishedTarget, c: EbookCandidate) => {
+    if (!c.inAccount && !(await confirmAction('Add to TorBox?', `“${c.title}” will be added to your TorBox account, to make better questions from.`, 'Add'))) return;
+    const my = ++run.current;
+    const check = () => { if (my !== run.current) throw new Error('cancelled'); };
+    setStatus('Getting the ebook…');
+    setPhase('making');
+    try {
+      const ready = await takeEbook(book, t, c, (text) => { if (my === run.current) setStatus(text); }, check);
+      check();
+      setTargets((prev) => prev.map((x) => (x.key === ready.key ? ready : x)));
+      void startQuiz(ready);
+    } catch (e: any) {
+      if (my !== run.current) return;
+      setError(e?.message ?? 'Could not get the ebook.');
+      setPhase('ebooks');
     }
   };
 
@@ -118,11 +155,39 @@ export function QuizSheet({ book, meta, live, onClose }: {
             <View key={t.key} style={{ gap: 4 }}>
               <Button kind="ghost" label={t.label} onPress={() => void startQuiz(t)} />
               <Text style={T.small}>
-                {t.kind === 'memory' ? "From the AI's memory, so it can be wrong." : "From the book's text, only what you've heard."}
+                {t.kind === 'text' ? "From the book's text, only what you've heard." : t.ebook ? 'From the ebook in your TorBox.' : "From the AI's memory, so it can be wrong or shallow."}
               </Text>
+              {t.kind === 'memory' && !t.ebook ? (
+                <Button kind="ghost" icon="search" label="Find the ebook for better questions" onPress={() => void findEbook(t)} />
+              ) : null}
             </View>
           ))}
           <Text style={[T.small, { marginTop: 6 }]}>Making a quiz sends short parts of the book, or just its title, to your AI service.</Text>
+        </>
+      );
+    }
+
+    if (phase === 'ebooks' && target?.kind === 'memory') {
+      return (
+        <>
+          {error ? <Text style={[T.body, { color: C.danger }]}>{error}</Text> : null}
+          {!found && !error ? <ActivityIndicator color={C.accent} style={{ marginVertical: 24 }} /> : null}
+          {found ? (
+            <Text style={T.body}>
+              {found.length ? `Pick an ebook with only “${target.title}” in it. A collection would spoil the later books.` : `No ebook found for “${target.title}”.`}
+            </Text>
+          ) : null}
+          {found?.map((c, i) => {
+            const about = [c.inAccount ? 'In your TorBox' : c.cached ? 'Ready in TorBox' : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
+            return (
+              <Tap key={c.infoHash ?? i} onPress={() => void pickEbook(target, c)} accessibilityLabel={`${c.title}, ${about}`}
+                style={{ backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 12, gap: 3 }}>
+                <Text style={[T.title, { fontSize: 15 }]}>{c.title}</Text>
+                <Text style={T.small}>{about}</Text>
+              </Tap>
+            );
+          })}
+          <Button kind="ghost" icon="arrow-back" label="Back" onPress={() => { run.current++; setError(''); setPhase('choose'); }} />
         </>
       );
     }
@@ -133,6 +198,9 @@ export function QuizSheet({ book, meta, live, onClose }: {
           <>
             <Text style={T.body}>{error}</Text>
             <Button icon="refresh" label="Try again" onPress={() => { if (target) void startQuiz(target); }} />
+            {target?.kind === 'memory' && target.ebook ? (
+              <Button kind="ghost" label="Use the AI’s memory instead" onPress={() => void startQuiz({ ...target, ebook: undefined })} />
+            ) : null}
             {targets.length > 1 ? (
               <Button kind="ghost" label="Choose another" onPress={() => { run.current++; setError(''); setPhase('choose'); }} />
             ) : null}
@@ -142,7 +210,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
       return (
         <View style={{ alignItems: 'center', paddingVertical: 32, gap: 12 }}>
           <ActivityIndicator color={C.accent} />
-          <Text style={T.body}>Writing your questions…</Text>
+          <Text style={T.body}>{status}</Text>
         </View>
       );
     }

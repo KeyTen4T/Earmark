@@ -22,6 +22,11 @@ in the private `KeyTen4T/Earmark-private`.
     map), and drop a question whose quote is not in the passage it names. An unfinished book without a
     read-along is never quizzed; finished ones are quizzed from the AI's memory and labelled so. In a
     series torrent each file is its own book, and files before the current one count as finished.
+  - The user found the first memory quiz (Dune) shallow and the text quiz (Dune Messiah) great. So a
+    finished book uses its EPUB when TorBox has it (`pickEpub`, strict on the name) or the user picks one
+    from the EPUB search (confirmed before it is added). Box sets are refused and back matter is cut
+    (`storyRange`), because both hold later books. The EPUB is cached under its own id, never under the
+    audiobook's hash, which belongs to the read-along.
   - Groq listed llama-3.3-70b as shut down on 16 Aug 2026; `PROVIDERS` now prefers gpt-oss-120b, also for
     Surprise me. Nothing about a quiz is stored yet. The user wants the app to stay free to run: no
     paid services.

@@ -492,6 +492,12 @@ export async function clearReadalongServer() {
 export const loadFavNarrators = () => getJSON<string[]>('fav_narrators', []);
 export const saveFavNarrators = (list: string[]) => setJSON('fav_narrators', list);
 
+/** The ebook picked for a quiz on a finished book, by `audio hash|quiz target`. Device-local. */
+type QuizEbooks = Record<string, { hash: string; fileId: number }>;
+export const loadQuizEbooks = () => getJSON<QuizEbooks>('quiz_ebooks', {});
+export const saveQuizEbook = (key: string, ebook: QuizEbooks[string]) =>
+  serial(async () => setJSON('quiz_ebooks', { ...(await loadQuizEbooks()), [key]: ebook }));
+
 // ---- Books finished elsewhere (imported from Hardcover/Goodreads, or marked read in Discover from
 // Earmark). Synced by id; a full backup carries them and a setup file does not. `read_elsewhere_removed`
 // remembers ids the user took off the shelf, so re-importing the same source does not bring them back.
