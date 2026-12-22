@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileTitle, heardRange, makeQuiz, pickPassages, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
+import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
+import { pickModel, recommend } from '../src/recommend';
+
+// 400 paragraphs of 20 words; one word a second; file 1 = paragraphs 10-199, file 2 = 200-399.
+const paragraphs = Array.from({ length: 400 }, (_, i) =>
+  `para${i} then the old man told Stilgar and Chani about the desert while evening fell slowly over hall number${i} again`);
+const wordToPara = buildWordIndex(paragraphs);
+const W = wordToPara.length / 400;
+const anchors = (a: number, b: number) => Array.from({ length: b - a }, (_, k) => [k * W, a + k, (a + k) * W] as [number, number, number]);
+const record: ReadalongRecord = {
+  epub: { hash: 'x', fileId: 0, title: 'T', paragraphs: 400, paragraphsSha1: '' }, timing: 2, created: 0,
+  files: [{ id: 1, duration: 190 * W, anchors: anchors(10, 200) }, { id: 2, duration: 200 * W, anchors: anchors(200, 400) }],
+};
+const files = [{ id: 1, name: '01 - Dune' }, { id: 2, name: '02 - Dune Messiah' }, { id: 3, name: '03 - Children of Dune' }];
+const zero = () => 0;
+const good = (n: number, quote: string, passage = 1) => ({ question: `Q${n}?`, options: ['a', 'b', 'c', 'd'], answer: 2, recap: 'Because.', passage, quote });
+
+test('targets: a series offers the current book up to here and every earlier one, never a later one', () => {
+  const t = quizTargets({ title: 'Saga', author: 'Frank Herbert', files, series: true, at: { fileId: 2, position: 900 }, record });
+  assert.deepEqual(t.map((x) => [x.kind, x.title, x.kind === 'text' ? x.until : '']), [['text', 'Dune Messiah', 900], ['text', 'Dune', null]]);
+  const none = quizTargets({ title: 'Saga', files, series: true, at: { fileId: 2, position: 900 }, record: null });
+  assert.deepEqual(none.map((x) => [x.kind, x.title]), [['memory', 'Dune']]); // the unfinished book is never quizzed from memory
+});
+
+test('targets: one book needs a read-along until it is finished', () => {
+  const b = { title: 'Dune', files, series: false, at: { fileId: 3, position: 50 } };
+  assert.deepEqual(quizTargets({ ...b, record: null }), []);
+  assert.equal(quizTargets({ ...b, record: null, finished: true })[0].kind, 'memory');
+  // File 3 has no timing, so the quiz covers the timed files before it.
+  assert.deepEqual(quizTargets({ ...b, record }).map((t) => t.kind === 'text' && [t.fromFile, t.toFile, t.until]), [[1, 2, null]]);
+  assert.deepEqual(quizTargets({ title: 'Dune', files, series: false, record }), []); // never started
+});
+
+test('heardRange stops before the listener’s spot and starts after the front matter', () => {
+  const t = (fromFile: number, toFile: number, until: number | null) => heardRange({ kind: 'text', key: '', label: '', title: '', fromFile, toFile, until }, record, wordToPara);
+  assert.deepEqual(t(1, 1, null), { from: 10, to: 200 });
+  const r = t(1, 2, 100 * W)!;
+  assert.equal(r.from, 10);
+  assert.ok(r.to <= 300 - 2 && r.to >= 300 - 5, `stops short of paragraph 300: ${r.to}`);
+  assert.deepEqual(t(1, 2, 10), { from: 10, to: 200 });
+  assert.equal(t(2, 2, 10), null);
+  const partial: ReadalongRecord = { ...record, partial: true, files: [{ ...record.files[0], covered: [[0, 100]] }] };
+  assert.equal(heardRange({ kind: 'text', key: '', label: '', title: '', fromFile: 1, toFile: 1, until: 1000 }, partial, wordToPara), null);
+});
+
+test('passages stay inside the range and the budget, spread out, and vary', () => {
+  const range = { from: 10, to: 300 };
+  for (const r of [0, 0.5, 0.99]) {
+    const got = pickPassages(paragraphs, range, () => r);
+    const nums = got.join('\n').match(/para(\d+)/g)!.map((s) => +s.slice(4));
+    assert.ok(nums.every((n) => n >= 10 && n < 300));
+    assert.ok(got.join('').length <= TEXT_BUDGET);
+    assert.ok(got.length >= 7 && nums[0] < 70 && nums[nums.length - 1] > 220);
+  }
+  assert.deepEqual(pickPassages(paragraphs, { from: 10, to: 20 }), []); // too little heard
+});
+
+test('readQuiz keeps only questions whose quote is in the passage they name', () => {
+  const passages = ['“Fear is the mind-killer,” he said, and walked on.', 'Nothing here at all to see today.'];
+  const out = { questions: [
+    good(1, 'fear is the mind killer he said'),
+    good(2, 'fear is the mind killer he said', 2),
+    good(3, 'words the book never had at all'),
+    good(4, 'he said'),
+    good(1, 'fear is the mind killer he said'),
+    { ...good(5, 'fear is the mind killer he said'), options: ['a', 'A', 'c', 'd'] },
+    { ...good(6, 'fear is the mind killer he said'), answer: 4 },
+    { ...good(7, 'fear is the mind killer he said'), recap: '' },
+  ] };
+  const q = readQuiz(out, passages, zero);
+  assert.deepEqual(q.map((x) => x.question), ['Q1?']);
+  assert.equal(q[0].options[q[0].answer], 'c'); // still right after the shuffle
+  assert.equal(readQuiz(out, null, zero).length, 4); // from memory there is no quote to check
+  assert.deepEqual(readQuiz('nonsense', null), []);
+});
+
+test('makeQuiz never sends text from beyond the listener’s spot', async () => {
+  const target = quizTargets({ title: 'Dune', files: files.slice(0, 2), series: false, at: { fileId: 2, position: 100 * W }, record })[0];
+  let sent = '';
+  const quiz = await makeQuiz(target, { record, paragraphs, wordToPara }, async (p) => {
+    sent = p;
+    const first = p.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' ');
+    return { questions: [1, 2, 3].map((n) => good(n, first)) };
+  }, zero);
+  assert.equal(quiz.questions.length, 3);
+  assert.ok(quiz.fromText);
+  assert.ok(Math.max(...sent.match(/para(\d+)/g)!.map((s) => +s.slice(4))) < 300);
+  assert.ok(sent.length < 22_000);
+  await assert.rejects(makeQuiz(target, { record, paragraphs, wordToPara }, async () => ({ questions: [] })), /Too few/);
+  const memory: QuizTarget = { kind: 'memory', key: 'm', label: '', title: 'Dune', author: 'Frank Herbert' };
+  await assert.rejects(makeQuiz(memory, null, async () => null), /know this book/);
+  assert.match(quizPrompt(memory, []), /"Dune" by Frank Herbert[\s\S]*Never mention or hint at anything from later books/);
+});
+
+test('Groq: skips speech models and prefers a current chat model', async () => {
+  const reply = (ids: string[]) => (async () => ({ ok: true, status: 200, json: async () => ({ data: ids.map((id) => ({ id })) }) })) as unknown as typeof fetch;
+  assert.equal((await pickModel('gsk_a', reply(['canopylabs/orpheus-v1-english', 'openai/gpt-oss-safeguard-20b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b']))).model, 'openai/gpt-oss-120b');
+  assert.equal((await pickModel('gsk_b', reply(['canopylabs/orpheus-v1-english', 'qwen/qwen3.8-27b']))).model, 'qwen/qwen3.8-27b');
+  assert.equal(typeof recommend, 'function');
+});
+
+test('fileTitle drops the numbering of a series download', () => {
+  assert.equal(fileTitle('02 - Dune Messiah'), 'Dune Messiah');
+  assert.equal(fileTitle('02 Dune Messiah'), 'Dune Messiah');
+  assert.equal(fileTitle('Book 2 - Dune Messiah'), 'Dune Messiah');
+  assert.equal(fileTitle('Frank Herbert - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
+  assert.equal(fileTitle('Dune 02 - Dune Messiah'), 'Dune Messiah');
+  assert.equal(fileTitle('Frank Herbert - Dune 2 - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
+  assert.equal(fileTitle('1984'), '1984');
+});

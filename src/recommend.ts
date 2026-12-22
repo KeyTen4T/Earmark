@@ -116,7 +116,7 @@ export function noKeyPick<T extends { author?: string }>(
 
 const PROVIDERS: Record<AiProvider, { name: string; base: string; prefer: RegExp[] }> = {
   gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', prefer: [/^gemini-flash-latest$/, /^gemini-[\d.]+-flash$/, /^gemini-.*flash/] },
-  groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', prefer: [/llama-3\.3-70b/, /llama.*70b/, /llama/] },
+  groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', prefer: [/gpt-oss-120b/, /gpt-oss-20b/, /llama-3\.3-70b/, /qwen/, /llama/] },
   xai: { name: 'Grok', base: 'https://api.x.ai/v1', prefer: [/^grok-[\d.]+-fast(?!.*reason)/, /^grok-[\d.]+$/, /^grok/] },
 };
 export const providerName = (p: AiProvider) => PROVIDERS[p].name;
@@ -169,7 +169,7 @@ export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promi
   const ids: string[] = provider === 'gemini'
     ? (json?.models ?? []).filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent')).map((m: any) => String(m.name).replace(/^models\//, ''))
     : (json?.data ?? []).map((m: any) => String(m.id));
-  const usable = ids.filter((id) => !/embed|whisper|tts|guard|image|vision-preview|audio|live/i.test(id));
+  const usable = ids.filter((id) => !/embed|whisper|tts|orpheus|guard|image|vision-preview|audio|live/i.test(id));
   const model = prefer.map((re) => usable.find((id) => re.test(id))).find(Boolean) ?? usable[0];
   if (!model) throw new Error(`${name} didn’t list any model this key can use.`);
   modelCache.set(key, model);
@@ -198,31 +198,38 @@ export function buildPrompt(history: HistoryItem[], candidates: Candidate[], avo
   ].filter((l, i) => l !== '' || i > 3).join('\n');
 }
 
-/** Picks one candidate for this listener. Throws with a readable message if the service fails or answers nonsense. */
-export async function recommend(key: string, history: HistoryItem[], candidates: Candidate[], avoid: string[] = [], fetcher: Fetcher = fetch): Promise<Recommendation> {
-  if (!candidates.length) throw new Error('Nothing to choose from');
-  key = cleanKey(key);
+/** Sends one prompt that asks for a JSON object. `out` is null when the answer holds no readable one. */
+export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher = fetch, temperature = 1): Promise<{ out: any; name: string }> {
+  const key = cleanKey(rawKey);
   const { provider, model } = await pickModel(key, fetcher);
   const { base, name } = PROVIDERS[provider];
-  const prompt = buildPrompt(history, candidates, avoid);
   const headers = { 'Content-Type': 'application/json', ...authHeaders(provider, key) };
   let text: string;
   if (provider === 'gemini') {
     const json = await getJson(fetcher, `${base}/models/${model}:generateContent`, {
       method: 'POST', headers,
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1, responseMimeType: 'application/json' } }),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, responseMimeType: 'application/json' } }),
     }, name);
     text = (json?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
   } else {
     const json = await getJson(fetcher, `${base}/chat/completions`, {
       method: 'POST', headers,
-      body: JSON.stringify({ model, temperature: 1, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }),
+      // Reasoning counts against Groq's small per-minute token limit, so gpt-oss is asked to keep it short.
+      body: JSON.stringify({ model, temperature, response_format: { type: 'json_object' }, ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}), messages: [{ role: 'user', content: prompt }] }),
     }, name);
     text = json?.choices?.[0]?.message?.content ?? '';
   }
   const m = /\{[\s\S]*\}/.exec(text);
   let out: any = null;
-  try { out = m ? JSON.parse(m[0]) : null; } catch { /* handled below */ }
+  try { out = m ? JSON.parse(m[0]) : null; } catch { /* the caller says what was wrong */ }
+  return { out, name };
+}
+
+/** Picks one candidate for this listener. Throws with a readable message if the service fails or answers nonsense. */
+export async function recommend(key: string, history: HistoryItem[], candidates: Candidate[], avoid: string[] = [], fetcher: Fetcher = fetch): Promise<Recommendation> {
+  if (!candidates.length) throw new Error('Nothing to choose from');
+  key = cleanKey(key);
+  const { out, name } = await askJson(key, buildPrompt(history, candidates, avoid), fetcher);
   const id = String(out?.id ?? '').trim();
   if (!candidates.some((c) => c.id === id)) throw new Error(`${name} didn’t pick a book from the list. Try again.`);
   return { id, reason: String(out?.reason ?? '').trim() };
