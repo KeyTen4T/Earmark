@@ -22,6 +22,10 @@ in the private `KeyTen4T/Earmark-private`.
     map), and drop a question whose quote is not in the passage it names. An unfinished book without a
     read-along is never quizzed; finished ones are quizzed from the AI's memory and labelled so. In a
     series torrent each file is its own book, and files before the current one count as finished.
+  - The AI names the right answer (`right` / `wrong`), never its number: numbered, it once marked an
+    option other than the one its own recap explained. A second request (`checkPrompt`) answers every
+    question afresh and drops mismatches; on Groq it uses gpt-oss-20b for text quizzes, as limits are per
+    model. If it fails the quiz is still shown, with a line saying so.
   - The user found the first memory quiz (Dune) shallow and the text quiz (Dune Messiah) great. So a
     finished book uses its EPUB when TorBox has it (`pickEpub`, strict on the name) or the user picks one
     from the EPUB search (confirmed before it is added). Box sets are refused and back matter is cut

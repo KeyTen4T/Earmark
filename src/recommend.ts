@@ -155,15 +155,17 @@ async function getJson(fetcher: Fetcher, url: string, init: RequestInit, who: st
 const authHeaders = (p: AiProvider, key: string): Record<string, string> =>
   p === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` };
 
-const modelCache = new Map<string, string>();
+const modelCache = new Map<string, { model: string; light: string }>();
+/** A second Groq model for small jobs: Groq's per-minute limits are per model. */
+const LIGHT = /gpt-oss-20b/;
 
 /** Asks the service which models the key can use and picks a fast general one. Doubles as the key check. */
-export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promise<{ provider: AiProvider; model: string }> {
+export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promise<{ provider: AiProvider; model: string; light: string }> {
   const key = cleanKey(rawKey);
   const provider = providerFor(key);
   if (!provider) throw new Error('Paste an API key first.');
   const cached = modelCache.get(key);
-  if (cached) return { provider, model: cached };
+  if (cached) return { provider, ...cached };
   const { base, prefer, name } = PROVIDERS[provider];
   const json = await getJson(fetcher, `${base}/models${provider === 'gemini' ? '?pageSize=200' : ''}`, { headers: authHeaders(provider, key) }, name);
   const ids: string[] = provider === 'gemini'
@@ -172,8 +174,9 @@ export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promi
   const usable = ids.filter((id) => !/embed|whisper|tts|orpheus|guard|image|vision-preview|audio|live/i.test(id));
   const model = prefer.map((re) => usable.find((id) => re.test(id))).find(Boolean) ?? usable[0];
   if (!model) throw new Error(`${name} didn’t list any model this key can use.`);
-  modelCache.set(key, model);
-  return { provider, model };
+  const light = (provider === 'groq' && usable.find((id) => LIGHT.test(id))) || model;
+  modelCache.set(key, { model, light });
+  return { provider, model, light };
 }
 
 export function buildPrompt(history: HistoryItem[], candidates: Candidate[], avoid: string[]) {
@@ -199,9 +202,11 @@ export function buildPrompt(history: HistoryItem[], candidates: Candidate[], avo
 }
 
 /** Sends one prompt that asks for a JSON object. `out` is null when the answer holds no readable one. */
-export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher = fetch, temperature = 1, effort: 'low' | 'medium' = 'low'): Promise<{ out: any; name: string }> {
+export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher = fetch, temperature = 1, effort: 'low' | 'medium' = 'low', light = false): Promise<{ out: any; name: string }> {
   const key = cleanKey(rawKey);
-  const { provider, model } = await pickModel(key, fetcher);
+  const picked = await pickModel(key, fetcher);
+  const { provider } = picked;
+  const model = light ? picked.light : picked.model;
   const { base, name } = PROVIDERS[provider];
   const headers = { 'Content-Type': 'application/json', ...authHeaders(provider, key) };
   let text: string;

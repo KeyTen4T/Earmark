@@ -6,7 +6,8 @@
 // - Never past the listener's spot. Only text before it is sent, so the AI cannot quote what comes
 //   next. It may still know a famous book by itself, which is why the prompt forbids it too.
 // - A question made from the book's text must quote it, and the quote must really be in the passage
-//   it names; otherwise the question is dropped. That proves the source, not the reasoning.
+//   it names; otherwise the question is dropped. That proves the source, not the reasoning, so a
+//   second request answers every question by itself and the ones it answers differently are dropped.
 
 import { locate, type ReadalongRecord } from './readalong/anchors';
 import { parseBookName } from './book-name';
@@ -21,7 +22,10 @@ export type QuizTarget =
 export type QuizEbook = { hash: string; fileId: number };
 
 export type QuizQuestion = { question: string; options: string[]; answer: number; recap: string };
-export type Quiz = { questions: QuizQuestion[]; fromText: boolean };
+/** `checked` is false when the second look at the answers could not be done. */
+export type Quiz = { questions: QuizQuestion[]; fromText: boolean; checked: boolean };
+/** A question before the second look, with the text around its quote. */
+type Draft = QuizQuestion & { source: string };
 
 export const QUIZ_LENGTH = 8;
 /** Characters of book text per quiz, about 4,500 tokens: Groq allows 8,000 a minute, answer included. */
@@ -221,14 +225,14 @@ export function pickPassages(paragraphs: string[], range: { from: number; to: nu
   return out;
 }
 
-const SHAPE = '{"questions":[{"question":"...","options":["...","...","...","..."],"answer":0,"recap":"..."';
+const SHAPE = '{"questions":[{"question":"...","right":"...","wrong":["...","...","..."],"recap":"..."';
 
 export function quizPrompt(t: QuizTarget, passages: string[]): string {
   const book = `"${t.title}"${t.author ? ` by ${t.author}` : ''}`;
   const common = [
     `Write ${QUIZ_LENGTH + 2} multiple-choice questions that help an audiobook listener remember the story: who people are, what they want, which side they are on, what happened and why it matters later. No trivia about wording, numbers or scenery.`,
-    'Each has exactly 4 short options with one clearly right answer; "answer" is its position from 0. The wrong options must be believable but definitely wrong. Do not give the answer away in the question.',
-    '"recap" is 2 or 3 plain sentences for someone who got it wrong: the right answer and the background needed to follow the story. Write it in your own words.',
+    '"right" is the one right answer and "wrong" holds exactly 3 wrong ones, all short and alike in style. The wrong ones must be believable but definitely wrong. Do not give the answer away in the question. Be exact about who does what to whom.',
+    '"recap" is 2 or 3 plain sentences for someone who got it wrong: the same right answer and the background needed to follow the story. Write it in your own words.',
   ];
   if (t.kind === 'memory' && !passages.length) {
     return [
@@ -256,43 +260,85 @@ export function quizPrompt(t: QuizTarget, passages: string[]): string {
 const plain = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const str = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
 
-/** The usable questions in an answer, their options shuffled. `passages` is null for a memory quiz. */
-export function readQuiz(out: any, passages: string[] | null, random: () => number = Math.random): QuizQuestion[] {
+/** The paragraph a quote is in, with its neighbours: enough to check an answer against. */
+function around(passage: string, quote: string): string {
+  const paras = passage.split('\n');
+  const i = paras.findIndex((p) => ` ${plain(p)} `.includes(` ${quote} `));
+  return (i < 0 ? passage : paras.slice(Math.max(0, i - 1), i + 2).join('\n')).slice(0, 1200);
+}
+
+/**
+ * The usable questions in an answer, their options shuffled. `passages` is null for a memory quiz.
+ * The model names the right answer rather than numbering it: numbered, it sometimes pointed at
+ * another option than the one its own recap explained.
+ */
+export function readQuiz(out: any, passages: string[] | null, random: () => number = Math.random): Draft[] {
   const texts = passages?.map((p) => ` ${plain(p)} `);
   const seen = new Set<string>();
-  const good: QuizQuestion[] = [];
+  const good: Draft[] = [];
   for (const q of Array.isArray(out?.questions) ? out.questions : []) {
     const question = str(q?.question), recap = str(q?.recap);
-    const options: string[] = Array.isArray(q?.options) ? q.options.map(str) : [];
+    const options: string[] = [str(q?.right), ...(Array.isArray(q?.wrong) ? q.wrong.map(str) : [])];
     if (!question || !recap || seen.has(plain(question))) continue;
     if (options.length !== 4 || options.some((o) => !o) || new Set(options.map(plain)).size !== 4) continue;
-    if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer > 3) continue;
+    let source = '';
     if (texts) {
       const quote = plain(str(q.quote));
       const text = texts[q.passage - 1];
       if (!text || quote.split(' ').length < 5 || !text.includes(` ${quote} `)) continue;
+      source = around(passages![q.passage - 1], quote);
     }
     seen.add(plain(question));
     // Models favour one position for the right answer.
     const order = [0, 1, 2, 3];
     for (let i = 3; i > 0; i--) { const j = Math.min(i, Math.floor(random() * (i + 1))); [order[i], order[j]] = [order[j], order[i]]; }
-    good.push({ question, options: order.map((i) => options[i]), answer: order.indexOf(q.answer), recap });
-    if (good.length === QUIZ_LENGTH) break;
+    good.push({ question, options: order.map((i) => options[i]), answer: order.indexOf(0), recap, source });
   }
   return good;
+}
+
+/** Asks for every question to be answered afresh, without saying which answer is marked right. */
+export function checkPrompt(t: QuizTarget, drafts: Draft[]): string {
+  const fromText = drafts.some((d) => d.source);
+  return [
+    `Check a quiz about "${t.title}"${t.author ? ` by ${t.author}` : ''} for mistakes.`,
+    fromText
+      ? 'Answer each question from its TEXT. "answer" is the letter of the option that is right. Use "none" if the question gets the story wrong, or if no option or more than one is right. Use "unsure" if the TEXT does not settle it.'
+      : 'Answer each question from what happens in that book. "answer" is the letter of the option that is right. Use "none" if the question or its NOTE gets the story wrong, or if no option or more than one is right. Use "unsure" if you do not know.',
+    'Answer with JSON only: {"answers":[{"n":1,"answer":"A"}]}',
+    '',
+    ...drafts.map((d, i) => [
+      `${i + 1}. ${d.question}`,
+      ...d.options.map((o, k) => `${'ABCD'[k]}) ${o}`),
+      d.source ? `TEXT: ${d.source}` : `NOTE: ${d.recap}`,
+      '',
+    ].join('\n')),
+  ].join('\n');
+}
+
+/** The questions that survive the second look, or null when its answer was unusable. */
+export function applyCheck(drafts: Draft[], out: any): Draft[] | null {
+  if (!Array.isArray(out?.answers)) return null;
+  const said = new Map<number, string>();
+  for (const a of out.answers) said.set(Number(a?.n), str(a?.answer).toLowerCase());
+  if (!drafts.some((_, i) => said.has(i + 1))) return null;
+  return drafts.filter((d, i) => {
+    const a = said.get(i + 1);
+    return a === 'abcd'[d.answer] || (a === 'unsure' && !!d.source); // a quote backs it; a memory has nothing else
+  });
 }
 
 /** Fewer than this is not worth calling a quiz. */
 export const MIN_QUESTIONS = 3;
 
 /**
- * Makes a quiz. `ask` sends the prompt and returns the parsed JSON. `text` is needed for a text
+ * Makes a quiz. `ask` sends a prompt and returns the parsed JSON, `check` marking the second look. `text` is needed for a text
  * target. Throws with a message for the listener.
  */
 export async function makeQuiz(
   t: QuizTarget,
   text: { record: ReadalongRecord; paragraphs: string[]; wordToPara: Int32Array | number[] } | null,
-  ask: (prompt: string) => Promise<any>,
+  ask: (prompt: string, check: boolean) => Promise<any>,
   random: () => number = Math.random,
   ebook: { title: string; paragraphs: string[] } | null = null,
 ): Promise<Quiz> {
@@ -307,9 +353,12 @@ export async function makeQuiz(
     passages = pickPassages(text.paragraphs, range, random);
     if (!passages.length) throw new Error('You haven’t heard enough of this book for a quiz yet.');
   }
-  const questions = readQuiz(await ask(quizPrompt(t, passages ?? [])), passages, random);
+  const drafts = readQuiz(await ask(quizPrompt(t, passages ?? []), false), passages, random);
+  // The second look is worth having but not worth losing the quiz over, e.g. to a usage limit.
+  const kept = drafts.length ? applyCheck(drafts, await ask(checkPrompt(t, drafts), true).catch(() => null)) : null;
+  const questions = (kept ?? drafts).slice(0, QUIZ_LENGTH).map(({ source: _source, ...q }) => q);
   if (questions.length < MIN_QUESTIONS) {
     throw new Error(passages ? 'Too few questions could be checked against the book. Try again.' : 'The AI doesn’t know this book well enough for a quiz.');
   }
-  return { questions, fromText: !!passages };
+  return { questions, fromText: !!passages, checked: !!kept };
 }

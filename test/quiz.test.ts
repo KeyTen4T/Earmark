@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
+import { applyCheck, checkPrompt, fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { pickModel, recommend } from '../src/recommend';
 
@@ -16,7 +16,7 @@ const record: ReadalongRecord = {
 };
 const files = [{ id: 1, name: '01 - Dune' }, { id: 2, name: '02 - Dune Messiah' }, { id: 3, name: '03 - Children of Dune' }];
 const zero = () => 0;
-const good = (n: number, quote: string, passage = 1) => ({ question: `Q${n}?`, options: ['a', 'b', 'c', 'd'], answer: 2, recap: 'Because.', passage, quote });
+const good = (n: number, quote: string, passage = 1) => ({ question: `Q${n}?`, right: 'c', wrong: ['a', 'b', 'd'], recap: 'Because.', passage, quote });
 
 test('targets: a series offers the current book up to here and every earlier one, never a later one', () => {
   const t = quizTargets({ title: 'Saga', author: 'Frank Herbert', files, series: true, at: { fileId: 2, position: 900 }, record });
@@ -66,8 +66,8 @@ test('readQuiz keeps only questions whose quote is in the passage they name', ()
     good(3, 'words the book never had at all'),
     good(4, 'he said'),
     good(1, 'fear is the mind killer he said'),
-    { ...good(5, 'fear is the mind killer he said'), options: ['a', 'A', 'c', 'd'] },
-    { ...good(6, 'fear is the mind killer he said'), answer: 4 },
+    { ...good(5, 'fear is the mind killer he said'), wrong: ['a', 'A', 'd'] },
+    { ...good(6, 'fear is the mind killer he said'), wrong: ['a', 'b'] },
     { ...good(7, 'fear is the mind killer he said'), recap: '' },
   ] };
   const q = readQuiz(out, passages, zero);
@@ -80,13 +80,15 @@ test('readQuiz keeps only questions whose quote is in the passage they name', ()
 test('makeQuiz never sends text from beyond the listener’s spot', async () => {
   const target = quizTargets({ title: 'Dune', files: files.slice(0, 2), series: false, at: { fileId: 2, position: 100 * W }, record })[0];
   let sent = '';
-  const quiz = await makeQuiz(target, { record, paragraphs, wordToPara }, async (p) => {
+  const quiz = await makeQuiz(target, { record, paragraphs, wordToPara }, async (p, check) => {
+    if (check) throw new Error('usage limit');
     sent = p;
     const first = p.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' ');
     return { questions: [1, 2, 3].map((n) => good(n, first)) };
   }, zero);
   assert.equal(quiz.questions.length, 3);
   assert.ok(quiz.fromText);
+  assert.equal(quiz.checked, false); // the fake check gave no answers
   assert.ok(Math.max(...sent.match(/para(\d+)/g)!.map((s) => +s.slice(4))) < 300);
   assert.ok(sent.length < 22_000);
   await assert.rejects(makeQuiz(target, { record, paragraphs, wordToPara }, async () => ({ questions: [] })), /Too few/);
@@ -143,7 +145,27 @@ test('storyRange stops at the back matter and refuses several books', () => {
 test('a finished book with its ebook is quizzed from the text, never from the next book’s excerpt', async () => {
   const p = [...paragraphs.slice(0, 380), 'Excerpt from Dune Messiah', ...paragraphs.slice(380).map((x) => `SPOILER ${x}`)];
   let sent = '';
-  const ask = async (prompt: string) => { sent = prompt; const first = prompt.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' '); return { questions: [1, 2, 3].map((n) => good(n, first)) }; };
+  const ask = async (prompt: string, check: boolean) => { if (check) return null; sent = prompt; const first = prompt.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' '); return { questions: [1, 2, 3].map((n) => good(n, first)) }; };
   const quiz = await makeQuiz({ kind: 'memory', key: 'm', label: '', title: 'Dune' }, null, ask, zero, { title: 'Dune', paragraphs: p });
   assert.ok(quiz.fromText && !/SPOILER/.test(sent) && /which the listener has finished/.test(sent));
+});
+
+test('the second look drops questions it answers differently', async () => {
+  const quote = 'fear is the mind killer he said';
+  const passages = ['An earlier line.\n“Fear is the mind-killer,” he said, and walked on.\nA later line.'];
+  const drafts = readQuiz({ questions: [1, 2, 3, 4, 5].map((n) => good(n, quote)) }, passages, () => 0.5);
+  assert.match(drafts[0].source, /earlier line[\s\S]*mind-killer[\s\S]*later line/);
+  const right = 'ABCD'[drafts[0].answer], other = 'ABCD'[(drafts[0].answer + 1) % 4];
+  const out = { answers: [{ n: 1, answer: right }, { n: 2, answer: other }, { n: 3, answer: 'none' }, { n: 4, answer: 'unsure' }] };
+  assert.deepEqual(applyCheck(drafts, out)!.map((d) => d.question), ['Q1?', 'Q4?']); // 5 was not answered at all
+  const memory = drafts.map((d) => ({ ...d, source: '' }));
+  assert.deepEqual(applyCheck(memory, out)!.map((d) => d.question), ['Q1?']);
+  assert.equal(applyCheck(drafts, null), null);
+  const t: QuizTarget = { kind: 'memory', key: 'm', label: '', title: 'Dune' };
+  assert.doesNotMatch(checkPrompt(t, drafts), /right answer is|answer": ?\d/);
+  // End to end: the model marks the wrong option on question 2, and the check catches it.
+  const quiz = await makeQuiz(t, null, async (_p, check) => check
+    ? { answers: [1, 2, 3, 4].map((n) => ({ n, answer: n === 2 ? 'B' : 'A' })) }
+    : { questions: [1, 2, 3, 4].map((n) => good(n, quote)) }, () => 0.999);
+  assert.deepEqual([quiz.checked, quiz.questions.map((q) => q.question)], [true, ['Q1?', 'Q3?', 'Q4?']]);
 });

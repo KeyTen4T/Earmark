@@ -55,7 +55,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
     const my = ++run.current;
     setTarget(t);
     setError('');
-    setStatus('Writing your questions…');
+    setStatus('Writing and checking your questions…');
     setPhase('making');
     try {
       const q = await createQuiz(book, t);
@@ -227,6 +227,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
         <>
           <Text style={T.label}>Question {index + 1} of {quiz.questions.length}</Text>
           <Bar value={(index + 1) / quiz.questions.length} />
+          {index === 0 && !quiz.checked ? <Text style={T.small}>These answers couldn’t be double-checked, so one may be marked wrong.</Text> : null}
           <Text style={T.title}>{q.question}</Text>
           <View style={{ gap: 8 }}>
             {q.options.map((o, i) => {
