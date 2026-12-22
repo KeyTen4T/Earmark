@@ -4,15 +4,17 @@ import { View, Text, RefreshControl, Animated, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtApprox, prettyName } from '../theme';
+import { C, R, T, paletteFor, fmtApprox } from '../theme';
 import { Tap, Cover, Bar, Chip, ChipRow, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
-import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent } from '../torbox';
+import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { formatBytes } from '../scrapers/template';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
+import { DetailsEditor } from '../components/DetailsEditor';
+import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload } from '../downloads';
@@ -150,10 +152,7 @@ export function LibraryScreen(props: {
     if (b.hash) {
       if (finished) {
         await saveMeta(b.hash, { finishedAt: Date.now() });
-        const namePatch: BookMeta = { title: prettyName(b.name) };
-        const author = meta[b.hash.toLowerCase()]?.author;
-        if (author) namePatch.author = author;
-        props.onMeta(await fillMissingMeta({ [b.hash.toLowerCase()]: namePatch }));
+        props.onMeta(await fillMissingMeta({ [b.hash.toLowerCase()]: parsedDetails(b.name) }));
       } else {
         props.onMeta(await saveMeta(b.hash, { finishedAt: undefined, finished: undefined }));
       }
@@ -203,6 +202,40 @@ export function LibraryScreen(props: {
   const downloading = useMemo(() => shelf.filter((b) => !isReady(b) && !isStuck(b)), [shelf]);
   const stuck = useMemo(() => shelf.filter(isStuck), [shelf]);
   const m = useCallback((b: TBTorrent) => meta[b.hash?.toLowerCase()] ?? {}, [meta]);
+  /** True while TorBox only knows the torrent by its hash and nobody has named it. */
+  const nameless = (b: TBTorrent) => !m(b).title && isBareHash(b.name, b.hash);
+  const titleOf = (b: TBTorrent) => (nameless(b) ? 'Fetching details…' : displayTitle(b.name, m(b)));
+  const authorOf = (b: TBTorrent) => (nameless(b) ? undefined : displayAuthor(b.name, m(b)));
+
+  const retry = async (b: TBTorrent) => {
+    try { await reannounceTorrent(props.token, b.id); toast('Asked TorBox to look again'); }
+    catch { toast('TorBox could not retry this one', 'err'); }
+    refresh();
+  };
+
+  // Re-adds a torrent TorBox gave up on from its own hash, then drops the dead entry. TorBox may
+  // refuse a hash it still lists; then the dead entry has to go first, which is asked about because
+  // the book is off the list if the second add fails.
+  const addAgain = async (b: TBTorrent) => {
+    const name = nameless(b) ? undefined : isBareHash(b.name, b.hash) ? m(b).title : b.name;
+    const add = () => addMagnet(props.token, magnetForHash(b.hash, name), name);
+    try {
+      let res: Awaited<ReturnType<typeof add>>;
+      try { res = await add(); } catch (e: any) {
+        if (!/exist|already|duplicate/i.test(e?.message ?? '')) throw e;
+        if (!(await confirmAction('Replace the old entry?', `TorBox still lists “${titleOf(b)}”, so the unavailable copy has to be deleted before it can be added again.`, 'Replace'))) return;
+        await deleteTorrent(props.token, b.id);
+        res = await add();
+      }
+      // TorBox can answer with the entry it already had: deleting that would undo the add.
+      if ((res?.torrent_id && res.torrent_id !== b.id) || res?.queued_id) await deleteTorrent(props.token, b.id).catch(() => {});
+      toast('Added to TorBox again');
+      props.onAdded(b.hash);
+    } catch (e: any) {
+      toast(e?.message ?? 'Could not add it again', 'err');
+      refresh();
+    }
+  };
 
   const hero = useMemo(() => {
     const byRecent = ready
@@ -214,6 +247,13 @@ export function LibraryScreen(props: {
   const heroLeft = hero && progress[hero.id] && !progress[hero.id].finished
     ? remainingBookSeconds(heroSizes, progress[hero.id].chapterIndex, progress[hero.id].position, progress[hero.id].duration, progress[hero.id].chapterCount)
     : null;
+
+  // "Chapter 1 of 1" says nothing, so a one-file book only gets the time left.
+  const heroProgress = hero && progress[hero.id];
+  const heroLine = [
+    !heroProgress ? 'Not started' : heroProgress.chapterCount > 1 ? `Chapter ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '',
+    heroLeft != null ? `About ${fmtApprox(heroLeft)} left` : '',
+  ].filter(Boolean).join(' · ');
 
   const filtered = useMemo(() => ready.filter((b) => {
     const p = progress[b.id];
@@ -364,27 +404,24 @@ export function LibraryScreen(props: {
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
           accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
           style={{ marginHorizontal: 20, borderRadius: R.xl, overflow: 'hidden', marginBottom: 26, maxWidth: 640 }}>
-          <LinearGradient colors={[paletteFor(hero.name)[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 18, flexDirection: 'row', gap: 16 }}>
-            <Cover title={hero.name} uri={m(hero).cover} size={112} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
+          <LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 18, flexDirection: 'row', gap: 16 }}>
+            <Cover title={titleOf(hero)} uri={m(hero).cover} size={112} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
             <View style={{ flex: 1, justifyContent: 'space-between' }}>
               <View>
                 <Text style={[T.label, { color: 'rgba(255,255,255,0.7)' }]}>Continue listening</Text>
-                <Text numberOfLines={2} style={[T.h2, { marginTop: 6 }]}>{m(hero).title ?? prettyName(hero.name)}</Text>
+                <Text numberOfLines={2} style={[T.h2, { marginTop: 6 }]}>{titleOf(hero)}</Text>
                 <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
-                {m(hero).author ? <Text numberOfLines={1} style={[T.body, { marginTop: 2 }]}>{m(hero).author}</Text> : null}
+                {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 2 }]}>{authorOf(hero)}</Text> : null}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1, gap: 6 }}>
                   <Bar value={bookFraction(progress[hero.id], heroSizes)} />
-                  <Text numberOfLines={1} style={T.small}>
-                    {progress[hero.id] ? `Chapter ${progress[hero.id].chapterIndex + 1} of ${progress[hero.id].chapterCount}` : 'Not started'}
-                    {heroLeft != null ? ` · About ${fmtApprox(heroLeft)} left` : ''}
-                  </Text>
+                  {heroLine ? <Text numberOfLines={1} style={T.small}>{heroLine}</Text> : null}
                 </View>
                 <HeroPlayPill bookId={hero.id} />
               </View>
             </View>
-            <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${m(hero).title ?? prettyName(hero.name)}`}
+            <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${titleOf(hero)}`}
               style={{ position: 'absolute', top: 6, right: 6, padding: 6 }}>
               <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
             </Tap>
@@ -396,24 +433,25 @@ export function LibraryScreen(props: {
       {downloading.length > 0 && (
         <View style={{ marginBottom: 22, maxWidth: wide ? 720 : undefined }}>
           <Text style={[T.label, { paddingHorizontal: 20, marginBottom: 10 }]}>Preparing in TorBox</Text>
-          {downloading.map((b) => (
-            <Tap key={b.id} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <Cover title={b.name} uri={m(b).cover} size={44} radius={8} />
-              <View style={{ flex: 1, gap: 6 }}>
-                <Text numberOfLines={1} style={T.title}>{m(b).title ?? prettyName(b.name)}</Text>
-                <Bar value={b.progress ?? 0} height={3} />
-                <Text style={T.small}>
-                  {Math.round((b.progress ?? 0) * 100)}% · {b.download_state ?? 'queued'}
-                  {b.download_speed ? ` · ${formatBytes(b.download_speed)}/s` : ''}
-                </Text>
-              </View>
-              {isTV && (
-                <Tap onPress={(e) => { e.stopPropagation(); setMenu(b); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Options for ${m(b).title ?? prettyName(b.name)}`} style={{ padding: 6 }}>
-                  <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
-                </Tap>
-              )}
-            </Tap>
-          ))}
+          {downloading.map((b) => {
+            const st = prepStatus(b, Date.now());
+            return (
+              <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} accessibilityLabel={`${titleOf(b)}, ${st.text}`}
+                style={{ marginHorizontal: 20, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+                  {/* Tells two unnamed ones apart. */}
+                  {nameless(b) && b.hash ? <Text style={[T.small, { marginTop: -4 }]}>{b.hash.slice(0, 8)}</Text> : null}
+                  <Bar value={b.progress ?? 0} height={3} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    {st.notMoving ? <Ionicons name="alert-circle-outline" size={13} color={C.sub} /> : null}
+                    <Text numberOfLines={1} style={[T.small, { flex: 1 }, st.notMoving && { color: C.sub }]}>{b.progress ? `${Math.round(b.progress * 100)}% · ` : ''}{st.text}</Text>
+                  </View>
+                </View>
+              </Tap>
+            );
+          })}
         </View>
       )}
 
@@ -426,10 +464,10 @@ export function LibraryScreen(props: {
           </Tap>
           {showStuck && stuck.map((b) => (
             <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center', opacity: 0.75 }}>
-              <Cover title={b.name} uri={m(b).cover} size={44} radius={8} />
+              <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
               <View style={{ flex: 1, gap: 3 }}>
-                <Text numberOfLines={1} style={T.title}>{m(b).title ?? prettyName(b.name)}</Text>
-                <Text style={T.small}>{b.download_state} · tap to remove or change cover</Text>
+                <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+                <Text style={T.small}>{b.download_state} · tap for options</Text>
               </View>
             </Tap>
           ))}
@@ -480,12 +518,12 @@ export function LibraryScreen(props: {
       </Tap>
       {showHidden && hiddenBooks.map((b) => (
         <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-          <Cover title={b.name} uri={m(b).cover} size={44} radius={8} />
+          <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
           <View style={{ flex: 1, gap: 3 }}>
-            <Text numberOfLines={1} style={T.title}>{m(b).title ?? prettyName(b.name)}</Text>
-            <Text numberOfLines={1} style={T.small}>{isReady(b) ? `${chapterList(b).length} chapter${chapterList(b).length === 1 ? '' : 's'} · ${formatBytes(b.size)}` : b.download_state ?? 'not ready'}</Text>
+            <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+            {(isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text) ? <Text numberOfLines={1} style={T.small}>{isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text}</Text> : null}
           </View>
-          <Tap onPress={() => { setBookHidden(b, false); toast('Moved back to library'); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Unhide ${m(b).title ?? prettyName(b.name)}`} style={{ padding: 6 }}>
+          <Tap onPress={() => { setBookHidden(b, false); toast('Moved back to library'); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Unhide ${titleOf(b)}`} style={{ padding: 6 }}>
             <Ionicons name="eye-outline" size={20} color={C.accent} />
           </Tap>
         </Tap>
@@ -515,17 +553,31 @@ export function LibraryScreen(props: {
       />
       <StickyBar y={y} title="Library" />
 
-      <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} />
+      <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} />
 
-      <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? m(menu).title ?? prettyName(menu.name) : ''}>
+      <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? titleOf(menu) : ''}>
         {menu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+            <View style={{ gap: 2 }}>
+              {authorOf(menu) || m(menu).narrator ? (
+                <Text numberOfLines={2} style={T.body}>{[authorOf(menu), m(menu).narrator && `read by ${m(menu).narrator}`].filter(Boolean).join(' · ')}</Text>
+              ) : null}
+              <Text style={T.small}>{(isReady(menu)
+                ? [chapterLabel(chapterList(menu).length), formatBytes(menu.size)]
+                : [isStuck(menu) ? menu.download_state : prepStatus(menu, Date.now()).text, formatBytes(menu.size)]).filter(Boolean).join(' · ')}</Text>
+            </View>
+            {!isReady(menu) && !isStuck(menu) && (
+              <Button kind="ghost" icon="refresh" label="Try again" onPress={() => { const b = menu; setMenu(null); void retry(b); }} />
+            )}
+            {isStuck(menu) && !!menu.hash && (
+              <Button kind="ghost" icon="refresh" label="Add again" onPress={() => { const b = menu; setMenu(null); void addAgain(b); }} />
+            )}
             {isReady(menu) && (
               <Button kind="ghost" icon="play-skip-back" label="Play from the beginning"
                 onPress={() => { const b = menu; setMenu(null); onOpen(b); player.open(b, m(b), { autoplay: true, chapter: 0 }); }} />
             )}
-            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const b = menu; setMenu(null); setCoverFor(b); }} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
+            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const b = menu; setMenu(null); setCoverFor(b); }} />
             {isReady(menu) && player.book?.id !== menu.id && (
               progress[menu.id]?.finished ? (
                 <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
@@ -551,7 +603,7 @@ export function LibraryScreen(props: {
                 <Button kind="danger" icon="trash-outline" label="Remove download"
                   onPress={() => { const b = menu; setMenu(null); void removeDownload(b.hash).then(() => toast('Download removed')).catch((e: any) => toast(e?.message ?? 'Could not remove', 'err')); }} />
               </>
-            ) : (
+            ) : isReady(menu) && (
               <Button kind="ghost" icon="cloud-download-outline" label={`Download · ${formatBytes(menuBytes)}`}
                 onPress={() => { const b = menu; setMenu(null); void queueBook(b).then(() => toast('Download started')).catch((e: any) => toast(e?.message ?? 'Could not download', 'err')); }} />
             ))}
@@ -565,7 +617,7 @@ export function LibraryScreen(props: {
             <Button kind="danger" icon="trash-outline" label="Remove from TorBox"
               onPress={async () => {
                 const b = menu;
-                if (!(await confirmAction('Remove from TorBox?', `“${m(b).title ?? prettyName(b.name)}” will be deleted from your TorBox account. You would have to add it again to listen to it.`, 'Remove'))) return;
+                if (!(await confirmAction('Remove from TorBox?', `“${titleOf(b)}” will be deleted from your TorBox account. You would have to add it again to listen to it.`, 'Remove'))) return;
                 setMenu(null); remove(b);
               }} />
           </View>
@@ -591,7 +643,7 @@ export function LibraryScreen(props: {
       </Sheet>
 
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
-      {editFor && <EditDetailsSheet visible onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
+      {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
   );
@@ -630,7 +682,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
     <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 8 }}>
       <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={metric.label} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
-          <Cover title={book.name} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
+          <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
           {metric.finished && (
             <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
               <Ionicons name="checkmark" size={12} color={C.good} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Done</Text>
@@ -650,9 +702,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
           </Tap>
         </View>
         <AudioBadges name={book.name} style={{ marginTop: 6 }} />
-        <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>
-          {metric.author ?? `${metric.chapterCount} chapter${metric.chapterCount === 1 ? '' : 's'} · ${formatBytes(book.size)}`}
-        </Text>
+        {metric.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{metric.author}</Text> : null}
         {metric.hasProgress && !metric.finished ? <View style={{ marginTop: 8 }}><Bar value={metric.fraction} height={3} /></View> : null}
         {metric.leftSeconds != null ? <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>About {fmtApprox(metric.leftSeconds)} left</Text> : null}
       </Tap>
@@ -660,59 +710,18 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
   );
 });
 
-function EditDetailsSheet({ visible, onClose, book, meta, onSaved }: {
-  visible: boolean; onClose: () => void; book: TBTorrent; meta: BookMeta; onSaved: (all: Record<string, BookMeta>) => void;
-}) {
-  const player = usePlayer();
-  const [title, setTitle] = useState(meta.title ?? '');
-  const [author, setAuthor] = useState(meta.author ?? '');
-  const [narrator, setNarrator] = useState(meta.narrator ?? '');
-  const save = async () => {
-    const t = title.trim() || undefined;
-    const a = author.trim() || undefined;
-    const n = narrator.trim() || undefined;
-    try {
-      const all = await saveMeta(book.hash, { title: t, author: a, narrator: n });
-      player.updateMeta(book.id, { title: t, author: a, narrator: n });
-      onSaved(all);
-      toast('Details saved');
-      onClose();
-    } catch (e: any) {
-      toast(e.message ?? 'Could not save details', 'err');
-    }
-  };
-  return (
-    <Sheet visible={visible} onClose={onClose} title="Edit details">
-      <View style={{ paddingHorizontal: 20, gap: 12, paddingTop: 4 }}>
-        <LabeledInput label="Title" value={title} onChangeText={setTitle} placeholder={prettyName(book.name)} />
-        <LabeledInput label="Author" value={author} onChangeText={setAuthor} placeholder="Author" />
-        <LabeledInput label="Narrator" value={narrator} onChangeText={setNarrator} placeholder="Narrator" />
-        <Button label="Save" icon="save-outline" onPress={save} />
-      </View>
-    </Sheet>
-  );
-}
-
-function LabeledInput({ label, value, onChangeText, placeholder }: {
-  label: string; value: string; onChangeText: (v: string) => void; placeholder: string;
-}) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={T.label}>{label}</Text>
-      <Input value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.faint} accessibilityLabel={label}
-        style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
-    </View>
-  );
-}
-
-function AddMagnetSheet({ visible, onClose, token, onAdded }: { visible: boolean; onClose: () => void; token: string; onAdded: (hash?: string) => void }) {
+function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible: boolean; onClose: () => void; token: string; onAdded: (hash?: string) => void; onMeta: (all: Record<string, BookMeta>) => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  // The link's own name shows at once; TorBox lists the bare hash until it has found the torrent.
+  const saveName = async (hash?: string, name?: string) => {
+    if (hash && name) onMeta(await fillMissingMeta({ [hash.toLowerCase()]: parsedDetails(name) }));
+  };
   const add = async () => {
     const v = text.trim();
     if (!/^magnet:\?/i.test(v)) return toast('That doesn’t look like a magnet link', 'err');
     setBusy(true);
-    try { const res = await addMagnet(token, v); toast('Sent to TorBox'); setText(''); onClose(); onAdded(res?.hash); }
+    try { const dn = magnetDisplayName(v); const res = await addMagnet(token, v, dn); await saveName(res?.hash, dn).catch(() => {}); toast('Sent to TorBox'); setText(''); onClose(); onAdded(res?.hash); }
     catch (e: any) { toast(e.message, 'err'); }
     finally { setBusy(false); }
   };
@@ -726,6 +735,7 @@ function AddMagnetSheet({ visible, onClose, token, onAdded }: { visible: boolean
       const bytes = new Uint8Array(await (await fetch(file.uri)).arrayBuffer());
       const t = torrentToMagnet(bytes);
       const res = await addMagnet(token, t.magnet, t.name);
+      await saveName(res?.hash, t.name).catch(() => {});
       toast(`Sent “${t.name || file.name}” to TorBox`); onClose(); onAdded(res?.hash);
     } catch (e: any) {
       toast(/bencode|torrent|unexpected|invalid/i.test(e?.message ?? '') ? 'That file isn’t a valid .torrent' : e?.message ?? 'Could not add that file', 'err');
@@ -771,21 +781,22 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
   onMenu: () => void;
   onRate: (star: number) => void;
 }) {
-  const title = meta.title ?? prettyName(book.name);
+  const title = displayTitle(book.name, meta);
+  const author = displayAuthor(book.name, meta);
   const bits = [title];
-  if (meta.author) bits.push(meta.author);
+  if (author) bits.push(author);
   if (finishedAt) bits.push(`finished ${formatFinishedDate(finishedAt)}`);
   if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
   return (
     <Tap haptic onPress={onOpen} onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: R.lg, backgroundColor: C.surface, marginBottom: 8 }}>
-      <Cover title={book.name} uri={meta.cover} size={56} radius={R.sm} />
+      <Cover title={title} uri={meta.cover} size={56} radius={R.sm} />
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={1} style={[T.title, { fontSize: 15 }]}>{title}</Text>
-        {meta.author || finishedAt ? (
+        {author || finishedAt ? (
           <Text numberOfLines={1} style={T.small}>
-            {[meta.author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
+            {[author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
           </Text>
         ) : null}
         {/* Each star is wider than its glyph, for the finger; pull the row left so the first lines up with the text. */}

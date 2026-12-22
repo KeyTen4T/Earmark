@@ -41,6 +41,24 @@ test('merge: tombstone beats older value, older tombstone loses to newer value',
   assert.equal(gone.meta.h.value, null);
 });
 
+test('meta: detailsSource rides sync, detailsChecked stays device-local', () => {
+  const parsed = parseDoc({ ...emptyDoc(), meta: {
+    h: { value: { title: 'Dune', detailsSource: 'auto', detailsChecked: 123 }, updated: 5 },
+    bad: { value: { title: 'X', detailsSource: 'nonsense' }, updated: 6 },
+  } });
+  assert.equal(parsed.meta.h.value?.detailsSource, 'auto');
+  assert.equal((parsed.meta.h.value as any)?.detailsChecked, undefined); // device-local, never synced
+  assert.equal((parsed.meta.bad.value as any)?.detailsSource, undefined); // only known sources survive
+
+  // A newer automatic match upgrades an older parse (the whole value is last-write-wins).
+  const merged = mergeDocs(
+    mk({ meta: { h: { value: { title: 'Dune', detailsSource: 'parsed' }, updated: 10 } } }),
+    mk({ meta: { h: { value: { title: 'Dune', detailsSource: 'auto' }, updated: 20 } } }),
+  );
+  assert.equal(merged.meta.h.value?.detailsSource, 'auto');
+  assert.equal(mergeDocs(merged, merged).meta.h.value?.detailsSource, 'auto');
+});
+
 test('merge: settings last-write-wins', () => {
   const a = mk({ settings: { value: { rate: 1.5, skipBack: 15, skipForward: 30 }, updated: 100 } });
   const b = mk({ settings: { value: { rate: 2, skipBack: 10, skipForward: 60 }, updated: 200 } });

@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from './fetch-timeout';
+import { formatBytes } from './scrapers/template';
 
 const BASE = 'https://api.torbox.app/v1/api';
 
@@ -25,7 +26,64 @@ const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|wma)$/i;
 export const isAudio = (f: TBFile) => AUDIO_EXT.test(f.name) || !!f.mimetype?.startsWith('audio/');
 export const isReady = (t: TBTorrent) => t.download_finished && t.download_present;
 /** Not ready and not going to be: TorBox gave up on it or dropped it. It needs re-adding or removing. */
-export const isStuck = (t: TBTorrent) => !isReady(t) && /^(expired|incomplete|failed|error)/i.test(t.download_state ?? '');
+export const isStuck = (t: TBTorrent) => !isReady(t) && /^(expired|incomplete|failed|error|reported missing|missing)/i.test(t.download_state ?? '');
+
+// TorBox's download_state is free text; these prefixes are the states seen in the wild.
+// "downloading" is a sentinel: the text is built below from download_speed and eta.
+const PREP_STATES: [prefix: string, text: string][] = [
+  ['metadl', 'Looking for the torrent'],
+  ['checkingresumedata', 'Looking for the torrent'],
+  ['checking', 'Looking for the torrent'],
+  ['queueddl', "Waiting in TorBox's queue"],
+  ['queued', "Waiting in TorBox's queue"],
+  ['forceddl', 'downloading'],
+  ['downloading', 'downloading'],
+  ['stalleddl', 'Nobody is sharing it right now'],
+  ['stalled', 'Nobody is sharing it right now'],
+  ['pauseddl', 'Paused in TorBox'],
+  ['paused', 'Paused in TorBox'],
+  ['uploading', 'Ready'],
+  ['completed', 'Ready'],
+  ['cached', 'Ready'],
+];
+
+function etaText(eta: number): string {
+  const secs = Math.round(eta);
+  if (secs >= 3600) {
+    const h = Math.floor(secs / 3600), m = Math.round((secs % 3600) / 60);
+    return `about ${h} h${m ? ` ${m} min` : ''} left`;
+  }
+  if (secs >= 60) return `about ${Math.round(secs / 60)} min left`;
+  return `about ${secs} sec left`;
+}
+
+// TorBox reports a 100-day eta for a torrent it hasn't found yet; anything this far out is noise.
+const ETA_MAX = 30 * 24 * 3600;
+
+/**
+ * Plain-language status for a torrent in the "Preparing in TorBox" list, plus whether it has
+ * stopped making progress. Unknown states pass through with their first letter capitalised.
+ */
+export function prepStatus(t: TBTorrent, now: number): { text: string; notMoving: boolean } {
+  const state = (t.download_state ?? '').trim();
+  const created = t.created_at ? Date.parse(t.created_at) : NaN;
+  const stale = Number.isFinite(created) && now - created > 30 * 60 * 1000;
+  // One that is waiting its turn or was paused is not moving for a reason, so it isn't called dead.
+  const waiting = !state || /^(?:queued|paused)/i.test(state);
+  const notMoving = stale && !waiting && ((t.progress ?? 0) === 0 || /^stalled/i.test(state));
+  if (notMoving) return { text: 'Not moving. Nobody seems to be sharing this.', notMoving: true };
+
+  const key = state.toLowerCase();
+  const mapped = PREP_STATES.find(([prefix]) => key.startsWith(prefix))?.[1];
+  if (mapped === 'downloading') {
+    const bits = ['Downloading'];
+    if (t.download_speed && t.download_speed > 0) bits.push(`${formatBytes(t.download_speed)}/s`);
+    if (t.eta && t.eta > 0 && t.eta < ETA_MAX) bits.push(etaText(t.eta));
+    return { text: bits.join(' · '), notMoving: false };
+  }
+  const text = mapped ?? (state ? state.charAt(0).toUpperCase() + state.slice(1) : "Waiting in TorBox's queue");
+  return { text, notMoving: false };
+}
 
 export class TorBoxError extends Error {
   /** True when TorBox itself replied with this error, as opposed to not being reachable. */
@@ -103,6 +161,12 @@ export async function addMagnet(token: string, magnet: string, name?: string) {
   return call<{ torrent_id?: number; queued_id?: number; hash: string; name?: string }>(token, '/torrents/createtorrent', { method: 'POST', body });
 }
 
+/** A magnet link for re-adding a torrent by info-hash, with its display name when known. */
+export function magnetForHash(hash: string, name?: string): string {
+  const h = (hash ?? '').trim().toLowerCase();
+  return name ? `magnet:?xt=urn:btih:${h}&dn=${encodeURIComponent(name)}` : `magnet:?xt=urn:btih:${h}`;
+}
+
 /**
  * Asks TorBox to look the torrent up in the swarm. Null when TorBox answered but found nothing at
  * all (an error reply from TorBox counts as that, as it always has); throws (TorBoxError) when TorBox
@@ -142,6 +206,15 @@ export async function deleteTorrent(token: string, torrentId: number) {
       ? 'TorBox had a server error (DATABASE_ERROR). Try again in a minute, or remove it at torbox.app.'
       : e?.message ?? 'TorBox error');
   }
+}
+
+/** Asks TorBox to re-announce a torrent to the trackers, to try to find peers again. */
+export async function reannounceTorrent(token: string, torrentId: number) {
+  await call(token, '/torrents/controltorrent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ torrent_id: torrentId, operation: 'reannounce' }),
+  });
 }
 
 /** Set of hashes TorBox already has cached (instant to add). Best effort: returns empty set on failure. */

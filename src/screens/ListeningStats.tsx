@@ -4,7 +4,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, prettyName } from '../theme';
+import { C, R, T } from '../theme';
+import { displayTitle } from '../book-name';
 import { Sheet, Cover, Empty } from '../components/ui';
 import { loadListeningEstimate, loadListeningLog } from '../storage';
 import { onSyncApplied } from '../sync';
@@ -71,7 +72,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
     return () => { alive = false; off(); };
   }, [visible]);
 
-  const bookInfo = useMemo(() => statsBookInfo(books, meta, prettyName), [books, meta]);
+  const bookInfo = useMemo(() => statsBookInfo(books, meta, (name) => displayTitle(name)), [books, meta]);
 
   const stats = useMemo(() => (log ? listeningStats(log, bookInfo, Date.now(), estimate) : null), [log, bookInfo, estimate]);
   const hasData = (!!log && Object.keys(log).length > 0)

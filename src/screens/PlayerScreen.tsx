@@ -3,7 +3,7 @@ import { View, Text, Modal, FlatList, ScrollView, useWindowDimensions, ActivityI
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, fmtApprox, prettyName } from '../theme';
+import { C, R, T, paletteFor, fmtTime, fmtApprox } from '../theme';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -15,6 +15,8 @@ import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcov
 import { Stars } from '../components/Stars';
 import { ratingAfterTap } from '../shelf';
 import { CoverPicker } from '../components/CoverPicker';
+import { DetailsEditor } from '../components/DetailsEditor';
+import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
 import { readalongTime, readalongSeekTarget } from '../player/seekbase';
@@ -125,7 +127,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'cover' | 'readalong'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong'>(null);
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
   const [hcLink, setHcLink] = useState<HcLink | null | undefined>(undefined);
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
@@ -381,7 +383,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
   if (!p.book) return null;
   const book = p.book;
-  const [c1] = paletteFor(book.name);
+  const [c1] = paletteFor(p.displayTitle);
   // The cover takes whatever height is left once the title, scrubber, controls and buttons are laid
   // out, so the whole player fits on short phone screens.
   const art = Math.max(120, Math.min(width - 64, artBox ? artBox - 16 : height * 0.4, 380));
@@ -454,7 +456,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <View style={{ flex: 1 }}>
         <Text numberOfLines={2} style={[T.h2, { fontSize: 24, letterSpacing: -0.5 }]}>{p.displayTitle}</Text>
         <Text numberOfLines={1} style={[T.body, { marginTop: 4, fontSize: 15 }]}>
-          {p.meta.author ?? hcLink?.authors?.[0] ?? p.chapterName}
+          {displayAuthor(book.name, p.meta) ?? hcLink?.authors?.[0] ?? p.chapterName}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
           <AudioBadges name={book.name} />
@@ -558,8 +560,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <>
           <View style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={() => setSheet('cover')} scaleTo={0.98} accessibilityLabel="Change cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
-                <Cover title={book.name} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} />
+              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="Edit details or cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+                <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} />
               </Tap>
             </Animated.View>
           </View>
@@ -583,8 +585,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           {headerRow(true)}
           <View style={{ alignItems: 'center', marginTop: shortPane ? 2 : 8, marginBottom: shortPane ? 8 : 18 }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={() => setSheet('cover')} scaleTo={0.98} accessibilityLabel="Change cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
-                <Cover title={book.name} uri={p.meta.cover ?? hcLink?.image} size={paneArt} radius={R.lg} />
+              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="Edit details or cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+                <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={paneArt} radius={R.lg} />
               </Tap>
             </Animated.View>
           </View>
@@ -666,7 +668,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Sheet>
 
         <HardcoverLinkSheet visible={sheet === 'hardcover'} onClose={() => { setSheet(null); setStartNewRange(null); }} link={hcLink ?? null}
-          error={hcError} torrentId={p.book.id} hash={p.book.hash} defaultQuery={p.meta.title ?? prettyName(p.book.name)}
+          error={hcError} torrentId={p.book.id} hash={p.book.hash} defaultQuery={p.displayTitle}
           onLink={(l) => { setHcLink(l); if (!l) setNextBook(null); setStartNewRange(null); }}
           chapters={p.chapters} index={p.index} startNew={startNewRange} hasToken={hcOn}
           finishedBook={nextBook ? { title: nextBook.title, rating: nextBook.rating, onRate: rateFinishedBook } : null}
@@ -678,6 +680,13 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         }}
           book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt} />
 
+        <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle}>
+          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+            <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
+            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
+          </View>
+        </Sheet>
+        {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
 
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />

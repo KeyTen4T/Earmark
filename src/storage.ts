@@ -13,7 +13,7 @@ import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { serial } from './write-queue';
-import { fillOnlyMissing } from './meta-fill';
+import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
 import { addListeningLog, mergeListening, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from './listening-log';
@@ -161,13 +161,15 @@ export async function saveEmbeddedChapters(hash: string, fileId: number, chapter
 // user's own 0.5–5 half-star rating, or absent. finished: legacy marker for a book finished before
 // finish dates were stored; cleared when it is un-finished. torrentIds: TorBox torrent ids this
 // info-hash has lived under, kept so listening stats can name a book after its torrent leaves TorBox.
+// detailsSource: where the title came from (absent on records older than this field, which came from
+// Discover or the user). detailsChecked: when the automatic details lookup last ran; device-local.
 // All ride the same meta stamp; a change to torrentIds is a real edit for metaChanged.
-export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number; finished?: boolean; torrentIds?: number[]; torrentName?: string };
+export type BookMeta = { title?: string; author?: string; narrator?: string; cover?: string; coverChecked?: number; finishedAt?: number; rating?: number; finished?: boolean; torrentIds?: number[]; torrentName?: string; detailsSource?: 'discover' | 'auto' | 'parsed' | 'user'; detailsChecked?: number };
 export const loadMeta = () => getJSON<Record<string, BookMeta>>('meta', {});
 export const saveMeta = (hash: string, m: BookMeta) => saveMetaMany({ [hash]: m });
 
-// `coverChecked` is device-local bookkeeping: a change to it alone is not a real edit.
-const metaKey = (m: BookMeta) => { const { coverChecked, ...rest } = m; return JSON.stringify(rest, Object.keys(rest).sort()); };
+// `coverChecked` and `detailsChecked` are device-local bookkeeping: a change to them alone is not a real edit.
+const metaKey = (m: BookMeta) => { const { coverChecked, detailsChecked, ...rest } = m; return JSON.stringify(rest, Object.keys(rest).sort()); };
 const metaChanged = (before: BookMeta | undefined, after: BookMeta) => metaKey(before ?? {}) !== metaKey(after);
 
 /** Merges several books' metadata in one write; returns the full updated map. */
@@ -193,7 +195,12 @@ export async function saveMetaMany(patch: Record<string, BookMeta>) {
  * Fills fields from a background lookup only where the current record still has them missing;
  * changes made while the lookup was in flight are preserved. Returns the full updated map.
  */
-export async function fillMissingMeta(patch: Record<string, BookMeta>) {
+export const fillMissingMeta = (patch: Record<string, BookMeta>) => updateMeta(patch, fillOnlyMissing);
+/** Saves automatic details lookups, by the rules of `applyDetails`. `names`: torrent name by hash. */
+export const saveAutoDetails = (patch: Record<string, BookMeta>, names: Record<string, string>) =>
+  updateMeta(patch, (cur, m, key) => applyDetails(names[key] ?? '', cur, m));
+
+async function updateMeta(patch: Record<string, BookMeta>, apply: (cur: BookMeta | undefined, m: BookMeta, key: string) => BookMeta) {
   return serial(async () => {
     const all = await loadMeta();
     const stamps = await loadStamps();
@@ -202,7 +209,7 @@ export async function fillMissingMeta(patch: Record<string, BookMeta>) {
     for (const [hash, m] of Object.entries(patch)) {
       const key = hash.toLowerCase();
       const before = all[key];
-      const after = fillOnlyMissing(before, m);
+      const after = apply(before, m, key);
       all[key] = after;
       if (metaChanged(before, after)) { stamps.meta[key] = now; changed = true; }
     }

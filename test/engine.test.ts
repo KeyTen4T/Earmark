@@ -30,6 +30,9 @@ import './mp3seek.test.ts';
 import './seekbase.test.ts';
 // Matching an Open Library result to a torrent name before filling in a missing title.
 import './title-match.test.ts';
+// Book details from a torrent name, and TorBox's download states in plain language.
+import './book-name.test.ts';
+import './prep-status.test.ts';
 // Background metadata fill: which fields may still be written, and the Open Library cover query.
 import './meta-fill.test.ts';
 // The library's own search: title, author and narrator matching for the shelf.

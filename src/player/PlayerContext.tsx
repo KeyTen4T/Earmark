@@ -8,7 +8,7 @@ import { fetchEmbeddedChapters } from '../chapters/fetch';
 import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadEmbeddedChapters, saveEmbeddedChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
 import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
-import { prettyName } from '../titles';
+import { displayAuthor, displayTitle, parsedDetails } from '../book-name';
 import { syncProgress } from '../hardcover';
 import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
 import { listeningAdvance, addListening, localDay, type ListenAnchor, type ListeningLog } from '../listening-log';
@@ -393,8 +393,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (c.book.hash && finished !== wasDone) {
       const hash = c.book.hash;
       if (finished) {
-        const patch: BookMeta = { title: prettyName(c.book.name) };
-        if (c.meta.author) patch.author = c.meta.author;
+        const patch = parsedDetails(c.book.name);
         void saveMeta(hash, { finishedAt: now })
           .then(() => fillMissingMeta({ [hash]: patch }))
           .catch(() => {});
@@ -652,8 +651,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (typeof lock === 'function') {
         lock.call(p, true, {
           title: chapterTitle(c.chapters[i]),
-          artist: c.meta.author ?? c.meta.title ?? prettyName(c.book.name),
-          albumTitle: c.meta.title ?? prettyName(c.book.name),
+          artist: displayAuthor(c.book.name, c.meta) ?? displayTitle(c.book.name, c.meta),
+          albumTitle: displayTitle(c.book.name, c.meta),
           artworkUrl: c.meta.cover,
         });
       }
@@ -1094,7 +1093,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     seekBase: s.seekBase, local: s.local, rate: s.rate, error: s.error, sleep: s.sleep,
     skipBack: s.skipBack, skipForward: s.skipForward, seekStep: s.seekStep, surround: s.surround,
     rewindAfterPause: s.rewindAfterPause,
-    displayTitle: s.book ? s.meta.title ?? prettyName(s.book.name) : '',
+    displayTitle: s.book ? displayTitle(s.book.name, s.meta) : '',
     chapterName, chapterIndex, chapterCount, embeddedIndex,
   }), [actions, s.book, s.meta, s.chapters, s.embedded, s.index, s.seekBase, s.local, s.rate, s.error,
     s.sleep, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterIndex, chapterCount]);

@@ -19,7 +19,7 @@ export type ProgressRecord = {
   finished?: boolean;
 };
 
-export type MetaFields = { title?: string; author?: string; narrator?: string; cover?: string; finishedAt?: number; rating?: number; finished?: boolean; torrentIds?: number[]; torrentName?: string };
+export type MetaFields = { title?: string; author?: string; narrator?: string; cover?: string; finishedAt?: number; rating?: number; finished?: boolean; torrentIds?: number[]; torrentName?: string; detailsSource?: 'discover' | 'auto' | 'parsed' | 'user' };
 
 /** Mirrors HcLink in ../hardcover; repeated here so merge stays dependency-free. */
 export type HcLink = {
@@ -143,6 +143,7 @@ function metaFields(v: Record<string, unknown>): MetaFields {
     if (ids.length) out.torrentIds = ids;
   }
   if (typeof v.torrentName === 'string' && v.torrentName) out.torrentName = v.torrentName.slice(0, 300);
+  if (v.detailsSource === 'discover' || v.detailsSource === 'auto' || v.detailsSource === 'parsed' || v.detailsSource === 'user') out.detailsSource = v.detailsSource;
   return out;
 }
 

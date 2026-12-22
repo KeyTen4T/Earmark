@@ -4,7 +4,7 @@
 
 import { chapterList } from './torbox';
 import { sizeWeightedFraction, remainingBookSeconds } from './book-math';
-import { prettyName } from './theme';
+import { displayAuthor, displayTitle } from './book-name';
 import type { TBTorrent } from './torbox';
 import type { DownloadBook } from './downloads/state';
 
@@ -59,7 +59,8 @@ export function bookMetrics(input: {
   const sizes = files.map((f) => f.size);
   const p = input.progress;
   const md = input.meta ?? {};
-  const title = md.title ?? prettyName(book.name);
+  const title = displayTitle(book.name, md);
+  const author = displayAuthor(book.name, md);
   const fraction = p
     ? sizeWeightedFraction(sizes, p.chapterIndex, p.position, p.duration, p.chapterCount, p.finished)
     : 0;
@@ -70,7 +71,7 @@ export function bookMetrics(input: {
   const playing = input.nowPlayingId === book.id;
 
   const bits = [title];
-  if (md.author) bits.push(md.author);
+  if (author) bits.push(author);
   if (finished) bits.push('finished');
   else if (playing) bits.push('now playing');
   else if (p) bits.push(`${Math.round(fraction * 100)}% listened`);
@@ -81,7 +82,7 @@ export function bookMetrics(input: {
     fraction,
     leftSeconds,
     title,
-    author: md.author,
+    author,
     cover: md.cover,
     finished,
     hasProgress: !!p,

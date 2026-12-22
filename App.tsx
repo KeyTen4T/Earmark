@@ -21,11 +21,12 @@ import {
   Progress, BookMeta,
 } from './src/storage';
 import { fillOnlyMissing } from './src/meta-fill';
-import { prettyName } from './src/titles';
+import { isBareHash, parsedDetails } from './src/book-name';
 import { checkForUpdate, startUpdate, clearInstalledUpdates, currentVersion, setKnownUpdate, fetchReleaseNotes } from './src/update';
 import { shouldAutoCheck, summary, notesToBlocks, whatsNewDecision, type NoteBlock } from './src/update-check';
 import { ADD_POLL_MS, NOT_WAITING, awaitAdded, settleAwaited, stillWaiting } from './src/library-poll';
 import { fillMissingCovers } from './src/covers';
+import { fillMissingDetails } from './src/details';
 import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
 import { initDownloads, cachedBooks } from './src/downloads';
@@ -111,6 +112,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       setBooks((prev) => (usedCache && prev.length ? prev : sorted));
       if (!usedCache) setSyncLibrary(sorted);
       setProgress(p); setMeta(m); setLastBookId(s.lastBookId);
+      fillMissingDetails(b, m, setMeta).catch(() => {});
       fillMissingCovers(b, m, setMeta).catch(() => {});
       // Poll while anything is still downloading so it flips to ready on its own.
       if (pollTimer.current) clearTimeout(pollTimer.current);
@@ -220,15 +222,14 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       const base = patch[hash] ?? meta[hash];
       const ids = Array.isArray(base?.torrentIds) ? base!.torrentIds! : [];
       const needsId = !ids.includes(b.id);
-      // The torrent's name is kept in its own field: filling `title` here would stop the cover
-      // lookup from filling the catalogue's title and author, which it only does while title is empty.
-      const needsName = !base?.torrentName;
+      // The torrent's name is kept in its own field: `title` is for the book's real one.
+      const needsName = !base?.torrentName && !isBareHash(b.name, hash);
       const needsLegacyFinish = !!progress[b.id]?.finished
         && !(typeof base?.finishedAt === 'number' && base.finishedAt > 0)
         && base?.finished !== true;
       if (!needsId && !needsName && !needsLegacyFinish) continue;
       let next: BookMeta = { ...(base ?? {}) };
-      if (needsLegacyFinish) next = fillOnlyMissing(base, { title: prettyName(b.name), ...(base?.author ? { author: base.author } : {}) });
+      if (needsLegacyFinish) next = fillOnlyMissing(base, parsedDetails(b.name));
       if (needsName) next = { ...next, torrentName: b.name };
       if (needsId) next = { ...next, torrentIds: [...ids, b.id] };
       if (needsLegacyFinish) next = { ...next, finished: true };

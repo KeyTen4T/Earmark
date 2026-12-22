@@ -173,7 +173,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       if (handoff) {
         setAdding((a) => ({ ...a, [r.id]: 'added' }));
         haptic('bump');
-        if (handoff.hash) await saveMeta(handoff.hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover });
+        if (handoff.hash) await saveMeta(handoff.hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover, detailsSource: 'discover' });
         toast(`Added “${r.title}” · ready now`);
         onAdded(handoff.hash);
         return;
@@ -208,7 +208,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       }
       const res = await addMagnet(token, magnet, r.title);
       const hash = res?.hash ?? known;
-      if (hash) await saveMeta(hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover });
+      if (hash) await saveMeta(hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover, detailsSource: 'discover' });
       setAdding((a) => ({ ...a, [r.id]: 'added' }));
       haptic('bump');
       if (res?.queued_id && !res.torrent_id) toast(`“${r.title}” is queued on TorBox: your download slots are full. It joins the library when it starts.`);

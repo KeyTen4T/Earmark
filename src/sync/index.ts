@@ -217,8 +217,8 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
   }
   for (const [hash, m] of Object.entries(meta)) {
     const key = hash.toLowerCase();
-    const { coverChecked, ...fields } = m;
-    if (!Object.keys(fields).length) continue; // coverChecked alone is device-local bookkeeping, not synced
+    const { coverChecked, detailsChecked, ...fields } = m;
+    if (!Object.keys(fields).length) continue; // these two alone are device-local bookkeeping, not synced
     doc.meta[key] = { value: fields, updated: stampAt(stamps.meta[key]) };
   }
   for (const [hash, updated] of Object.entries(stamps.meta)) if (!(hash in doc.meta)) doc.meta[hash] = { value: null, updated: stampAt(updated) };

@@ -1,11 +1,12 @@
 import { prettyName } from './theme';
+import { displayAuthor } from './book-name';
 
 /** The bits of a book's metadata a library search reads. */
 export type SearchableMeta = { title?: string; author?: string; narrator?: string };
 
 /** Everything a book can be matched on: its title, author, narrator, and the cleaned torrent name. */
 export function libraryHaystack(name: string, meta?: SearchableMeta): string {
-  return [meta?.title, meta?.author, meta?.narrator, prettyName(name ?? '')].filter(Boolean).join(' ').toLowerCase();
+  return [meta?.title, displayAuthor(name ?? '', meta), meta?.narrator, prettyName(name ?? '')].filter(Boolean).join(' ').toLowerCase();
 }
 
 /** True when every word typed appears in the book's title, author, narrator or name (case-insensitive). */

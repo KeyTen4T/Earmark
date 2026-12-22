@@ -68,7 +68,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
       borderWidth: 1, borderColor: C.line, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
     }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 }}>
-        <Cover title={p.book.name} uri={p.meta.cover} size={46} radius={10} />
+        <Cover title={p.displayTitle} uri={p.meta.cover} size={46} radius={10} />
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ color: C.text, fontWeight: '700', fontSize: 14 }}>{p.displayTitle}</Text>
           <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>
@@ -172,7 +172,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
     <FadeIn y={30}>
       <View style={{ height: PLAYER_BAR_HEIGHT, backgroundColor: C.elevated, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: small ? 12 : 18, gap: small ? 12 : 20 }}>
         <Tap onPress={() => onOpen()} scaleTo={0.98} style={{ width: small ? 220 : 280, flexDirection: 'row', alignItems: 'center', gap: small ? 8 : 12 }}>
-          <Cover title={p.book.name} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
+          <Cover title={p.displayTitle} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={{ color: C.text, fontWeight: '700', fontSize: small ? 13 : 14 }}>{p.displayTitle}</Text>
             <Text numberOfLines={1} style={{ color: C.sub, fontSize: small ? 11 : 12, marginTop: small ? 2 : 3 }}>{p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : p.chapterName}</Text>

@@ -1,12 +1,12 @@
-// Covers for library books: an automatic Open Library lookup for books that weren't added
-// through Discover (and so have no remembered cover), plus the sources the cover picker searches.
+// Covers for library books: an automatic Open Library lookup for books that still have none once
+// their details are known (details.ts brings one along when it finds the book), plus the sources the cover picker searches.
 // Docs: https://openlibrary.org/dev/docs/api/search · https://performance-partners.apple.com/search-api
 import type { TBTorrent } from './torbox';
 import { BookMeta, fillMissingMeta } from './storage';
 import { fetchWithTimeout } from './fetch-timeout';
 import { getHcToken, searchBooks } from './hardcover';
-import { matchTitle } from './title-match';
-import { coverQuery } from './meta-fill';
+import { coverQuery, needsDetails } from './meta-fill';
+import { isBareHash } from './book-name';
 export { coverQuery };
 
 const RETRY_MS = 7 * 24 * 3600 * 1000; // re-try books with no match after a week
@@ -19,10 +19,10 @@ async function getJSON(url: string) {
 }
 const olCover = (id: number) => `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
 
-type OlDoc = { title?: string; author_name?: string[]; cover_i?: number };
+type OlDoc = { cover_i?: number };
 
 async function lookup(query: string): Promise<OlDoc[]> {
-  const json = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=5&fields=cover_i,title,author_name`);
+  const json = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=5&fields=cover_i`);
   return (json.docs as OlDoc[] | undefined) ?? [];
 }
 
@@ -77,9 +77,8 @@ const hardcover: CoverSource = {
 export const COVER_SOURCES = [apple, openLibrary, hardcover];
 
 /**
- * Looks up covers — and, for a book with no remembered title, a matching title/author — a few at a
- * time. Results (including "no match") are saved so each book is only searched once; onFound is called
- * once with everything new. Existing title/author/cover values are never overwritten.
+ * Looks up covers a few at a time. Results (including "no match") are saved so each book is only
+ * searched once; onFound is called once with everything new. An existing cover is never overwritten.
  */
 export async function fillMissingCovers(
   books: TBTorrent[], meta: Record<string, BookMeta>, onFound: (found: Record<string, BookMeta>) => void,
@@ -88,10 +87,10 @@ export async function fillMissingCovers(
   const todo = books.filter((b) => {
     const m = b.hash ? meta[b.hash.toLowerCase()] : undefined;
     if (!b.hash || inFlight.has(b.hash.toLowerCase())) return false;
-    // cover === '' means the user removed it in the picker: leave it alone.
-    const wantsCover = m?.cover === undefined;
-    const wantsTitle = !m?.title;
-    return (wantsCover || wantsTitle) && !(m?.coverChecked && now - m.coverChecked < RETRY_MS);
+    // cover === '' means the user removed it in the picker: leave it alone. A book whose details are
+    // still to be looked up waits for those, so nothing is searched twice.
+    if (!m?.title && isBareHash(b.name, b.hash)) return false; // nothing to search by yet
+    return m?.cover === undefined && !(m?.coverChecked && now - m.coverChecked < RETRY_MS) && !needsDetails(b.name, b.hash, m, now);
   });
   if (!todo.length) return;
   todo.forEach((b) => inFlight.add(b.hash.toLowerCase()));
@@ -105,22 +104,9 @@ export async function fillMissingCovers(
       const q = coverQuery(existing.title ? `${existing.title} ${existing.author ?? ''}` : b.name);
       try {
         const docs = q ? await lookup(q) : [];
-        const entry: BookMeta = {};
-        if (existing.cover === undefined) {
-          const coverId = docs.find((d) => d.cover_i)?.cover_i;
-          if (coverId) entry.cover = olCover(coverId);
-        }
-        let titleFilled = false;
-        if (!existing.title) {
-          const match = matchTitle(b.name, docs.filter((d) => d.title).map((d) => ({ title: d.title!, author: d.author_name?.[0] })));
-          if (match) {
-            entry.title = match.title;
-            titleFilled = true;
-            if (!existing.author && match.author) entry.author = match.author;
-          }
-        }
-        // A lookup that didn't fill everything it was asked for waits a week before trying again.
-        if ((existing.cover === undefined && !entry.cover) || (!titleFilled && !existing.title)) entry.coverChecked = now;
+        const coverId = docs.find((d) => d.cover_i)?.cover_i;
+        // A lookup that found nothing waits a week before trying again.
+        const entry: BookMeta = coverId ? { cover: olCover(coverId) } : { coverChecked: now };
         found[hash] = entry;
       } catch {
         // Network trouble: leave it unmarked so the next refresh tries again.

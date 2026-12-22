@@ -14,6 +14,22 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: book details** (branch `book-details`, 22 Dec). Run in a browser against a fake TorBox
+  and the real Apple Books and Open Library; not run on a phone, a TV or in Electron, and TorBox's
+  reannounce and re-add have never been called for real.
+  - `src/book-name.ts` parses title, author and narrator from a torrent name and holds the display
+    helpers (`displayTitle`, `displayAuthor`); use those, not `meta.title ?? prettyName(...)`.
+    `src/title-match.ts` accepts a catalogue result only when its title is a whole part of the name and
+    the author's surname is there too, so "Dune Messiah" is never labelled "Dune".
+  - `BookMeta.detailsSource` (synced) says where a title came from. `src/details.ts` looks up books whose
+    title is missing or only `parsed`, weekly; `applyDetails` in `src/meta-fill.ts` never touches a title
+    someone chose, including one an older version synced without a source. `detailsChecked` is device-local.
+    An author or narrator saved as `''` means cleared by the user; absent means never set.
+  - Edit details (`DetailsEditor.tsx`) searches the catalogues, from the Library menu and from a tap on
+    the player's cover. "Preparing in TorBox" uses `prepStatus` (`src/torbox.ts`), and its cards open the
+    book menu with Try again; an unavailable torrent has Add again.
+  - The fallback cover lookup (`src/covers.ts`) still takes Open Library's first cover without checking
+    the title, so an unmatched book can get a wrong cover. It did so before this change too.
 - **Current release: 1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
   pieces, and Hardcover progress no longer re-uploads the sync document. Details and what was run are
   in `tools/readalong/STATUS.md` (18 Dec). The tool was run for real on the laptop GPU (final anchors

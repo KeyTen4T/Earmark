@@ -10,7 +10,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, prettyName } from '../theme';
+import { C, R, T } from '../theme';
+import { displayTitle } from '../book-name';
 import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
 import { chapterTitle, type TBTorrent, type TBFile } from '../torbox';
@@ -53,7 +54,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
 }) {
   const bridge = readalongBridge();
   const jobState = useReadalongJob();
-  const title = (meta.title ?? '').trim() || prettyName(book.name);
+  const title = displayTitle(book.name, meta);
   const currentFile = chapters[index];
 
   const [status, setStatus] = useState<ReadalongStatus | null>(null);
