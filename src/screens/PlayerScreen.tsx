@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Modal, FlatList, ScrollView, useWindowDimensions, ActivityIndicator, Image, Animated, Platform, AppState } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtTime, fmtApprox, bookFont, accentWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
@@ -43,6 +44,9 @@ import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
 import { CarMode } from './CarMode';
 import type { PlayerBarSheet } from '../components/Chrome';
+
+/** Its own tag, so leaving car mode does not end it, nor the other way round. */
+const READING_AWAKE_TAG = 'earmark-read-along';
 
 const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const SLEEP = [5, 15, 30, 45, 60, 90];
@@ -346,6 +350,14 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // In the single column, reading puts the text above a compacted controls block. Never true in the
   // desktop two-pane split (that pane renders `controls(true)`, always full size).
   const reading = showText && !!readalongRecord;
+  // Nobody touches the screen while reading along, so the phone would go to sleep mid-page. Only while the book
+  // plays: a paused one left open lets the screen turn off as usual.
+  const keepAwake = visible && (reading || showingText) && t.playing;
+  useEffect(() => {
+    if (!keepAwake) return;
+    activateKeepAwakeAsync(READING_AWAKE_TAG).catch(() => {});
+    return () => { deactivateKeepAwake(READING_AWAKE_TAG).catch(() => {}); };
+  }, [keepAwake]);
   // Immersive reading is eligible only in the full player, with the text showing and no sheet open.
   // Car mode is a separate full-screen layer, so the fade is suspended while it is up. Not on a TV:
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends

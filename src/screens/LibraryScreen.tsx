@@ -274,12 +274,11 @@ export function LibraryScreen(props: {
     ? remainingBookSeconds(heroSizes, progress[hero.id].chapterIndex, progress[hero.id].position, progress[hero.id].duration, progress[hero.id].chapterCount)
     : null;
 
-  // "Chapter 1 of 1" says nothing, so a one-file book only gets the time left.
+  // The time left leads, as it says more than the chapter does. "Chapter 1 of 1" says nothing, so a one-file
+  // book only gets the time left.
   const heroProgress = hero && progress[hero.id];
-  const heroLine = [
-    !heroProgress ? 'Not started' : heroProgress.chapterCount > 1 ? `Chapter ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '',
-    heroLeft != null ? `About ${fmtApprox(heroLeft)} left` : '',
-  ].filter(Boolean).join(' · ');
+  const heroChapter = heroProgress && heroProgress.chapterCount > 1 ? `Chapter ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '';
+  const heroTime = !heroProgress ? 'Not started' : heroLeft != null ? `About ${fmtApprox(heroLeft)} left` : '';
 
   const filtered = useMemo(() => ready.filter((b) => {
     const p = progress[b.id];
@@ -421,9 +420,26 @@ export function LibraryScreen(props: {
   const loaded = props.loaded;
   const nothing = books.length === 0 && props.readElsewhere.length === 0 && goneFinished.length === 0;
 
+  const heroBar = hero && (
+    <View style={{ gap: 7 }}>
+      <Bar value={bookFraction(progress[hero.id], heroSizes)} />
+      {heroTime || heroChapter ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+          <Text numberOfLines={1} style={[T.small, { color: C.text, fontWeight: '700', flexShrink: 0 }]}>{heroTime}</Text>
+          <Text numberOfLines={1} style={[T.small, { color: ON_COVER, flexShrink: 1 }]}>{heroChapter}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+  const heroMenu = hero && (
+    <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${titleOf(hero)}`} style={{ padding: 6 }}>
+      <Ionicons name="ellipsis-horizontal" size={20} color={ON_COVER} />
+    </Tap>
+  );
+
   const header = !loaded ? (
     <View style={{ paddingHorizontal: 20 }}>
-      <Skeleton height={148} radius={R.xl} style={{ marginBottom: 26 }} />
+      <Skeleton height={wide ? 148 : 230} radius={R.xl} style={{ marginBottom: 26 }} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={col} height={col} style={{ marginBottom: 8 }} />)}
       </View>
@@ -435,29 +451,28 @@ export function LibraryScreen(props: {
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
           accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
           style={{ marginHorizontal: 20, borderRadius: R.xl, overflow: 'hidden', marginBottom: 26, maxWidth: 640 }}>
-          <View style={{ padding: 18, flexDirection: 'row', gap: 16 }}>
-            <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
-              fallback={<LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
-            <Cover title={titleOf(hero)} uri={m(hero).cover} size={112} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
-            <View style={{ flex: 1, justifyContent: 'space-between' }}>
-              <View>
-                <Text style={[T.label, { color: 'rgba(255,255,255,0.7)' }]}>Continue listening</Text>
-                <Text numberOfLines={2} style={[T.h2, bookFont(20), { marginTop: 6 }]}>{titleOf(hero)}</Text>
-                <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
-                {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 2, color: ON_COVER }]}>{authorOf(hero)}</Text> : null}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Bar value={bookFraction(progress[hero.id], heroSizes)} />
-                  {heroLine ? <Text numberOfLines={1} style={[T.small, { color: ON_COVER }]}>{heroLine}</Text> : null}
+          <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
+            fallback={<LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
+          {/* On a phone the cover is large and the progress has a row of its own. A desktop window and a TV are
+              short, so there the progress sits beside a smaller cover, under the title. */}
+          <View style={{ padding: wide ? 18 : 16, gap: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 16 }}>
+              <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
+              <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
+                <View style={wide ? { paddingRight: 28 } : undefined}>
+                  <Text numberOfLines={wide ? 2 : 3} style={[T.h2, bookFont(wide ? 20 : 19)]}>{titleOf(hero)}</Text>
+                  {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 3, color: ON_COVER }]}>{authorOf(hero)}</Text> : null}
+                  <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
                 </View>
-                <HeroPlayPill bookId={hero.id} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                  {wide ? <View style={{ flex: 1 }}>{heroBar}</View> : null}
+                  <HeroPlayPill bookId={hero.id} />
+                  {wide ? null : heroMenu}
+                </View>
               </View>
             </View>
-            <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${titleOf(hero)}`}
-              style={{ position: 'absolute', top: 6, right: 6, padding: 6 }}>
-              <Ionicons name="ellipsis-horizontal" size={18} color={ON_COVER} />
-            </Tap>
+            {wide ? null : heroBar}
+            {wide ? <View style={{ position: 'absolute', top: 6, right: 6 }}>{heroMenu}</View> : null}
           </View>
         </Tap>
         </FadeIn>
