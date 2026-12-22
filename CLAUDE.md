@@ -20,6 +20,15 @@ in the private `KeyTen4T/Earmark-private`.
   player's bar and the sheet (also in the cover menu). It sends the last 14,000 characters before the spot,
   with the quiz's margins, drops lines whose quote is not in them, and a second request checks the rest.
   Needs a read-along for the current file.
+- **Not released: the desktop app updates itself** (branch `desktop-updates`, on top of `previously-on`, 22 Dec).
+  `desktop/updater.js` (main process, no electron imports) finds the release, checks GitHub's SHA-256 and
+  installs: .deb through `pkexec apt-get`, AppImage in place. The page can only start, cancel and restart.
+  From source it still opens the release page. A pretend 1.3.26 updated to the real 1.3.27 and restarted, the
+  .deb with a stand-in for `pkexec`: the real password prompt has not been used, and the AppImage's restart
+  was not seen. Works from the first release that contains it, so that one is still a manual install.
+  - Testing Electron here: never `--ozone-platform=headless` (it crashes, and the crash dumps bog the computer
+    down). One copy at a time, in a minimised `Xephyr`, under `prlimit --core=1`, with
+    `--remote-debugging-port=0` (a restarted copy inherits a fixed port and cannot be reached).
 - **Current release: 1.3.27** (22 Dec): clips and notes, the year in review, Catch me up, books of a series
   finishing one by one, and covers on the Finished shelf (the four entries below). Installed on the
   Pixel 7, where it opens; which features the user tried there is not known. Not run on a TV.

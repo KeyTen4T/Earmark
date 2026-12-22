@@ -147,7 +147,13 @@ ipcMain.handle('update:start', () => { void updater.start(); });
 ipcMain.handle('update:cancel', () => updater.cancel());
 ipcMain.handle('update:restart', () => {
   if (updater.state().phase !== 'ready') return;
-  app.relaunch({ execPath: RUNNING, args: process.argv.slice(1) });
+  // Not app.relaunch: its helper lives inside the AppImage, which is unmounted as this process ends.
+  // The new copy waits for this one to be gone, so the two never have the saved data open together.
+  app.once('quit', () => {
+    const { APPIMAGE, APPDIR, ARGV0, OWD, ...env } = process.env;
+    spawn('/bin/sh', ['-c', 'pid=$1; shift; i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; exec "$@"',
+      'earmark-restart', String(process.pid), RUNNING, ...process.argv.slice(1)], { detached: true, stdio: 'ignore', cwd: app.getPath('home'), env }).unref();
+  });
   app.quit();
 });
 
