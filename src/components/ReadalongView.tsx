@@ -42,7 +42,7 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onManage, chromeHidden = false, canSeek, onChipTouch }: {
+export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
@@ -51,6 +51,8 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
   clock: PositionClock;
   onSeek: (seconds: number) => void;
   onManage?: () => void;
+  /** "Who's this again?" for a paragraph, given the one being read: held, right-clicked, or the header button. */
+  onWho?: (para: number, current: number) => void;
   /** Immersive reading: collapse this view's own header row and the mismatch banner. */
   chromeHidden?: boolean;
   /** Consulted before a paragraph tap seeks; returns false for the tap that reveals the chrome. */
@@ -385,6 +387,13 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
     onSeek(t);
   }, [source, record, fileId, onSeek, canSeek]);
 
+  // Kept in a ref so the memoised rows do not re-render when the player does.
+  const onWhoRef = useRef(onWho); onWhoRef.current = onWho;
+  const askWho = useCallback((index: number) => {
+    // Without timing for this spot there is no telling what has been heard.
+    if (currentRef.current) onWhoRef.current?.(index, currentRef.current.para);
+  }, []);
+
   const noText = !!source && source.paragraphs.length === 0;
   // The chip shows once the reader has scrolled away from the paragraph being read.
   const showChip = !follow && current && phase === 'ready';
@@ -420,6 +429,15 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
               {showChip ? <View onTouchStart={onChipTouch}>{chip}</View> : null}
             </View>
+            {onWho && current && phase === 'ready' ? (
+              <Tap onPress={() => askWho(current.para)} scaleTo={0.94} hitSlop={8} accessibilityLabel="Who’s speaking, and who’s here" style={{
+                flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: R.pill, marginRight: onManage ? 14 : 0,
+                backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
+              }}>
+                <Ionicons name="people-outline" size={13} color={C.sub} />
+                <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, fontWeight: '700' }}>Who’s who</Text>
+              </Tap>
+            ) : null}
             {onManage ? (
               <Tap onPress={onManage} scaleTo={0.94} hitSlop={8} accessibilityLabel="Manage read-along" style={{
                 width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
@@ -496,7 +514,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
             extraData={current?.para} // rows only re-render for the highlight when this changes
             CellRendererComponent={WindowCell}
             renderItem={({ item }) => (
-              <Paragraph text={item.text} index={item.index} current={item.index === current?.para} onPress={onParagraph} />
+              <Paragraph text={item.text} index={item.index} current={item.index === current?.para} onPress={onParagraph} onWho={askWho} />
             )}
             onLayout={onListLayout}
             onContentSizeChange={onContentSizeChange}
@@ -524,11 +542,11 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
   );
 }
 
-const Paragraph = React.memo(function Paragraph({ text, index, current, onPress }: {
-  text: string; index: number; current: boolean; onPress: (index: number) => void;
+const Paragraph = React.memo(function Paragraph({ text, index, current, onPress, onWho }: {
+  text: string; index: number; current: boolean; onPress: (index: number) => void; onWho: (index: number) => void;
 }) {
   return (
-    <Tap onPress={() => onPress(index)} scaleTo={1} style={{ paddingVertical: 7, paddingHorizontal: 2 }}>
+    <Tap onPress={() => onPress(index)} onMenu={() => onWho(index)} scaleTo={1} style={{ paddingVertical: 7, paddingHorizontal: 2 }}>
       <Text
         style={{
           fontFamily: SERIF,

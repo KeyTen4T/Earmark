@@ -18,6 +18,8 @@ import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
 import { PreviouslyBar, PreviouslySheet } from '../components/PreviouslySheet';
+import { WhoSheet } from '../components/WhoSheet';
+import type { WhoSpot } from '../whos-this-source';
 import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
@@ -130,7 +132,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'who'>(null);
+  const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
@@ -426,6 +429,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       }}
       onSeek={(seconds) => p.seek(readalongSeekTarget(raSeek, raModel, seconds))}
       onManage={(readalong || serverReady) ? () => setSheet('readalong') : undefined}
+      onWho={(para, current) => { setWhoSpot({ fileId: p.chapters[p.index]?.id ?? -1, para, current }); setSheet('who'); }}
       chromeHidden={chromeCollapsed}
       canSeek={canSeek}
       onChipTouch={onChipTouch}
@@ -710,6 +714,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
+        {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />

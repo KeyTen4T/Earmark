@@ -421,3 +421,5 @@ import './clips.test.ts';
 import './previously.test.ts';
 // The desktop app updating itself.
 import './desktop-updater.test.ts';
+// Who's this again?: what may be sent, unclear speakers, and the passages behind a reminder.
+import './whos-this.test.ts';

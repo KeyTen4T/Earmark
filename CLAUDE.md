@@ -11,13 +11,13 @@ read-along work.
 
 - **Current release: 1.3.28** (versionCode 37): "Previously on…" recaps and a desktop app that updates
   itself. Installed on the user's Pixel 7 and desktop PC (.deb); the user says it opens on both.
-- Nothing is half-built. Start new work on a new branch from `main`.
+- **On branch `whos-this`, not released**: "Who's this again?" (see the history). Next: the user tries about ten
+  tricky lines with their real key, then it can be released. Other work starts on a new branch from `main`.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
 **Ideas suggested to the user, none chosen yet**: ask what they want first.
-- "Who's this again?": tap a name in the read-along for a reminder that uses only what was already heard.
 - Old clips resurfacing now and then.
 - One simple weekly listening goal. (Broader achievements were discussed; the quiz and the year in review
   were built instead.)

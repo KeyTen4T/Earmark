@@ -14,6 +14,18 @@ in the private `KeyTen4T/Earmark-private`.
 - **Current release: 1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
   Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
   runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.
+- **Unreleased, branch `whos-this`: Who's this again?** (22 Dec). Run in a browser (desktop and phone size)
+  against a fake Groq; not on a phone or TV, and accuracy with a real model is not known. Hold (right-click on
+  desktop) a read-along paragraph, or press Who's who, for who speaks and who is there; tapping a person fetches
+  a reminder. `src/whos-this.ts` (pure), `whos-this-source.ts` (spot, saved answers), `WhoSheet.tsx`.
+  - Text up to and including the paragraph being read may be sent: it is on the screen, so the quiz's margins
+    are not used. A paragraph further on is refused. Names must be in the text that was sent.
+  - The speaker comes from about 5,700 characters around the paragraph; the smaller Groq model then picks from the
+    same text without being told the answer. If they differ or it is unclear, 13,000 characters are tried once.
+  - A reminder uses at most 10,000 characters of whole stretches: first, latest and busiest ones in between.
+  - Answers are kept until the app closes, never shown to someone who has gone back. Resuming rewinds a little,
+    so `settleSpot` keeps the spot that was already allowed.
+  - Without a key it lists nearby names with their first and latest sentence.
 - **1.3.28, Previously on…** (22 Dec). Run in a browser against a fake Groq;
   recap quality with a real model is not known. `src/away.ts` (when it is offered: two days or more since the
   book's saved progress, in memory only) and `src/previously.ts` are pure; `PreviouslySheet.tsx` has the
