@@ -19,7 +19,7 @@ import {
   loadEbookSearchUrl, saveEbookSearchUrl,
   saveDismissedUpdate, loadRemovedReadElsewhere,
 } from '../storage';
-import { checkForUpdate, startUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
+import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
 import { testServer, normalizeServerUrl } from '../readalong/server';
@@ -252,7 +252,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
       if (!newer) { toast(`Earmark ${currentVersion()} is the latest version`); return; }
       setKnownUpdate(release);
       const body = `${summary(release.notes, 6)}\nYou have ${currentVersion()}.`;
-      if (await confirmAction(`Earmark ${release.version} is available`, body, Platform.OS === 'android' ? 'Update' : 'Download')) startUpdate(release);
+      if (await confirmAction(`Earmark ${release.version} is available`, body, updatesInApp() ? 'Update' : 'Download')) startUpdate(release);
       else await saveDismissedUpdate(release.version);
     } catch (e: any) {
       toast(e.message ?? 'Could not check for updates', 'err');
@@ -442,6 +442,10 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
             <UpdateStatus install={installState} release={known}
               onRetry={() => { if (known) startUpdate(known); }}
               onCancel={cancelUpdate}
+              onRestart={() => {
+                if (player.isPlaying()) player.toggle(); // pausing saves the spot
+                setTimeout(restartToUpdate, 500);
+              }}
               onOpenPage={() => { if (known) void Linking.openURL(known.pageUrl); }} />
           )}
         </Section>
@@ -493,10 +497,10 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
   );
 }
 
-/** The live state of an in-app Android update, shown under the Updates row. */
-function UpdateStatus({ install, release, onRetry, onCancel, onOpenPage }: {
+/** The live state of an in-app update, shown under the Updates row. */
+function UpdateStatus({ install, release, onRetry, onCancel, onRestart, onOpenPage }: {
   install: InstallState; release: Release | null;
-  onRetry: () => void; onCancel: () => void; onOpenPage: () => void;
+  onRetry: () => void; onCancel: () => void; onRestart: () => void; onOpenPage: () => void;
 }) {
   if (install.phase === 'failed') {
     return (
@@ -506,6 +510,14 @@ function UpdateStatus({ install, release, onRetry, onCancel, onOpenPage }: {
           <Button kind="ghost" label="Try again" icon="refresh" onPress={onRetry} disabled={!release} style={{ flex: 1 }} />
           <Button kind="ghost" label="Open release page" icon="open-outline" onPress={onOpenPage} disabled={!release} style={{ flex: 1 }} />
         </View>
+      </View>
+    );
+  }
+  if (install.phase === 'ready') {
+    return (
+      <View style={{ padding: 14, gap: 10 }}>
+        <Text style={T.body}>{`Earmark ${install.version} is installed.`}</Text>
+        <Button label="Restart Earmark" icon="refresh" onPress={onRestart} />
       </View>
     );
   }
@@ -522,7 +534,7 @@ function UpdateStatus({ install, release, onRetry, onCancel, onOpenPage }: {
   }
   return (
     <View style={{ padding: 14, gap: 10 }}>
-      <Text style={T.body}>{install.phase === 'verifying' ? `Verifying ${name}…` : `Opening the installer for ${name}…`}</Text>
+      <Text style={T.body}>{install.phase === 'verifying' ? `Verifying ${name}…` : Platform.OS === 'web' ? `Installing ${name}… Your computer may ask for your password.` : `Opening the installer for ${name}…`}</Text>
       <ActivityIndicator color={C.accent} />
       {install.phase === 'verifying' && <Button kind="ghost" label="Cancel" icon="close" onPress={onCancel} />}
     </View>

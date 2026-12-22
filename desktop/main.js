@@ -5,7 +5,9 @@ const { app, BrowserWindow, protocol, net, shell, ipcMain, safeStorage, session 
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const { spawn } = require('node:child_process');
 const readalong = require('./readalong');
+const { createUpdater, installKind } = require('./updater');
 
 const WEB_ROOT = path.join(__dirname, 'web');
 const ORIGIN = 'app://earmark';
@@ -117,6 +119,38 @@ ipcMain.handle('readalong:cancel', () => {
   return true;
 });
 
+// ---- Updates: see updater.js ----
+// Taken now, because once the package is replaced Linux reports the running file as deleted.
+const RUNNING = process.env.APPIMAGE || process.execPath;
+const can = (file, mode) => { try { fs.accessSync(file, mode); return true; } catch { return false; } };
+const updateKind = installKind({
+  packaged: app.isPackaged, execPath: process.execPath, appImage: process.env.APPIMAGE,
+  exists: (f) => can(f, fs.constants.X_OK), writable: (f) => can(f, fs.constants.W_OK),
+});
+const updater = createUpdater({
+  kind: updateKind,
+  version: app.getVersion(),
+  dir: path.join(app.getPath('userData'), 'updates'),
+  appImage: process.env.APPIMAGE,
+  fetch: (url, init) => net.fetch(url, init),
+  run: (cmd, args) => new Promise((done) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+    child.on('error', () => done({ code: 127, stderr }));
+    child.on('close', (code) => done({ code: code ?? 1, stderr }));
+  }),
+  onState: (s) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('update:state', s); },
+});
+ipcMain.handle('update:kind', () => updateKind);
+ipcMain.handle('update:start', () => { void updater.start(); });
+ipcMain.handle('update:cancel', () => updater.cancel());
+ipcMain.handle('update:restart', () => {
+  if (updater.state().phase !== 'ready') return;
+  app.relaunch({ execPath: RUNNING, args: process.argv.slice(1) });
+  app.quit();
+});
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 400, minHeight: 640,
@@ -164,6 +198,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  try { updater.clear(); } catch { /* a leftover download is only wasted space */ }
   // Some sources turn away anything that doesn't look like an ordinary browser.
   session.defaultSession.setUserAgent(session.defaultSession.getUserAgent().replace(/\s(Electron|Earmark|earmark-desktop)\/\S+/gi, ''));
 

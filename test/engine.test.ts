@@ -419,3 +419,5 @@ import './year-fun.test.ts';
 import './clips.test.ts';
 // Previously on…: when it is offered, what is sent, and what survives the checks.
 import './previously.test.ts';
+// The desktop app updating itself.
+import './desktop-updater.test.ts';

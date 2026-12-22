@@ -23,7 +23,7 @@ import {
 } from './src/storage';
 import { fillOnlyMissing } from './src/meta-fill';
 import { isBareHash, parsedDetails } from './src/book-name';
-import { checkForUpdate, startUpdate, clearInstalledUpdates, currentVersion, setKnownUpdate, fetchReleaseNotes } from './src/update';
+import { checkForUpdate, startUpdate, updatesInApp, clearInstalledUpdates, currentVersion, setKnownUpdate, fetchReleaseNotes } from './src/update';
 import { shouldAutoCheck, summary, notesToBlocks, whatsNewDecision, type NoteBlock } from './src/update-check';
 import { ADD_POLL_MS, NOT_WAITING, awaitAdded, settleAwaited, stillWaiting } from './src/library-poll';
 import { fillMissingCovers } from './src/covers';
@@ -183,7 +183,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
         setKnownUpdate(release);
         if ((await loadDismissedUpdate()) === release.version) return;
         const body = `${summary(release.notes, 6)}\nYou have ${currentVersion()}.`;
-        if (await confirmAction(`Earmark ${release.version} is available`, body, Platform.OS === 'android' ? 'Update' : 'Download')) {
+        if (await confirmAction(`Earmark ${release.version} is available`, body, updatesInApp() ? 'Update' : 'Download')) {
           if (startUpdate(release)) toast('Downloading the update…'); // the install module reports any failure
         } else await saveDismissedUpdate(release.version);
       } catch { /* a failed check is silent */ }

@@ -1,16 +1,17 @@
-// The pure half of the in-app Android update: the installer's state, its progress maths, the cache
+// The pure half of the in-app Android update (the desktop's is desktop/updater.js, same states): the installer's state, its progress maths, the cache
 // file name, the APK sanity check and the decision made when the installer activity returns. The
 // platform calls (download, file system, IntentLauncher) are injected, so the controller's sequence
 // is unit-tested with fakes (test/update-install.test.ts). Deliberately free of React Native and
 // Expo imports.
 import { compareVersions, type Release } from './update-check';
 
-/** Where the Android updater is: fetching the APK, checking it, or handing it to the installer. */
+/** Where the updater is. `ready` is the desktop's: installed, and running after a restart. */
 export type InstallState =
   | { phase: 'idle' }
   | { phase: 'downloading'; received: number; total: number }
   | { phase: 'verifying' }
   | { phase: 'installing' }
+  | { phase: 'ready'; version: string }
   | { phase: 'failed'; message: string };
 
 export const IDLE: InstallState = { phase: 'idle' };

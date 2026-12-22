@@ -10,6 +10,14 @@ contextBridge.exposeInMainWorld('earmarkDesktop', {
   },
   // A PNG of part of this window, for saving the year in review.
   capture: (rect) => ipcRenderer.invoke('window:capture', rect),
+  // Updating the app in place. `kind` is null where it can't, e.g. when run from source.
+  update: {
+    kind: () => ipcRenderer.invoke('update:kind'),
+    start: () => ipcRenderer.invoke('update:start'),
+    cancel: () => ipcRenderer.invoke('update:cancel'),
+    restart: () => ipcRenderer.invoke('update:restart'),
+    onState: (cb) => { ipcRenderer.on('update:state', (_e, state) => cb(state)); },
+  },
   readalong: {
     status: () => ipcRenderer.invoke('readalong:status'),
     readEpub: (hash) => ipcRenderer.invoke('readalong:readEpub', hash),
