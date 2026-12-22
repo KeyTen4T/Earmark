@@ -15,7 +15,8 @@ in the private `KeyTen4T/Earmark-private`.
   Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
   runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.
 - **Unreleased, branch `whos-this`: Who's this again?** (22 Dec). Run in a browser (desktop and phone size)
-  against a fake Groq; not on a phone or TV, and accuracy with a real model is not known. Hold (right-click on
+  against a fake Groq; then the user tried it on the desktop and the Pixel 7 (Groq) and says it works. Very slow
+  with a Gemini key, not fixed. Not seen on a TV. Hold (right-click on
   desktop) a read-along paragraph, or press Who's who, for who speaks and who is there; tapping a person fetches
   a reminder. `src/whos-this.ts` (pure), `whos-this-source.ts` (spot, saved answers), `WhoSheet.tsx`.
   - Text up to and including the paragraph being read may be sent: it is on the screen, so the quiz's margins

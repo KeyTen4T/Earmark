@@ -11,8 +11,12 @@ read-along work.
 
 - **Current release: 1.3.28** (versionCode 37): "Previously on…" recaps and a desktop app that updates
   itself. Installed on the user's Pixel 7 and desktop PC (.deb); the user says it opens on both.
-- **On branch `whos-this`, not released**: "Who's this again?" (see the history). Next: the user tries about ten
-  tricky lines with their real key, then it can be released. Other work starts on a new branch from `main`.
+- **Finished on branch `whos-this`, not merged or released**: "Who's this again?" (see the history). The user says
+  it works on the desktop and, with a Groq key, on the Pixel 7, which has this build (still called 1.3.28).
+  Meant for 1.3.29; ask before merging or releasing. Until it is merged, start new work from `whos-this`.
+- **Open: slow with a Gemini key.** The user found Who's who very slow with Gemini and immediate with Groq. Likely
+  cause, not confirmed: `askJson` (`src/recommend.ts`) sends Gemini no thinking limit, and `pickModel` gives it no
+  light model for the check. Look up the current settings per model first: a wrong one may fail the request.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
@@ -23,6 +27,7 @@ completely free to run (no paid services; AI features use the user's own free ke
   were built instead.)
 
 **Not yet seen for real**
+- Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The desktop updater's first real update: it will be the one after 1.3.28.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
@@ -92,7 +97,7 @@ files are registered in `test/engine.test.ts`.
 
 - Desktop: `npm run desktop` (run from source), `npm run desktop:dist` (.deb and AppImage in
   `desktop/dist/`).
-- Android APK: `npm run apk:local` → `android/app/build/outputs/apk/release/app-release.apk`.
+- Android APK: `ANDROID_HOME=~/Android/Sdk npm run apk:local` (without it the build fails and leaves the old APK) → `android/app/build/outputs/apk/release/app-release.apk`.
   Gradle needs Java 17 (the script sets it); the system default Java may lack a compiler.
   Memory limits for the build (Gradle 2 GB heap, Kotlin daemon 1.5 GB, 3 workers) come from
   `plugins/withGradleMemory.js`, which writes them into `android/gradle.properties` on prebuild; the
