@@ -14,7 +14,10 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Not released: clips and notes** (branch `clips`, 22 Dec). Run in a browser against a fake library and
+- **Current release: 1.3.27** (22 Dec): clips and notes, the year in review, Catch me up, books of a series
+  finishing one by one, and covers on the Finished shelf (the four entries below). Installed on the
+  Pixel 7, where it opens; which features the user tried there is not known. Not run on a TV.
+- **1.3.27, clips and notes** (22 Dec). Run in a browser against a fake library and
   gist; not on a phone or TV. `src/clips.ts` (pure), `clip-source.ts` (saving, playing), `ClipsSheet.tsx`.
   - The player's Clip pill saves at once, then is "Add note" for 8 s (toasts are hidden behind the
     player's Modal). Also in car mode; lists in the cover menu and the Library's Clips chip. The phone's
@@ -23,7 +26,7 @@ in the private `KeyTen4T/Earmark-private`.
     file with an MP3 seek map `position` is true audio time (`exact`), otherwise the player's time.
   - Playing a clip moves the saved progress; `ReturnBar` offers the way back (in memory only).
   - Synced per clip as the top-level `clips` key; a stamp without a clip is its deletion.
-- **Not released: year in review** (branch `year-in-review`, 22 Dec). `src/year-review.ts` (pure) works
+- **1.3.27, year in review** (22 Dec). `src/year-review.ts` (pure) works
   out the year and which cards have something to say; `year-review-source.ts` gathers the data,
   `screens/YearReview.tsx` draws it. Opened from a Library chip (December and January) and Listening stats.
   - The playful parts: `src/year-fun.ts` (pure: comparisons, listener type, the guess) and
@@ -41,7 +44,7 @@ in the private `KeyTen4T/Earmark-private`.
     per device and year, merged by max like `listening`.
   - The picture: `share-image.ts` (phone: react-native-view-shot and expo-sharing, two new native
     modules, so `expo prebuild` is needed) and `share-image.web.ts` (Electron `window:capture`).
-- **Not released: Catch me up, a trial quiz** (branch `catch-me-up`, 22 Dec). Run in a browser against a
+- **1.3.27, Catch me up, a trial quiz** (22 Dec). Run in a browser against a
   fake Groq and a made-up EPUB; question quality with a real model is not yet known.
   - `src/quiz.ts` (pure) picks what can be asked, the passages and the prompt, and checks the answer;
     `src/quiz-source.ts` is the glue, `QuizSheet.tsx` the screen (book menu and the player's cover).
@@ -63,10 +66,10 @@ in the private `KeyTen4T/Earmark-private`.
   - Groq listed llama-3.3-70b as shut down on 16 Aug 2026; `PROVIDERS` now prefers gpt-oss-120b, also for
     Surprise me. Nothing about a quiz is stored yet. The user wants the app to stay free to run: no
     paid services.
-- **Not released: covers on the Finished shelf** (branch `finished-covers`, 22 Dec). "Not in TorBox" and
+- **1.3.27, covers on the Finished shelf** (22 Dec). "Not in TorBox" and
   "Read elsewhere" books have Change cover (`CoverPicker` takes `onSave` instead of a torrent). Importing
   reading history again keeps an entry's cover. Run in a browser only.
-- **Current release: 1.3.26** (22 Dec): book details for books added by magnet or .torrent, a searching
+- **1.3.26** (22 Dec): book details for books added by magnet or .torrent, a searching
   Edit details, and a readable Preparing list. Run in a browser against a fake TorBox and the real Apple
   Books and Open Library. The user tried it on the desktop (from source) and the Pixel 7 and called both
   good, without saying which parts. Not run on a TV; TorBox's reannounce and re-add are not known to
