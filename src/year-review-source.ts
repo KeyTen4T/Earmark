@@ -1,11 +1,13 @@
 // Gathers what src/year-review.ts needs from the device: the listening log, the Finished shelf and
 // the library, with every torrent id a book has lived under.
 import type { TBTorrent } from './torbox';
-import { loadHiddenBooks, loadListeningEstimate, loadListeningHours, loadListeningLog, loadMeta, loadProgress, loadReadElsewhere, loadRemovedReadElsewhere, type BookMeta } from './storage';
+import { loadHiddenBooks, loadListeningEstimate, loadListeningHours, loadListeningLog, loadMeta, loadProgress, loadReadElsewhere, loadRemovedReadElsewhere, getAiKey, loadYearInside, saveYearInside, type BookMeta } from './storage';
 import { displayAuthor, displayTitle } from './book-name';
 import { finishedInSeries, wasRemoved } from './series-books';
 import { bookSeries } from './series-shelf';
 import { bookFinishedAt } from './shelf';
+import { askJson } from './recommend';
+import { insideKey, makeInside, type Inside } from './year-inside';
 import { yearReview, type ReviewBook, type ReviewPart, type YearReview } from './year-review';
 
 export async function loadYearReview(library: TBTorrent[], year: number, now = Date.now()): Promise<YearReview> {
@@ -51,4 +53,24 @@ export async function loadYearReview(library: TBTorrent[], year: number, now = D
   }
   for (const e of elsewhere) books.push({ key: e.id, title: e.title, author: e.author, cover: e.cover, finishedAt: e.finishedAt, rating: e.rating, torrentIds: [] });
   return yearReview({ year, now, log, estimate, hours, books, parts });
+}
+
+/**
+ * The places and awards card, from finished books only. Null without a key, when the check did not
+ * confirm enough, or when the service fails (that is tried again next time).
+ */
+export async function loadInside(r: YearReview): Promise<Inside | null> {
+  const books = r.finished.map(({ title, author }) => ({ title, author }));
+  const aiKey = books.length ? await getAiKey() : null;
+  if (!aiKey) return null;
+  const key = insideKey(books);
+  const saved = (await loadYearInside())[r.year];
+  if (saved?.key === key) return saved.inside;
+  const inside = await makeInside(books, async (prompt, check) => {
+    const { out } = await askJson(aiKey, prompt, undefined, check ? 0 : 0.8, check ? 'medium' : 'low');
+    if (!out) throw new Error('unreadable answer');
+    return out;
+  });
+  if (inside) await saveYearInside(r.year, { key, inside });
+  return inside;
 }

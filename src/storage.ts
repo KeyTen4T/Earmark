@@ -16,6 +16,7 @@ import { serial } from './write-queue';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { addToShelf } from './series-books';
+import type { Inside } from './year-inside';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
 import { addListeningLog, mergeListening, mergeListeningEstimates, mergeListeningHours, sumListeningHours, type ListeningHours, type ListeningLog, type ListeningEstimate } from './listening-log';
 
@@ -505,6 +506,12 @@ type QuizEbooks = Record<string, { hash: string; fileId: number }>;
 export const loadQuizEbooks = () => getJSON<QuizEbooks>('quiz_ebooks', {});
 export const saveQuizEbook = (key: string, ebook: QuizEbooks[string]) =>
   serial(async () => setJSON('quiz_ebooks', { ...(await loadQuizEbooks()), [key]: ebook }));
+
+// ---- The AI card of the year in review, kept so reopening it costs nothing. Device-local. ----
+type SavedInside = Record<string, { key: string; inside: Inside | null }>;
+export const loadYearInside = () => getJSON<SavedInside>('year_inside', {});
+export const saveYearInside = (year: number, entry: SavedInside[string]) =>
+  serial(async () => setJSON('year_inside', { ...(await loadYearInside()), [year]: entry }));
 
 // ---- Books finished elsewhere (imported from Hardcover/Goodreads, or marked read in Discover from
 // Earmark). Synced by id; a full backup carries them and a setup file does not. `read_elsewhere_removed`

@@ -1,24 +1,26 @@
 // The year in review: full-screen cards, one thing each, the last one made to be shared. All numbers
 // come from src/year-review.ts; this file only draws them.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Text, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
-import { Button, Cover, Empty, FadeIn, IconButton, toast } from '../components/ui';
+import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast } from '../components/ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
 import { formatListening, formatListeningHours } from '../listening-log';
-import { loadYearReview } from '../year-review-source';
+import { loadInside, loadYearReview } from '../year-review-source';
+import { activities, guessGame, listenerType, narratorLine, savedLine, wordsLine, type Guess } from '../year-fun';
+import type { Inside } from '../year-inside';
 import { dayName, hourName, reviewCards, type ReviewCard, type ReviewPerson, type YearReview } from '../year-review';
 import { shareImage, shareImageLabel } from '../share-image';
 
 // Each card's own light, over the app's dark background.
 const GLOW: Record<ReviewCard, [string, string]> = {
   time: ['#FF7A3D', '#4A1B2E'], finished: ['#3D7BFF', '#1B1F4B'], topBook: ['#FF4D8D', '#3A1550'], people: ['#22C3A6', '#0B3A4C'],
-  rhythm: ['#7C5CFF', '#21124F'], rated: ['#F5B400', '#5A2A00'], summary: ['#FF7A3D', '#3A1550'],
+  rhythm: ['#7C5CFF', '#21124F'], inside: ['#E0569B', '#132A5E'], type: ['#FFB547', '#5B1A5E'], rated: ['#F5B400', '#5A2A00'], summary: ['#FF7A3D', '#3A1550'],
 };
 
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -27,8 +29,8 @@ const wholeHours = (seconds: number) => plural(Math.max(1, Math.round(seconds / 
 function Kicker({ children }: { children: React.ReactNode }) {
   return <Text style={[T.label, { color: 'rgba(255,255,255,0.75)', fontSize: 13 }]}>{children}</Text>;
 }
-function Big({ children, size = 54, style }: { children: React.ReactNode; size?: number; style?: StyleProp<TextStyle> }) {
-  return <Text numberOfLines={3} adjustsFontSizeToFit style={[{ color: C.text, fontSize: size, lineHeight: Math.round(size * 1.08), fontWeight: '800', letterSpacing: -size / 32 }, style]}>{children}</Text>;
+function Big({ children, size = 54, lines = 3, style }: { children: React.ReactNode; size?: number; lines?: number; style?: StyleProp<TextStyle> }) {
+  return <Text numberOfLines={lines} adjustsFontSizeToFit style={[{ color: C.text, fontSize: size, lineHeight: Math.round(size * 1.08), fontWeight: '800', letterSpacing: -size / 32 }, style]}>{children}</Text>;
 }
 function Line({ children }: { children: React.ReactNode }) {
   return <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 17, lineHeight: 24 }}>{children}</Text>;
@@ -37,13 +39,13 @@ function Note({ children }: { children: React.ReactNode }) {
   return <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, lineHeight: 18 }}>{children}</Text>;
 }
 
-function People({ title, list }: { title: string; list: ReviewPerson[] }) {
+function People({ title, list, line }: { title: string; list: ReviewPerson[]; line?: string | null }) {
   if (!list.length) return null;
   return (
     <View style={{ gap: 8 }}>
       <Kicker>{title}</Kicker>
       <Big size={34}>{list[0].name}</Big>
-      <Note>{personLine(list[0])}</Note>
+      <Note>{line ?? personLine(list[0])}</Note>
       {list.slice(1, 4).map((p, i) => (
         <Text key={p.name} numberOfLines={1} style={{ color: 'rgba(255,255,255,0.85)', fontSize: 16 }}>{i + 2}. {p.name}</Text>
       ))}
@@ -56,14 +58,36 @@ const personLine = (p: ReviewPerson) => [
 
 const stars = (rating: number) => `${rating % 1 ? rating.toFixed(1) : rating} ★`;
 
-function CardBody({ card, r, room }: { card: ReviewCard; r: YearReview; room: { width: number; short: boolean } }) {
+type GuessState = { game: Guess; picked: number | null; onPick: (i: number) => void } | null;
+
+function GuessCard({ g, r, room }: { g: NonNullable<GuessState>; r: YearReview; room: { width: number; short: boolean } }) {
+  const size = room.short ? 120 : Math.floor((room.width - 14) / 2) - 16;
+  return (
+    <>
+      <Kicker>First, a guess</Kicker>
+      <Big size={34}>Which book got the most of your time{r.soFar ? ' this year' : ` in ${r.year}`}?</Big>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 6 }}>
+        {g.game.options.map((o, i) => (
+          <Tap key={o.title} accessibilityLabel={o.title} onPress={() => g.onPick(i)} haptic hoverStyle={{ opacity: 0.85 }} style={{ width: size, gap: 6 }}>
+            <Cover title={o.title} uri={o.cover} size={size} radius={R.md} />
+            <Text numberOfLines={1} style={{ color: C.text, fontSize: 13, fontWeight: '600' }}>{o.title}</Text>
+          </Tap>
+        ))}
+      </View>
+    </>
+  );
+}
+
+function CardBody({ card, r, room, guess, inside }: { card: ReviewCard; r: YearReview; room: { width: number; short: boolean }; guess: GuessState; inside: Inside | null }) {
   const top = r.topBooks[0];
+  const fun = card === 'time' ? activities(r) : [];
   switch (card) {
     case 'time': return (
       <>
-        <Kicker>{r.soFar ? `${r.year} so far` : `Your ${r.year}`} in audiobooks</Kicker>
-        <Big size={64}>{wholeHours(r.seconds)}</Big>
-        <Line>{r.seconds >= 86400 ? `That’s ${(r.seconds / 86400).toFixed(1).replace(/\.0$/, '')} days of story, end to end.` : 'Every one of them a good story, hopefully.'}</Line>
+        <Kicker>{r.estimated > 0 ? 'About ' : ''}{wholeHours(r.seconds)} of stories {r.soFar ? 'so far this year' : `in ${r.year}`}</Kicker>
+        {fun.length ? <Big size={room.short ? 32 : 38} lines={6}>In that time you could {fun[0]}.</Big> : <Big size={64}>{wholeHours(r.seconds)}</Big>}
+        {fun[1] ? <Line>Or {fun[1]}.</Line> : null}
+        {[wordsLine(r), savedLine(r)].map((l) => (l ? <Line key={l}>{l}</Line> : null))}
         {r.estimated > 0 || r.trackedFrom ? (
           <Note>
             {[r.trackedFrom ? `Earmark started keeping track on ${dayName(r.trackedFrom)}.` : '',
@@ -87,9 +111,9 @@ function CardBody({ card, r, room }: { card: ReviewCard; r: YearReview; room: { 
         </>
       );
     }
-    case 'topBook': return (
+    case 'topBook': return guess && guess.picked === null ? <GuessCard g={guess} r={r} room={room} /> : (
       <>
-        <Kicker>The book you spent most time with</Kicker>
+        <Kicker>{!guess || guess.picked === -1 ? 'The book you spent most time with' : guess.picked === guess.game.answer ? 'You know yourself well' : 'Nope! It was this one'}</Kicker>
         <Cover title={top.title} uri={top.cover} size={room.short ? 140 : 210} radius={R.md} style={{ marginVertical: 6 }} />
         <Big size={34}>{top.title}</Big>
         <Line>{[top.author, top.estimated ? `about ${formatListeningHours(top.seconds)}` : formatListening(top.seconds)].filter(Boolean).join(' · ')}</Line>
@@ -98,7 +122,7 @@ function CardBody({ card, r, room }: { card: ReviewCard; r: YearReview; room: { 
     case 'people': return (
       <View style={{ gap: 32 }}>
         <People title="Your author of the year" list={r.authors} />
-        <People title="The voice in your ear" list={r.narrators} />
+        <People title="The voice in your ear" list={r.narrators} line={narratorLine(r)} />
       </View>
     );
     case 'rhythm': return (
@@ -138,6 +162,47 @@ function CardBody({ card, r, room }: { card: ReviewCard; r: YearReview; room: { 
         </View>
       </>
     );
+    case 'inside': return inside && (
+      <View style={{ gap: 26 }}>
+        {inside.places.length ? (
+          <View style={{ gap: 8 }}>
+            <Kicker>Places you went without leaving</Kicker>
+            {inside.places.slice(0, room.short ? 3 : 4).map((p) => (
+              <View key={p.book}>
+                <Text numberOfLines={2} style={{ color: C.text, fontSize: 24, lineHeight: 28, fontWeight: '800', letterSpacing: -0.5 }}>{p.place}</Text>
+                <Note>{p.book}</Note>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {inside.awards.length ? (
+          <View style={{ gap: 12 }}>
+            <Kicker>And the awards go to</Kicker>
+            {inside.awards.slice(0, room.short ? 2 : 3).map((a) => (
+              <View key={a.award} style={{ gap: 2 }}>
+                <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 15, lineHeight: 20 }}>{a.award}</Text>
+                <Text numberOfLines={1} style={{ color: C.accent, fontSize: 18, fontWeight: '800' }}>{a.winner}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        <Note>Written by AI from the books you finished.</Note>
+      </View>
+    );
+    case 'type': {
+      const t = listenerType(r);
+      return (
+        <>
+          <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={t.icon} size={42} color={C.text} />
+          </View>
+          <Kicker>Your listener type</Kicker>
+          <Big size={52}>{t.name}</Big>
+          <Line>{t.why}</Line>
+          <Line>{t.tease}</Line>
+        </>
+      );
+    }
     case 'summary': return null;
   }
 }
@@ -158,6 +223,7 @@ function Summary({ r, width, viewRef }: { r: YearReview; width: number; viewRef:
         <View style={{ gap: 4 }}>
           <Kicker>My year in audiobooks</Kicker>
           <Big size={58}>{r.year}</Big>
+          <Text style={{ color: C.text, fontSize: 19, fontWeight: '700' }}>{listenerType(r).name}</Text>
         </View>
         {covers.length ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -183,7 +249,9 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
   const insets = useSafeAreaInsets();
   const [review, setReview] = useState<YearReview | null>(null);
   const [failed, setFailed] = useState(false);
-  const [index, setIndex] = useState(0);
+  const [at, setAt] = useState<ReviewCard | null>(null); // a name, not a number: the AI card can join while you look
+  const [inside, setInside] = useState<Inside | null>(null);
+  const [picked, setPicked] = useState<number | null>(null); // -1: skipped
   const [sharing, setSharing] = useState(false);
   const picture = useRef<View>(null);
   useEscape(onClose, true);
@@ -191,23 +259,35 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
   // Read once: numbers that change while you page through would be odd.
   useEffect(() => {
     let alive = true;
-    loadYearReview(books, year).then((r) => { if (alive) setReview(r); }, () => { if (alive) setFailed(true); });
+    loadYearReview(books, year).then((r) => {
+      if (!alive) return;
+      setReview(r);
+      loadInside(r).then((i) => { if (alive) setInside(i); }, () => {}); // no card is fine
+    }, () => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [year]);
 
-  const cards = review ? reviewCards(review) : [];
+  const cards = review ? reviewCards(review, !!inside) : [];
+  const index = Math.max(0, at ? cards.indexOf(at) : 0);
   const card = cards[index];
+  const game = useMemo(() => (review ? guessGame(review) : null), [review]);
+  const guessing = card === 'topBook' && !!game && picked === null;
   const last = index >= cards.length - 1;
-  const go = (by: number) => setIndex((i) => Math.max(0, Math.min(cards.length - 1, i + by)));
+  const go = (by: number) => {
+    if (by > 0 && guessing) { setPicked(-1); return; } // show the answer before moving on
+    setAt(cards[Math.max(0, Math.min(cards.length - 1, index + by))] ?? null);
+  };
+  const goRef = useRef(go);
+  goRef.current = go;
 
   // Arrow keys on the desktop.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const g = globalThis as any;
-    const onKey = (e: any) => { if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
+    const onKey = (e: any) => { if (e.key === 'ArrowRight') goRef.current(1); else if (e.key === 'ArrowLeft') goRef.current(-1); };
     g.addEventListener('keydown', onKey);
     return () => g.removeEventListener('keydown', onKey);
-  }, [cards.length]);
+  }, []);
 
   const share = async () => {
     setSharing(true);
@@ -238,8 +318,8 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
               : !review ? <ActivityIndicator color={C.text} size="large" />
               : !card ? <Empty icon="headset-outline" title={`Nothing for ${year} yet`} body="Listen for an hour or finish a book, and your year starts here." />
               : (
-                <FadeIn key={card} style={{ gap: 12 }}>
-                  {card === 'summary' ? <Summary r={review} width={inner} viewRef={picture} /> : <CardBody card={card} r={review} room={{ width: inner, short }} />}
+                <FadeIn key={guessing ? 'guess' : card} style={{ gap: 12 }}>
+                  {card === 'summary' ? <Summary r={review} width={inner} viewRef={picture} /> : <CardBody card={card} r={review} room={{ width: inner, short }} inside={inside} guess={game && { game, picked, onPick: setPicked }} />}
                 </FadeIn>
               )}
           </View>
@@ -247,7 +327,7 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
           {card ? (
             <View style={{ width: inner, flexDirection: 'row', gap: 12 }}>
               {index > 0 ? <Button kind="ghost" label="Back" onPress={() => go(-1)} style={{ flex: 1 }} /> : null}
-              {!last ? <Button label="Next" onPress={() => go(1)} style={{ flex: 2 }} />
+              {!last ? <Button label={guessing ? 'Just show me' : 'Next'} onPress={() => go(1)} style={{ flex: 2 }} />
                 : shareImageLabel ? <Button label={shareImageLabel} icon="share-outline" loading={sharing} onPress={() => void share()} style={{ flex: 2 }} />
                 : <Button label="Done" onPress={onClose} style={{ flex: 2 }} />}
             </View>

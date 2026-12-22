@@ -413,3 +413,5 @@ test('recommend picks a candidate through Gemini and Groq, key in a header', asy
 import './year-review.test.ts';
 // Books of a series download: telling them from chapters, and finishing them one by one.
 import './series-books.test.ts';
+// The playful half of the year in review: comparisons, listener types, the guess and the AI card.
+import './year-fun.test.ts';

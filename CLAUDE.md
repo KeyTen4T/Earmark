@@ -17,6 +17,10 @@ in the private `KeyTen4T/Earmark-private`.
 - **Not released: year in review** (branch `year-in-review`, 22 Dec). `src/year-review.ts` (pure) works
   out the year and which cards have something to say; `year-review-source.ts` gathers the data,
   `screens/YearReview.tsx` draws it. Opened from a Library chip (December and January) and Listening stats.
+  - The playful parts: `src/year-fun.ts` (pure: comparisons, listener type, the guess) and
+    `src/year-inside.ts` (places and awards by the user's AI, finished books only). A second AI request
+    must confirm each line; without that there is no card. Its answer is kept per year in the
+    device-local `year_inside` and made again when the finished books change.
   - Biggest day and streak use the tracked log only: the estimate lumps a book's past onto one day.
   - Books in a series download finish one by one: `src/series-books.ts` (pure, stricter than
     `looksLikeSeries`: every file 100 MB or more and distinct titles without part numbers) and
