@@ -27,7 +27,8 @@ export const R = { sm: 8, md: 14, lg: 22, xl: 30, pill: 999 };
  */
 export const SERIF = 'Literata';
 // The line height is set because Literata's own is half as tall again as its letters, which spreads long titles out.
-export const bookFont = (fontSize: number) => ({ fontFamily: 'Literata-SemiBold', fontWeight: 'normal' as const, letterSpacing: 0, fontSize, lineHeight: Math.round(fontSize * 1.3) });
+// Not below 1.4: Android cuts anything outside the last line, and at 1.3 the tails of g and y were cut off.
+export const bookFont = (fontSize: number) => ({ fontFamily: 'Literata-SemiBold', fontWeight: 'normal' as const, letterSpacing: 0, fontSize, lineHeight: Math.ceil(fontSize * 1.4) });
 
 export const T = {
   hero: { fontSize: 34, fontWeight: '800' as const, letterSpacing: -0.8, color: C.text },
