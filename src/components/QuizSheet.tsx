@@ -108,7 +108,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
       if (!hasKey) {
         return (
           <Empty icon="key-outline" title="Needs a free AI key"
-            body="Add a Gemini or Groq key in Settings, under Surprise me. Both have a free plan." />
+            body="Add a Gemini or Groq key in Settings → Recommendations → Personal picks. Both have a free plan." />
         );
       }
       return (

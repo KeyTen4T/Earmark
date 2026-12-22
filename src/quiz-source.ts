@@ -30,7 +30,7 @@ export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { 
 
 export async function createQuiz(book: TBTorrent, target: QuizTarget): Promise<Quiz> {
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings first.');
+  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
   let text = null;
   if (target.kind === 'text') {
     const record = await loadReadalongEffective(book.hash);
