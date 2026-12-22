@@ -11,8 +11,9 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Unreleased, weekly goal and old clips** (22 Dec, branch `goal-and-clips`). Both run in a browser against a
-  fake library; not on a phone or TV, and the goal's sync only in tests.
+- **Current release: 1.3.29** (22 Dec): Who's this again?, the weekly goal and old clips (entries below).
+- **1.3.29, weekly goal and old clips** (22 Dec). Both run in a browser against a fake library; the user says the
+  goal works on the Pixel 7. Not on a TV, and the goal's sync only in tests.
   - Weekly goal: `src/listening-goal.ts` (pure), `components/ListeningGoal.tsx`. Whole hours, Monday to Sunday,
     over all devices. It counts wall time, so playback speed doesn't fill it sooner and the pre-tracking estimate
     never counts. Set at the top of Listening stats; the Library's stats chip then shows the progress.
@@ -22,10 +23,10 @@ in the private `KeyTen4T/Earmark-private`.
   - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
     be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
     device (`clip_memory`), so two devices can show different clips.
-- **Current release: 1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
+- **1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
   Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
-  runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.
-- **Unreleased, branch `whos-this`: Who's this again?** (22 Dec). Run in a browser (desktop and phone size)
+  runs); the user says it opens on both. 1.3.29 was installed by hand, so the first real self-update comes after it.
+- **1.3.29, Who's this again?** (22 Dec). Run in a browser (desktop and phone size)
   against a fake Groq; then the user tried it on the desktop and the Pixel 7 (Groq) and says it works. Very slow
   with a Gemini key, not fixed. Not seen on a TV. Hold (right-click on
   desktop) a read-along paragraph, or press Who's who, for who speaks and who is there; tapping a person fetches

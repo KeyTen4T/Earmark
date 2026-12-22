@@ -9,14 +9,8 @@ read-along work.
 
 ## Now (22 Dec 2026)
 
-- **Current release: 1.3.28** (versionCode 37): "Previously on…" recaps and a desktop app that updates
-  itself. Installed on the user's Pixel 7 and desktop PC (.deb); the user says it opens on both.
-- **Finished on branch `whos-this`, not merged or released**: "Who's this again?" (see the history). The user says
-  it works on the desktop and, with a Groq key, on the Pixel 7, which has this build (still called 1.3.28).
-  Meant for 1.3.29; ask before merging or releasing.
-- **Finished on branch `goal-and-clips`** (on top of `whos-this`), not merged or released: a weekly listening goal
-  and old clips coming back (see the history). Seen only in a browser with made-up data. Until it is merged, start
-  new work from this branch.
+- **Current release: 1.3.29** (versionCode 38): "Who's this again?", a weekly listening goal and old clips coming
+  back. The user tried the first two on the Pixel 7 and says they work. Start new work from `main`.
 - **Open: slow with a Gemini key.** The user found Who's who very slow with Gemini and immediate with Groq. Likely
   cause, not confirmed: `askJson` (`src/recommend.ts`) sends Gemini no thinking limit, and `pickModel` gives it no
   light model for the check. Look up the current settings per model first: a wrong one may fail the request.
@@ -28,10 +22,10 @@ completely free to run (no paid services; AI features use the user's own free ke
 the quiz and the year in review were built instead.)
 
 **Not yet seen for real**
-- The weekly goal and old clips coming back, on a phone, a TV or the desktop app, and the goal syncing between
-  devices. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
+- The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
+  data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
-- The desktop updater's first real update: it will be the one after 1.3.28.
+- The desktop updater's first real update: 1.3.29 was installed by hand, so it will be the one after.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
 - The read-along server is not known to have the 1.1.0 update (builds that start at the listener's spot);
