@@ -107,8 +107,9 @@ export function planReadingImport(
   let added = 0, updated = 0;
   for (const f of found) {
     if (matched.has(f.id) || removedSet.has(f.id)) continue;
-    if (byId.has(f.id)) updated++; else added++;
-    byId.set(f.id, f);
+    const old = byId.get(f.id);
+    if (old) updated++; else added++;
+    byId.set(f.id, old?.cover ? { ...f, cover: old.cover } : f); // the cover may be one the user picked
   }
   return { found: found.length, matchedFinished, gainRating, gainDate, skippedUnfinished, added, updated, fills, entries: [...byId.values()] };
 }

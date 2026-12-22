@@ -10,15 +10,22 @@ import { usePlayer } from '../player/PlayerContext';
 
 type SourceState = { busy: boolean; options: CoverOption[]; error?: string };
 
-/** Searches every cover source for a book and lets the user pick one. */
 import { useLayout } from '../layout';
-export function CoverPicker({ visible, onClose, book, meta, onSaved }: {
-  visible: boolean; onClose: () => void; book: TBTorrent; meta: BookMeta; onSaved: (all: Record<string, BookMeta>) => void;
-}) {
+
+/**
+ * Searches every cover source for a book and lets the user pick one. A book on the Finished shelf that
+ * is not in TorBox has no torrent: it passes `onSave` instead of `book` and stores the cover itself.
+ */
+export function CoverPicker({ visible, onClose, book, meta, onSaved, onSave }: {
+  visible: boolean; onClose: () => void; meta: Pick<BookMeta, 'title' | 'author' | 'cover'>;
+} & (
+  | { book: TBTorrent; onSaved: (all: Record<string, BookMeta>) => void; onSave?: undefined }
+  | { onSave: (cover: string) => Promise<void>; book?: undefined; onSaved?: undefined }
+)) {
   const player = usePlayer();
   const { height } = useWindowDimensions();
   const { dialogWidth: width } = useLayout();
-  const defaultQuery = coverQuery(meta.title ? `${meta.title} ${meta.author ?? ''}` : book.name);
+  const defaultQuery = coverQuery(meta.title ? `${meta.title} ${meta.author ?? ''}` : book?.name ?? '');
   const [q, setQ] = useState(defaultQuery);
   const [results, setResults] = useState<Record<string, SourceState>>({});
   const run = useRef(0);
@@ -42,9 +49,12 @@ export function CoverPicker({ visible, onClose, book, meta, onSaved }: {
 
   const save = async (cover: string) => {
     try {
-      const all = await saveMeta(book.hash, { cover });
-      player.updateMeta(book.id, { cover });
-      onSaved(all);
+      if (onSave) await onSave(cover);
+      else {
+        const all = await saveMeta(book.hash, { cover });
+        player.updateMeta(book.id, { cover });
+        onSaved(all);
+      }
       toast(cover ? 'Cover updated' : 'Cover removed');
       onClose();
     } catch (e: any) {

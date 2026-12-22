@@ -105,3 +105,11 @@ test('reading history: mark-as-read ids are stable for title and author casing/p
   assert.equal(earmarkEntryId('Dune: Messiah', 'Frank Herbert'), 'em:dune messiah|frank herbert');
   assert.equal(earmarkEntryId('  dune—messiah ', 'FRANK  HERBERT'), 'em:dune messiah|frank herbert');
 });
+
+test('importing again keeps the cover an entry already has', () => {
+  const old = { id: 'hc:1', source: 'hardcover' as const, title: 'The Hobbit', cover: 'picked.jpg' };
+  const again = { ...old, cover: 'import.jpg', rating: 4 };
+  assert.deepEqual(planReadingImport([again], [], [old]).entries, [{ ...again, cover: 'picked.jpg' }]);
+  const { cover: _none, ...bare } = old;
+  assert.equal(planReadingImport([again], [], [bare]).entries[0].cover, 'import.jpg');
+});

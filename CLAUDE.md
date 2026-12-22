@@ -14,6 +14,9 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: covers on the Finished shelf** (branch `finished-covers`, 22 Dec). "Not in TorBox" and
+  "Read elsewhere" books have Change cover (`CoverPicker` takes `onSave` instead of a torrent). Importing
+  reading history again keeps an entry's cover. Run in a browser only.
 - **Current release: 1.3.26** (22 Dec): book details for books added by magnet or .torrent, a searching
   Edit details, and a readable Preparing list. Run in a browser against a fake TorBox and the real Apple
   Books and Open Library. The user tried it on the desktop (from source) and the Pixel 7 and called both

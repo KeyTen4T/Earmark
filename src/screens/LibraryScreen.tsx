@@ -81,6 +81,8 @@ export function LibraryScreen(props: {
   useEffect(() => { if (props.addRequest) setAddOpen(true); }, [props.addRequest]);
   const [menu, setMenu] = useState<TBTorrent | null>(null);
   const [elsewhereMenu, setElsewhereMenu] = useState<ReadElsewhere | null>(null);
+  // The finished book outside TorBox whose cover is being changed: a synced meta record or a shelf entry.
+  const [shelfCoverFor, setShelfCoverFor] = useState<{ hash: string; meta: BookMeta } | ReadElsewhere | null>(null);
   const [goneMenu, setGoneMenu] = useState<{ hash: string; meta: BookMeta } | null>(null);
   const [coverFor, setCoverFor] = useState<TBTorrent | null>(null);
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
@@ -176,6 +178,14 @@ export function LibraryScreen(props: {
   const rateElsewhere = async (e: ReadElsewhere, star: number) => {
     const next = ratingAfterTap(e.rating, star);
     const updated = props.readElsewhere.map((x) => (x.id === e.id ? { ...x, rating: next } : x));
+    await saveReadElsewhere(updated);
+    props.onReadElsewhere(updated);
+  };
+  const saveShelfCover = async (cover: string) => {
+    const x = shelfCoverFor;
+    if (!x) return;
+    if ('hash' in x) { props.onMeta(await saveMeta(x.hash, { cover })); return; }
+    const updated = props.readElsewhere.map((e) => (e.id === x.id ? { ...e, cover: cover || undefined } : e));
     await saveReadElsewhere(updated);
     props.onReadElsewhere(updated);
   };
@@ -628,6 +638,7 @@ export function LibraryScreen(props: {
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Read elsewhere · not in your TorBox library, so there is nothing to play.</Text>
+            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
           </View>
         )}
@@ -637,12 +648,14 @@ export function LibraryScreen(props: {
         {goneMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · not in your TorBox library, so there is nothing to play.</Text>
+            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu)} />
           </View>
         )}
       </Sheet>
 
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
+      {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
       {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
