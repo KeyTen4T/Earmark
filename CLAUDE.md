@@ -15,6 +15,8 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
+  Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
+  runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.
 - **1.3.28, Previously on…** (22 Dec). Run in a browser against a fake Groq;
   recap quality with a real model is not known. `src/away.ts` (when it is offered: two days or more since the
   book's saved progress, in memory only) and `src/previously.ts` are pure; `PreviouslySheet.tsx` has the
@@ -25,8 +27,7 @@ in the private `KeyTen4T/Earmark-private`.
   `desktop/updater.js` (main process, no electron imports) finds the release, checks GitHub's SHA-256 and
   installs: .deb through `pkexec apt-get`, AppImage in place. The page can only start, cancel and restart.
   From source it still opens the release page. A pretend 1.3.26 updated to the real 1.3.27 and restarted, the
-  .deb with a stand-in for `pkexec`: the real password prompt has not been used, and the AppImage's restart
-  was not seen. Copies up to 1.3.27 lack it, so the step to 1.3.28 is a manual install.
+  .deb with a stand-in for `pkexec`. The AppImage's restart was not seen. Copies up to 1.3.27 lack it, so the step to 1.3.28 is a manual install.
   - Testing Electron here: never `--ozone-platform=headless` (it crashes, and the crash dumps bog the computer
     down). One copy at a time, in a minimised `Xephyr`, under `prlimit --core=1`, with
     `--remote-debugging-port=0` (a restarted copy inherits a fixed port and cannot be reached).
