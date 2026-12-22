@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFonts } from 'expo-font';
 import { catchUpSeries, onSeriesShelf } from './src/series-shelf';
 import { View, AppState, BackHandler, Animated, Easing, Platform, Text, ScrollView } from 'react-native';
 import { useLayout, applyDesktopStyles, DESKTOP_GUTTER } from './src/layout';
@@ -47,6 +48,12 @@ const CORRUPT_LABELS: Record<string, string> = {
 };
 
 export default function App() {
+  // Drawn only once the title font is there: Android does not redraw text when a font arrives later. An error
+  // (never seen) must not keep the app shut, so it then goes on with the system font.
+  const [fontsLoaded, fontError] = useFonts({
+    Literata: require('./assets/fonts/Literata-Regular.ttf'),
+    'Literata-SemiBold': require('./assets/fonts/Literata-SemiBold.ttf'),
+  });
   const [token, setToken] = useState<string | null | undefined>(undefined);
   useEffect(() => { getApiKey().then((k) => setToken(k ?? null)); }, []);
   // Cross-device sync: read the stored GitHub token, then take a first look at the gist.
@@ -56,7 +63,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <View style={{ flex: 1, backgroundColor: C.bg }}>
-        {token === undefined ? null : token === null ? (
+        {token === undefined || !(fontsLoaded || fontError) ? null : token === null ? (
           <SetupScreen onDone={setToken} />
         ) : (
           <PlayerProvider token={token}>

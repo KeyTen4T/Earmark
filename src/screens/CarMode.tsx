@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { C, R, fmtTime, paletteFor } from '../theme';
+import { C, R, fmtTime, paletteFor, bookFont } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Bar, SkipIcon } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -80,7 +80,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
 
           <View style={{ flex: 1, minHeight: 0, justifyContent: 'space-evenly' }}>
             <View>
-              <Text numberOfLines={2} style={{ color: C.text, fontWeight: '800', fontSize: titleSize, letterSpacing: -0.5, lineHeight: titleSize + 4 }}>{p.displayTitle}</Text>
+              <Text numberOfLines={2} style={{ ...bookFont(titleSize), color: C.text }}>{p.displayTitle}</Text>
               <Text numberOfLines={1} style={{ color: C.sub, fontSize: 22, fontWeight: '600', lineHeight: 26, marginTop: 4 }}>{chapter}</Text>
               {p.error ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 12, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.14)', borderWidth: 1, borderColor: C.danger }}>

@@ -3,7 +3,7 @@ import { View, Text, Modal, FlatList, ScrollView, useWindowDimensions, ActivityI
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, fmtApprox } from '../theme';
+import { C, R, T, paletteFor, fmtTime, fmtApprox, bookFont, accentWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
@@ -464,7 +464,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const titleRow = (
     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginBottom: twoPane && shortPane ? 6 : 18 }}>
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={2} style={[T.h2, { fontSize: 24, letterSpacing: -0.5 }]}>{p.displayTitle}</Text>
+        <Text numberOfLines={2} style={[T.h2, bookFont(24)]}>{p.displayTitle}</Text>
         <Text numberOfLines={1} style={[T.body, { marginTop: 4, fontSize: 15 }]}>
           {displayAuthor(book.name, p.meta) ?? hcLink?.authors?.[0] ?? p.chapterName}
         </Text>
@@ -702,7 +702,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         }}
           book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt} />
 
-        <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle}>
+        <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle} book>
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
@@ -753,7 +753,7 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
   return (
     <Tap onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected: !!active }} style={{
       flex: 1, height: 44, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
-      backgroundColor: active ? 'rgba(255,181,71,0.15)' : 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: active ? C.accent : 'transparent',
+      backgroundColor: active ? accentWash(0.15) : 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: active ? C.accent : 'transparent',
     }}>
       <Ionicons name={icon} size={15} color={active ? C.accent : C.sub} />
       <Text numberOfLines={1} style={{ color: active ? C.accent : C.text, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
@@ -795,7 +795,7 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
           ? (index + 1 < embedded!.length ? embedded![index + 1].start : Math.max(item.start, t.duration || item.start)) - item.start
           : 0;
         return (
-          <Tap onPress={() => onPick(index)} scaleTo={0.99} accessibilityLabel={`${item.title}${cur ? ', current' : done ? ', finished' : ''}`} accessibilityState={{ selected: cur }} style={{ height: 60, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, backgroundColor: cur ? 'rgba(255,181,71,0.08)' : 'transparent' }}>
+          <Tap onPress={() => onPick(index)} scaleTo={0.99} accessibilityLabel={`${item.title}${cur ? ', current' : done ? ', finished' : ''}`} accessibilityState={{ selected: cur }} style={{ height: 60, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
             <View style={{ width: 28, alignItems: 'center' }}>
               {cur ? <Ionicons name={t.playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
                 done ? <Ionicons name="checkmark-circle" size={18} color={C.faint} /> :
@@ -903,7 +903,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
   const ratingBlock = finishedBook && showFinishedBook ? (
     <View style={{ padding: 12, borderRadius: R.md, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 4 }}>
       <Text style={[T.label, { color: C.accent }]}>Rate on Hardcover</Text>
-      <Text style={T.title}>{finishedBook.title}</Text>
+      <Text style={[T.title, bookFont(16)]}>{finishedBook.title}</Text>
       <View style={{ marginLeft: -8 }}>
         <Stars rating={finishedBook.rating} onRate={finishedBook.onRate} />
       </View>
@@ -982,7 +982,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
           <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
             {link.image ? <Image source={{ uri: link.image }} style={{ width: 56, height: 84, borderRadius: 6 }} /> : <Cover title={link.title} size={56} radius={6} />}
             <View style={{ flex: 1 }}>
-              <Text style={T.title}>{link.title}</Text>
+              <Text style={[T.title, bookFont(16)]}>{link.title}</Text>
               <Text style={T.body}>{link.authors.join(', ')}</Text>
               <Text style={[T.small, { marginTop: 4 }]}>
                 {link.finished ? 'Marked as Read' : link.lastSyncedAt ? `Synced ${fmtTime(link.lastSyncedSeconds ?? 0)} listened` : 'Currently Reading · syncs as you listen'}
@@ -1079,7 +1079,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
           }} scaleTo={0.99} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingHorizontal: 20, paddingVertical: 8 }}>
             {item.image ? <Image source={{ uri: item.image }} style={{ width: 40, height: 60, borderRadius: 4, backgroundColor: C.elevated }} /> : <Cover title={item.title} size={40} radius={4} />}
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={2} style={T.title}>{item.title}</Text>
+              <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{item.title}</Text>
               <Text numberOfLines={1} style={T.small}>{[item.authors.slice(0, 2).join(', '), item.year].filter(Boolean).join(' · ')}{item.hasAudio ? ' · 🎧' : ''}</Text>
             </View>
             {linking === item.id ? <ActivityIndicator color={C.accent} /> : <Ionicons name="add-circle-outline" size={24} color={C.accent} />}

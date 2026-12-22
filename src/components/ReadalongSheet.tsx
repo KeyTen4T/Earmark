@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont, accentWash } from '../theme';
 import { displayTitle } from '../book-name';
 import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
@@ -365,7 +365,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
 
           {record ? (
             <View style={{ backgroundColor: C.elevated, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 14, gap: 4 }}>
-              <Text numberOfLines={1} style={T.title}>{record.epub.title || 'EPUB'}</Text>
+              <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{record.epub.title || 'EPUB'}</Text>
               <Text style={T.small}>
                 {anchorCount(record)} anchor{anchorCount(record) === 1 ? '' : 's'} · created {new Date(record.created).toLocaleDateString()}
               </Text>
@@ -373,7 +373,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           ) : null}
 
           {record && !isDenseRecord(record) ? (
-            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: 'rgba(255,181,71,0.12)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.35)' }}>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: accentWash(0.12), borderWidth: 1, borderColor: accentWash(0.35) }}>
               <Ionicons name="information-circle-outline" size={16} color={C.accent} />
               <Text style={{ color: C.text, flex: 1, fontSize: 12 }}>
                 This read-along was made with the older timing. Rebuild it for exact highlights.
@@ -439,7 +439,7 @@ function Choice({ title, sub, selected, onPress }: { title: string; sub: string;
   return (
     <Tap onPress={onPress} haptic scaleTo={0.99} style={{
       flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: R.md, borderWidth: 1,
-      borderColor: selected ? C.accent : C.line, backgroundColor: selected ? 'rgba(255,181,71,0.1)' : C.elevated,
+      borderColor: selected ? C.accent : C.line, backgroundColor: selected ? accentWash(0.1) : C.elevated,
     }}>
       <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20} color={selected ? C.accent : C.faint} />
       <View style={{ flex: 1 }}>
@@ -466,7 +466,7 @@ function CandidateRow({ candidate, onPress }: { candidate: EbookCandidate; onPre
   return (
     <Tap onPress={onPress} scaleTo={0.99} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={2} style={T.title}>{candidate.title}</Text>
+        <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{candidate.title}</Text>
         {meta ? <Text numberOfLines={1} style={T.small}>{meta}</Text> : null}
         {candidate.seeders != null ? <Text style={T.small}>{candidate.seeders} seeder{candidate.seeders === 1 ? '' : 's'}</Text> : null}
       </View>

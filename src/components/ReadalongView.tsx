@@ -16,14 +16,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewToken } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, accentWash, SERIF } from '../theme';
 import { Button, Tap } from './ui';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
 import { loadParagraphs, type ParagraphSource } from '../readalong/source';
 import { computeWindow, shouldRecentre, growWindow, type WindowRange } from '../readalong/window';
 
-const SERIF = Platform.select({ android: 'serif', ios: 'Georgia', default: 'Georgia, "Times New Roman", serif' });
 const FOLLOW_RESUME_MS = 10_000;
 const CURRENT_VIEW_POSITION = 0.33; // keep the current paragraph about a third from the top
 // Look this far ahead of playback so a paragraph highlights as the narrator starts it.
@@ -453,7 +452,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
       {!chromeHidden && phase === 'ready' && source && !source.sha1Ok ? (
         <View style={{
           flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 8, borderRadius: R.md,
-          backgroundColor: 'rgba(255,181,71,0.12)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.35)',
+          backgroundColor: accentWash(0.12), borderWidth: 1, borderColor: accentWash(0.35),
         }}>
           <Ionicons name="warning-outline" size={16} color={C.accent} />
           <Text style={{ color: C.text, flex: 1, fontSize: 12 }}>
@@ -467,7 +466,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
       {!chromeHidden && record.partial && located && !current ? (
         <View style={{
           flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 8, borderRadius: R.md,
-          backgroundColor: 'rgba(255,181,71,0.12)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.35)',
+          backgroundColor: accentWash(0.12), borderWidth: 1, borderColor: accentWash(0.35),
         }}>
           <Ionicons name="time-outline" size={16} color={C.accent} />
           <Text style={{ color: C.text, flex: 1, fontSize: 12 }}>
@@ -552,7 +551,7 @@ const Paragraph = React.memo(function Paragraph({ text, index, current, onPress,
           fontFamily: SERIF,
           fontSize: 18,
           lineHeight: 30,
-          color: current ? C.accent : 'rgba(245,244,247,0.62)',
+          color: current ? C.accent : 'rgba(246,238,223,0.62)',
         }}
       >
         {text}

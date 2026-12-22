@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont } from '../theme';
 import { Tap, Sheet, Button, Cover, toast, Input } from './ui';
 import { TBTorrent } from '../torbox';
 import { BookMeta, saveMeta } from '../storage';
@@ -129,7 +129,7 @@ export function DetailsEditor({ onClose, book, meta, onSaved }: {
             style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
             <Cover title={cleanCatalogTitle(c.title)} uri={c.cover} size={44} radius={8} />
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={2} style={T.title}>{cleanCatalogTitle(c.title)}</Text>
+              <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{cleanCatalogTitle(c.title)}</Text>
               <Text numberOfLines={1} style={[T.small, { marginTop: 2 }]}>{[c.author, c.source].filter(Boolean).join(' · ')}</Text>
             </View>
           </Tap>

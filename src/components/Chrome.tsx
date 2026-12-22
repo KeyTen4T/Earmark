@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Animated, useWindowDimensions, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, pct } from '../theme';
+import { C, R, T, pct, bookFont, accentWash, bgWash } from '../theme';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
 import { CoverBackdrop } from './CoverBackdrop';
@@ -35,12 +35,12 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void
   }, [index]);
   return (
     <View style={{
-      flexDirection: 'row', backgroundColor: 'rgba(12,12,18,0.98)', borderTopWidth: 1, borderTopColor: C.line,
+      flexDirection: 'row', backgroundColor: bgWash(0.98), borderTopWidth: 1, borderTopColor: C.line,
       paddingBottom: insets.bottom, height: TAB_BAR_HEIGHT + insets.bottom,
     }}>
       <Animated.View pointerEvents="none" style={{
         position: 'absolute', top: (TAB_BAR_HEIGHT - 17 - 30) / 2, left: (slot - PILL) / 2, width: PILL, height: 30, borderRadius: 15,
-        backgroundColor: 'rgba(255,181,71,0.14)', transform: [{ translateX: Animated.multiply(x, slot) }],
+        backgroundColor: accentWash(0.14), transform: [{ translateX: Animated.multiply(x, slot) }],
       }} />
       {TABS.map((t) => {
         const on = t.key === tab;
@@ -72,7 +72,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 }}>
         <Cover title={p.displayTitle} uri={p.meta.cover} size={46} radius={10} />
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: C.text, fontWeight: '700', fontSize: 14 }}>{p.displayTitle}</Text>
+          <Text numberOfLines={1} style={{ ...bookFont(14), color: C.text }}>{p.displayTitle}</Text>
           <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>
             {p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : p.chapterName}
           </Text>
@@ -127,7 +127,7 @@ export function Sidebar({ tab, onChange, onAdd }: { tab: Tab; onChange: (t: Tab)
       <View>
         <Animated.View pointerEvents="none" style={{
           position: 'absolute', left: 0, right: 0, top: 0, height: NAV_ROW - 6, borderRadius: R.md,
-          backgroundColor: 'rgba(255,181,71,0.14)', transform: [{ translateY: Animated.multiply(y, NAV_ROW) }],
+          backgroundColor: accentWash(0.14), transform: [{ translateY: Animated.multiply(y, NAV_ROW) }],
         }} />
         {TABS.map((t, i) => {
           const on = t.key === tab;
@@ -177,7 +177,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
         <Tap onPress={() => onOpen()} scaleTo={0.98} style={{ width: small ? 220 : 280, flexDirection: 'row', alignItems: 'center', gap: small ? 8 : 12 }}>
           <Cover title={p.displayTitle} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ color: C.text, fontWeight: '700', fontSize: small ? 13 : 14 }}>{p.displayTitle}</Text>
+            <Text numberOfLines={1} style={{ ...bookFont(small ? 13 : 14), color: C.text }}>{p.displayTitle}</Text>
             <Text numberOfLines={1} style={{ color: C.sub, fontSize: small ? 11 : 12, marginTop: small ? 2 : 3 }}>{p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : p.chapterName}</Text>
           </View>
         </Tap>
@@ -203,7 +203,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
             style={{ height: 30, paddingHorizontal: 10, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: p.rate !== 1 ? C.accent : C.line, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ color: p.rate !== 1 ? C.accent : C.text, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{p.rate}×</Text>
           </Tap>
-          <IconButton label="Sleep timer" name="moon-outline" size={18} color={p.sleep ? C.accent : C.sub} bg={p.sleep ? 'rgba(255,181,71,0.15)' : undefined} onPress={() => onOpen('sleep')} />
+          <IconButton label="Sleep timer" name="moon-outline" size={18} color={p.sleep ? C.accent : C.sub} bg={p.sleep ? accentWash(0.15) : undefined} onPress={() => onOpen('sleep')} />
           <IconButton label="Chapters" name="list" size={18} color={C.sub} onPress={() => onOpen('chapters')} />
           <IconButton label="Open player" name="chevron-up" size={20} onPress={() => onOpen()} />
         </View>

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Animated, Image, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { bgWash } from '../theme';
 
 /** The picture is blurred at this size and then stretched, which costs next to nothing even on a TV. */
 const BASE = 64;
@@ -8,8 +9,6 @@ const BASE = 64;
 const OVERSCAN = 1.4;
 // Android halves the radius it is given, the web does not.
 const BLUR = Platform.OS === 'web' ? 5 : 14;
-
-const ink = (opacity: number) => `rgba(10,10,15,${opacity})`;
 
 /** The picture under its dark layer, fading in together. Keyed by uri, for the reason given at `FadeInImage`. */
 function Artwork({ uri, w, h, top, bottom }: { uri: string; w: number; h: number; top: number; bottom: number }) {
@@ -20,7 +19,7 @@ function Artwork({ uri, w, h, top, bottom }: { uri: string; w: number; h: number
         onLoad={() => Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start()}
         style={{ position: 'absolute', width: BASE, height: BASE, left: (w - BASE) / 2, top: (h - BASE) / 2,
           transform: [{ scaleX: (w / BASE) * OVERSCAN }, { scaleY: (h / BASE) * OVERSCAN }] }} />
-      <LinearGradient colors={[ink(top), ink(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[bgWash(top), bgWash(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
     </Animated.View>
   );
 }

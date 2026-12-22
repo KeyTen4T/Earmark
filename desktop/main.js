@@ -160,7 +160,7 @@ ipcMain.handle('update:restart', () => {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 400, minHeight: 640,
-    backgroundColor: '#0A0A0F', title: 'Earmark', autoHideMenuBar: true,
+    backgroundColor: '#12100D', title: 'Earmark', autoHideMenuBar: true,
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

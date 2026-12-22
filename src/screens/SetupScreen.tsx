@@ -29,7 +29,7 @@ export function SetupScreen({ onDone }: { onDone: (key: string) => void }) {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
-      <LinearGradient colors={['#3B1F0A', '#1A0F1F', C.bg]} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 520 }} />
+      <LinearGradient colors={['#3B1F0A', '#1F140D', C.bg]} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 520 }} />
       <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top + 64, paddingBottom: insets.bottom + 24, justifyContent: 'space-between' }}>
         <View>
           <LinearGradient colors={[C.accent, C.accentDeep]} style={{ width: 84, height: 84, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: 28 }}>

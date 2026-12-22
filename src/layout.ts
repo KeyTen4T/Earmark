@@ -31,16 +31,16 @@ export function applyDesktopStyles() {
   const el = doc.createElement('style');
   el.id = 'earmark-desktop-css';
   el.textContent = `
-    html, body { background: #0A0A0F; }
-    * { scrollbar-width: thin; scrollbar-color: #26263A transparent; }
+    html, body { background: #12100D; }
+    * { scrollbar-width: thin; scrollbar-color: #352D24 transparent; }
     ::-webkit-scrollbar { width: 10px; height: 10px; }
-    ::-webkit-scrollbar-thumb { background: #26263A; border-radius: 5px; }
-    ::-webkit-scrollbar-thumb:hover { background: #3A3A55; }
+    ::-webkit-scrollbar-thumb { background: #352D24; border-radius: 5px; }
+    ::-webkit-scrollbar-thumb:hover { background: #4D4235; }
     ::-webkit-scrollbar-track { background: transparent; }
     input, textarea { outline: none; }
-    :focus-visible { outline: 2px solid #FFB547; outline-offset: 2px; }
+    :focus-visible { outline: 2px solid #F2B25C; outline-offset: 2px; }
     input:focus-visible, textarea:focus-visible { outline: none; }
-    ::selection { background: rgba(255,181,71,0.35); }
+    ::selection { background: rgba(242,178,92,0.35); }
   `;
   doc.head.appendChild(el);
 }

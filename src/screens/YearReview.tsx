@@ -5,7 +5,7 @@ import { ActivityIndicator, Modal, Platform, Text, useWindowDimensions, View, ty
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont } from '../theme';
 import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast } from '../components/ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
@@ -153,7 +153,7 @@ function CardBody({ card, r, room, guess, inside }: { card: ReviewCard; r: YearR
             <View key={b.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Cover title={b.title} uri={b.cover} size={52} radius={R.sm} />
               <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={[T.title, { fontSize: 16 }]}>{b.title}</Text>
+                <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{b.title}</Text>
                 {b.author ? <Text numberOfLines={1} style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13 }}>{b.author}</Text> : null}
               </View>
               <Text style={{ color: C.accent, fontWeight: '800', fontSize: 16 }}>{stars(b.rating!)}</Text>

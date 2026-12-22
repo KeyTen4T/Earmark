@@ -311,7 +311,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
 
         <Section title="Listening">
           <Row last onPress={() => setStatsOpen(true)}
-            left={<Badge icon="stats-chart" color="#FFB547" />}
+            left={<Badge icon="stats-chart" color={C.accent} />}
             title="Listening stats"
             sub="Time listened this week and this year, streaks and top books"
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />

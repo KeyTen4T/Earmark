@@ -1,20 +1,33 @@
 export const C = {
-  bg: '#0A0A0F',
-  surface: '#14141C',
-  elevated: '#1C1C27',
+  bg: '#12100D',
+  surface: '#1B1713',
+  elevated: '#241F19',
   hover: 'rgba(255,255,255,0.06)',
-  line: '#26263A',
-  text: '#F5F4F7',
-  sub: '#A3A2B3',
-  faint: '#6B6A7D',
-  accent: '#FFB547',
-  accentDeep: '#FF7A3D',
+  line: '#352D24',
+  text: '#F6EEDF',
+  sub: '#B8AC9A',
+  faint: '#857A6A',
+  accent: '#F2B25C',
+  accentDeep: '#E8834A',
   accentInk: '#1A1205',
   good: '#4ADE80',
   danger: '#FF6B6B',
 };
 
+/** The accent and the background, see-through. */
+export const accentWash = (opacity: number) => `rgba(242,178,92,${opacity})`;
+export const bgWash = (opacity: number) => `rgba(18,16,13,${opacity})`;
+
 export const R = { sm: 8, md: 14, lg: 22, xl: 30, pill: 999 };
+
+/**
+ * Literata, for the names of books and the text of read-alongs; everything else keeps the device's own font.
+ * Each weight is its own family (loaded in App.tsx), so the weight stays 'normal': asking for bold as well makes
+ * Android fall back to the system font and browsers thicken it artificially.
+ */
+export const SERIF = 'Literata';
+// The line height is set because Literata's own is half as tall again as its letters, which spreads long titles out.
+export const bookFont = (fontSize: number) => ({ fontFamily: 'Literata-SemiBold', fontWeight: 'normal' as const, letterSpacing: 0, fontSize, lineHeight: Math.round(fontSize * 1.3) });
 
 export const T = {
   hero: { fontSize: 34, fontWeight: '800' as const, letterSpacing: -0.8, color: C.text },

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont } from '../theme';
 import { Tap, Cover, Sheet, Button, toast } from './ui';
 import { Stars } from './Stars';
 import { addReadElsewhere } from '../storage';
@@ -91,7 +91,7 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
           <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
             <Cover title={book.title} uri={book.cover} size={56} radius={R.sm} />
             <View style={{ flex: 1 }}>
-              <Text style={T.title}>{book.title}</Text>
+              <Text style={[T.title, bookFont(16)]}>{book.title}</Text>
               {book.author ? <Text style={T.body}>{book.author}</Text> : null}
             </View>
           </View>
@@ -128,7 +128,7 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
                   style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 6 }}>
                   <Cover title={hit.title} uri={hit.image} size={40} radius={4} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={2} style={T.title}>{hit.title}</Text>
+                    <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{hit.title}</Text>
                     <Text numberOfLines={1} style={T.small}>{[hit.authors.slice(0, 2).join(', '), hit.year].filter(Boolean).join(' · ')}</Text>
                   </View>
                   {busy ? <ActivityIndicator color={C.accent} /> : <Ionicons name="add-circle-outline" size={24} color={C.accent} />}

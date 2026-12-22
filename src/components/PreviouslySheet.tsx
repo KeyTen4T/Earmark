@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, accentWash } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { awayText, getAway, onAway, setAway, OFFER_MS } from '../away';
@@ -29,7 +29,7 @@ export function PreviouslyBar({ onOpen }: { onOpen: () => void }) {
   }, [mine, p.book?.id, fileId]);
   if (!mine || !able || Date.now() - away!.at > OFFER_MS) return null;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: 'rgba(255,181,71,0.12)', marginBottom: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: accentWash(0.12), marginBottom: 10 }}>
       <Tap onPress={() => { setAway(null); onOpen(); }} accessibilityLabel={`It’s been ${awayText(away!.days)}. Previously on this book`}
         style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
         <Ionicons name="play-back-circle-outline" size={18} color={C.accent} />

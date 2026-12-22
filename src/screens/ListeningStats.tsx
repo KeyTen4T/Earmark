@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont } from '../theme';
 import { displayTitle } from '../book-name';
 import { Button, Sheet, Cover, Empty } from '../components/ui';
 import { GoalCard } from '../components/ListeningGoal';
@@ -155,7 +155,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
                     <View key={b.torrentId} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
                       <Cover title={b.title ?? 'Book'} uri={b.cover} size={44} radius={R.sm} />
                       <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={[T.title, { fontSize: 15 }]}>{b.title ?? 'Unknown book'}</Text>
+                        <Text numberOfLines={1} style={[T.title, bookFont(15)]}>{b.title ?? 'Unknown book'}</Text>
                         <Text style={T.small}>{b.estimated ? `${formatListeningHours(b.book)} · estimated` : formatListening(b.book)}</Text>
                       </View>
                       <Ionicons name="headset" size={16} color={C.faint} />

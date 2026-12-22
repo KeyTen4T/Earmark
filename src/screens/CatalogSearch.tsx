@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T } from '../theme';
+import { C, R, T, bookFont, accentWash } from '../theme';
 import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { CatalogBook, GENRES, searchCatalog, lookupCatalog, topCharts, fullCastShelf, FULL_CAST } from '../catalog';
 import { cleanFullCastTitle } from '../scrapers/cast';
@@ -271,7 +271,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
                   </View>
                   {wanted(b) ? <Ionicons name="bookmark" size={18} color={C.accent} style={{ position: 'absolute', right: 8, top: 8 }} /> : null}
                 </View>
-                <Text numberOfLines={2} style={[T.title, { fontSize: 13, marginTop: 8 }]}>{b.title}</Text>
+                <Text numberOfLines={2} style={[T.title, bookFont(13), { marginTop: 8 }]}>{b.title}</Text>
                 {b.author ? <Text numberOfLines={1} style={T.small}>{b.author}</Text> : null}
               </Tap>
               </Animated.View>
@@ -340,7 +340,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
             {showingChart ? <Text style={{ width: 26, textAlign: 'center', color: C.faint, fontWeight: '800', fontSize: 15 }}>{index + HERO_COUNT + 1}</Text> : null}
             <Cover title={b.title} uri={b.cover} size={64} radius={10} />
             <View style={{ flex: 1, gap: 3 }}>
-              <Text numberOfLines={2} style={[T.title, { fontSize: 15 }]}>{b.title}</Text>
+              <Text numberOfLines={2} style={[T.title, bookFont(15)]}>{b.title}</Text>
               {b.author ? <Text numberOfLines={1} style={T.body}>{b.author}</Text> : null}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 {showingFullCast ? <FullCastChip /> : null}
@@ -349,7 +349,7 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
             </View>
             <Tap onPress={() => toggleWanted(b)} hitSlop={8} scaleTo={0.85} accessibilityLabel={wanted(b) ? 'Remove from Want to listen' : 'Save to Want to listen'} style={{
               width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-              backgroundColor: wanted(b) ? 'rgba(255,181,71,0.15)' : C.elevated, borderWidth: 1, borderColor: wanted(b) ? C.accent : C.line,
+              backgroundColor: wanted(b) ? accentWash(0.15) : C.elevated, borderWidth: 1, borderColor: wanted(b) ? C.accent : C.line,
             }}>
               <Pop on={wanted(b)} from={0.5}>
                 <Ionicons name={wanted(b) ? 'bookmark' : 'bookmark-outline'} size={18} color={wanted(b) ? C.accent : C.text} />
@@ -367,14 +367,14 @@ export function CatalogSearch({ modeToggle, bottomPad, onFindInSources, history,
             <View style={{ flexDirection: 'row', gap: 16 }}>
               <Cover title={detail.title} uri={detail.cover} size={120} radius={R.md} />
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={T.h2} numberOfLines={4}>{detail.title}</Text>
+                <Text style={[T.h2, bookFont(20)]} numberOfLines={4}>{detail.title}</Text>
                 {detail.author ? <Text style={T.body}>by {detail.author}</Text> : null}
                 <Text style={T.small}>{[detail.genre, detail.year, detail.price].filter(Boolean).join('  ·  ')}</Text>
               </View>
             </View>
             {info?.rating ? <RatingRow rating={info.rating} /> : null}
             {pick?.id === detail.id ? (
-              <FadeIn key={pick.id} y={10} style={{ backgroundColor: 'rgba(255,181,71,0.10)', borderColor: C.accent, borderWidth: 1, borderRadius: R.md, padding: 12, gap: 8 }}>
+              <FadeIn key={pick.id} y={10} style={{ backgroundColor: accentWash(0.10), borderColor: C.accent, borderWidth: 1, borderRadius: R.md, padding: 12, gap: 8 }}>
                 <Text style={[T.label, { color: C.accent }]}>{pick.personal ? 'Picked for you' : 'Random pick'}</Text>
                 {pick.personal && pick.reason ? <Text style={[T.body, { lineHeight: 21 }]}>{pick.reason}</Text> : null}
                 {!pick.personal && !pick.hadKey ? (

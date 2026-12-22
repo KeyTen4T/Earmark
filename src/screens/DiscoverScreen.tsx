@@ -3,7 +3,7 @@ import { View, Text, ActivityIndicator, Keyboard, ScrollView, Alert, Animated, P
 import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, fmtTime } from '../theme';
+import { C, R, T, fmtTime, bookFont, accentWash } from '../theme';
 import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { ScraperDef, SearchResult, runSearch, resolveMagnet, dedupeResults, fetchDetail } from '../scrapers/engine';
 import { isFullCast, selectSourceResults } from '../scrapers/cast';
@@ -309,7 +309,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
             <View style={{ flexDirection: 'row', gap: 16 }}>
               <Cover title={detail.title} uri={detail.cover} size={120} radius={R.md} />
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={T.h2} numberOfLines={4}>{detail.title}</Text>
+                <Text style={[T.h2, bookFont(20)]} numberOfLines={4}>{detail.title}</Text>
                 {detail.author ? <Text style={T.body}>by {detail.author}</Text> : null}
                 {detail.narrator ? (
                   <View style={{ gap: 6, marginTop: 2 }}>
@@ -379,7 +379,7 @@ function seedText(r: SearchResult, word: string) {
 
 function Meta({ icon, text, accent }: { icon: any; text: string; accent?: boolean }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: accent ? 'rgba(255,181,71,0.15)' : C.elevated }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: accent ? accentWash(0.15) : C.elevated }}>
       <Ionicons name={icon} size={14} color={accent ? C.accent : C.sub} />
       <Text style={{ color: accent ? C.accent : C.sub, fontSize: 12, fontWeight: '600' }}>{text}</Text>
     </View>
@@ -393,7 +393,7 @@ function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchR
     <Tap onPress={onPress} scaleTo={0.98} hoverStyle={{ backgroundColor: C.hover }} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10 }}>
       <Cover title={r.title} uri={r.cover} size={64} radius={10} />
       <View style={{ flex: 1, gap: 3 }}>
-        <Text numberOfLines={2} style={[T.title, { fontSize: 15 }]}>{r.title}</Text>
+        <Text numberOfLines={2} style={[T.title, bookFont(15)]}>{r.title}</Text>
         {byline ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Text numberOfLines={1} style={[T.body, { flex: 1 }]}>{byline}</Text>
@@ -402,7 +402,7 @@ function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchR
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           {cached && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: 'rgba(255,181,71,0.15)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: accentWash(0.15), borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
               <Ionicons name="flash" size={10} color={C.accent} /><Text style={{ color: C.accent, fontSize: 10, fontWeight: '800' }}>INSTANT</Text>
             </View>
           )}

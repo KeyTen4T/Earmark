@@ -3,7 +3,7 @@ import { Animated, Easing, PanResponder, Platform, ScrollView, Pressable, Pressa
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, prettyName, audioTags, pct } from '../theme';
+import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont } from '../theme';
 import { shouldAnimateProgress } from '../player/visibility';
 import { isTV, useLayout } from '../layout';
 import { useEscape } from '../escape';
@@ -215,7 +215,7 @@ export function Cover({ title, uri, size, radius = R.md, style, accessible = fal
         <View style={[StyleSheet.absoluteFill, { padding: size * 0.1, justifyContent: 'space-between' }]}>
           <Ionicons name="headset" size={Math.max(12, size * 0.14)} color="rgba(255,255,255,0.55)" />
           {size >= 90 ? (
-            <Text numberOfLines={3} style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.11, letterSpacing: -0.3 }}>{clean}</Text>
+            <Text numberOfLines={3} style={{ ...bookFont(size * 0.11), color: '#fff' }}>{clean}</Text>
           ) : (
             <Text style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.32 }}>{initials}</Text>
           )}
@@ -373,7 +373,8 @@ export function useKeyboardHeight() {
 }
 
 /** Bottom sheet built on Modal, with a dimmed backdrop that closes it. Lifts itself above the keyboard. */
-export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: React.ReactNode }) {
+/** `book` marks a title that is the name of a book, which is set in the book font. */
+export function Sheet({ visible, onClose, title, book, children }: { visible: boolean; onClose: () => void; title?: string; book?: boolean; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { wide, dialogWidth } = useLayout();
@@ -425,7 +426,7 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
           wide && { width: dialogWidth, borderRadius: R.xl, borderWidth: 1, paddingBottom: 20, opacity: open }]}>
           <View focusable={false} {...(wide ? {} : pan.panHandlers)}>
             {wide ? <View style={{ height: 14 }} /> : <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, marginTop: 10, marginBottom: 8 }} />}
-            {last.current.title ? <Text accessibilityRole="header" style={[T.h2, { paddingHorizontal: 20, paddingVertical: 8 }]}>{last.current.title}</Text> : null}
+            {last.current.title ? <Text accessibilityRole="header" style={[T.h2, book && bookFont(20), { paddingHorizontal: 20, paddingVertical: 8 }]}>{last.current.title}</Text> : null}
           </View>
           {last.current.children}
         </Animated.View>

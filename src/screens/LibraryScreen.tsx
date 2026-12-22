@@ -4,7 +4,7 @@ import { View, Text, RefreshControl, Animated, Platform, StyleSheet } from 'reac
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtApprox } from '../theme';
+import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
 import { Tap, Cover, Bar, Chip, ChipRow, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere } from '../storage';
@@ -442,7 +442,7 @@ export function LibraryScreen(props: {
             <View style={{ flex: 1, justifyContent: 'space-between' }}>
               <View>
                 <Text style={[T.label, { color: 'rgba(255,255,255,0.7)' }]}>Continue listening</Text>
-                <Text numberOfLines={2} style={[T.h2, { marginTop: 6 }]}>{titleOf(hero)}</Text>
+                <Text numberOfLines={2} style={[T.h2, bookFont(20), { marginTop: 6 }]}>{titleOf(hero)}</Text>
                 <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
                 {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 2, color: ON_COVER }]}>{authorOf(hero)}</Text> : null}
               </View>
@@ -475,7 +475,7 @@ export function LibraryScreen(props: {
                 style={{ marginHorizontal: 20, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
                 <View style={{ flex: 1, gap: 6 }}>
-                  <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+                  <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
                   {/* Tells two unnamed ones apart. */}
                   {nameless(b) && b.hash ? <Text style={[T.small, { marginTop: -4 }]}>{b.hash.slice(0, 8)}</Text> : null}
                   <Bar value={b.progress ?? 0} height={3} />
@@ -501,7 +501,7 @@ export function LibraryScreen(props: {
             <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center', opacity: 0.75 }}>
               <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
               <View style={{ flex: 1, gap: 3 }}>
-                <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+                <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
                 <Text style={T.small}>{b.download_state} · tap for options</Text>
               </View>
             </Tap>
@@ -557,7 +557,7 @@ export function LibraryScreen(props: {
         <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
           <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
           <View style={{ flex: 1, gap: 3 }}>
-            <Text numberOfLines={1} style={T.title}>{titleOf(b)}</Text>
+            <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
             {(isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text) ? <Text numberOfLines={1} style={T.small}>{isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text}</Text> : null}
           </View>
           <Tap onPress={() => { setBookHidden(b, false); toast('Moved back to library'); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Unhide ${titleOf(b)}`} style={{ padding: 6 }}>
@@ -592,7 +592,7 @@ export function LibraryScreen(props: {
 
       <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} />
 
-      <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? titleOf(menu) : ''}>
+      <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? titleOf(menu) : ''} book>
         {menu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <View style={{ gap: 2 }}>
@@ -664,7 +664,7 @@ export function LibraryScreen(props: {
         )}
       </Sheet>
 
-      <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''}>
+      <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''} book>
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : 'Read elsewhere · not in your TorBox library, so there is nothing to play.'}</Text>
@@ -675,7 +675,7 @@ export function LibraryScreen(props: {
         )}
       </Sheet>
 
-      <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'}>
+      <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'} book>
         {goneMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · not in your TorBox library, so there is nothing to play.</Text>
@@ -747,7 +747,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
           {Platform.OS !== 'web' && dl ? <DownloadMark rec={dl} /> : null}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 2, marginTop: 10 }}>
-          <Text numberOfLines={2} style={[T.title, { flex: 1, fontSize: 14 }]}>{metric.title}</Text>
+          <Text numberOfLines={2} style={[T.title, bookFont(14), { flex: 1 }]}>{metric.title}</Text>
           <Tap onPress={(e) => { e.stopPropagation(); onMenu(book); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${metric.title}`} style={{ padding: 4, marginVertical: -4 }}>
             <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
           </Tap>
@@ -844,7 +844,7 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
       style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: R.lg, backgroundColor: C.surface, marginBottom: 8 }}>
       <Cover title={title} uri={meta.cover} size={56} radius={R.sm} />
       <View style={{ flex: 1, gap: 3 }}>
-        <Text numberOfLines={1} style={[T.title, { fontSize: 15 }]}>{title}</Text>
+        <Text numberOfLines={1} style={[T.title, bookFont(15)]}>{title}</Text>
         {author || finishedAt ? (
           <Text numberOfLines={1} style={T.small}>
             {[author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
@@ -885,7 +885,7 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
       <Cover title={title} uri={meta.cover} size={56} radius={R.sm} />
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text numberOfLines={1} style={[T.title, { fontSize: 15, flex: 1 }]}>{title}</Text>
+          <Text numberOfLines={1} style={[T.title, bookFont(15), { flex: 1 }]}>{title}</Text>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
             <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>Not in TorBox</Text>
           </View>
@@ -928,7 +928,7 @@ function ElsewhereRow({ entry, inSeries, onMenu, onRate }: {
       style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: R.lg, backgroundColor: C.surface, marginBottom: 8 }}>
       <Cover title={entry.title} uri={entry.cover} size={56} radius={R.sm} />
       <View style={{ flex: 1, gap: 3 }}>
-        <Text numberOfLines={1} style={[T.title, { fontSize: 15 }]}>{entry.title}</Text>
+        <Text numberOfLines={1} style={[T.title, bookFont(15)]}>{entry.title}</Text>
         {/* The label shares the author line: beside the stars there is no room on a phone. */}
         <Text numberOfLines={1} style={T.small}>
           {[entry.author, [inSeries ? 'Finished' : 'Read elsewhere', formatFinishedDate(entry.finishedAt)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}

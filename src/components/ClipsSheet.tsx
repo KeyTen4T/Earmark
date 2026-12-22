@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Platform, Share, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, fmtTime } from '../theme';
+import { C, R, T, fmtTime, accentWash } from '../theme';
 import { Tap, Sheet, Button, Empty, Input, confirmAction } from './ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { clipsByBook, clipsText, showReturn, type Clip } from '../clips';
@@ -51,7 +51,7 @@ export function ReturnBar() {
   const file = p.chapters[spot.index];
   const where = [p.chapters.length > 1 && file ? chapterTitle(file) : '', fmtTime(spot.position)].filter(Boolean).join(' · ');
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: 'rgba(255,181,71,0.12)', marginBottom: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: accentWash(0.12), marginBottom: 10 }}>
       <Tap onPress={() => { const s = spot; setReturnSpot(null); void p.open(p.book!, p.meta, { autoplay: true, chapter: s.index, position: s.position }); }}
         accessibilityLabel={`Go back to where you were, ${where}`}
         style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
