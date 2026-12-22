@@ -299,5 +299,7 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   out.listening = file.listening ?? {};
   out.listeningEstimate = file.listeningEstimate ?? null;
   out.listeningHours = file.listeningHours ?? {};
+  // Stamp 0 is a file from before goals existed (or that never had one): this device's goal stays.
+  out.listeningGoal = file.listeningGoal?.updated > 0 ? { value: file.listeningGoal.value, updated: now } : device.listeningGoal;
   return out;
 }

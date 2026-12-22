@@ -6,6 +6,7 @@ import type { ReadalongRecord } from '../readalong/anchors';
 import type { ReadElsewhere, ReadSource } from '../reading-history';
 import { clipFields, type Clip } from '../clips';
 import { decodeSeekMap } from '../readalong/mp3seek';
+import { NO_GOAL, newerGoal, parseGoal, type ListeningGoal } from '../listening-goal';
 import { parseListening, mergeListening, parseListeningHours, mergeListeningHours, type ListeningHours, parseListeningEstimate, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from '../listening-log';
 
 export const SYNC_VERSION = 1;
@@ -102,6 +103,8 @@ export type SyncDoc = {
   listeningEstimate: ListeningEstimate | null;
   /** Listening by hour of the day, per device and year; merged like `listening`. */
   listeningHours: ListeningHours;
+  /** The weekly listening goal in hours; a removed goal is 0 with a stamp. */
+  listeningGoal: ListeningGoal;
   [key: string]: unknown;
 };
 
@@ -110,6 +113,7 @@ export function emptyDoc(): SyncDoc {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
     settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
     hcLinks: {}, readElsewhere: {}, clips: {}, listening: {}, listeningEstimate: null, listeningHours: {},
+    listeningGoal: { ...NO_GOAL },
   };
 }
 
@@ -318,6 +322,7 @@ export function parseDoc(raw: unknown): SyncDoc {
   doc.listening = parseListening(raw.listening);
   doc.listeningEstimate = parseListeningEstimate(raw.listeningEstimate);
   doc.listeningHours = parseListeningHours(raw.listeningHours);
+  doc.listeningGoal = parseGoal(raw.listeningGoal);
   for (const key of Object.keys(raw)) if (!(key in doc)) doc[key] = raw[key];
   return doc;
 }
@@ -352,7 +357,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours', 'listeningGoal']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -371,6 +376,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.listening = mergeListening(a.listening ?? {}, b.listening ?? {});
   out.listeningEstimate = mergeListeningEstimates(a.listeningEstimate ?? null, b.listeningEstimate ?? null);
   out.listeningHours = mergeListeningHours(a.listeningHours ?? {}, b.listeningHours ?? {});
+  out.listeningGoal = newerGoal(a.listeningGoal ?? NO_GOAL, b.listeningGoal ?? NO_GOAL);
 
   // Unknown top-level keys (a future version may add some) are preserved with a deterministic pick.
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {

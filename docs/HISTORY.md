@@ -11,6 +11,17 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Unreleased, weekly goal and old clips** (22 Dec, branch `goal-and-clips`). Both run in a browser against a
+  fake library; not on a phone or TV, and the goal's sync only in tests.
+  - Weekly goal: `src/listening-goal.ts` (pure), `components/ListeningGoal.tsx`. Whole hours, Monday to Sunday,
+    over all devices. It counts wall time, so playback speed doesn't fill it sooner and the pre-tracking estimate
+    never counts. Set at the top of Listening stats; the Library's stats chip then shows the progress.
+    `listeningChange` (`src/sync/events.ts`) redraws it about every 30 s of playback.
+  - Synced as the top-level `listeningGoal` key; 0 with a stamp is a removed goal. Replacing from a backup made
+    before goals keeps the device's goal.
+  - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
+    be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
+    device (`clip_memory`), so two devices can show different clips.
 - **Current release: 1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
   Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
   runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.

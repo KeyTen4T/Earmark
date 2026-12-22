@@ -423,3 +423,7 @@ import './previously.test.ts';
 import './desktop-updater.test.ts';
 // Who's this again?: what may be sent, unclear speakers, and the passages behind a reminder.
 import './whos-this.test.ts';
+// The weekly listening goal: what counts, when it is reached, and how it syncs.
+import './listening-goal.test.ts';
+// Old clips coming back: which one, how often, and what is remembered about it.
+import './clip-memory.test.ts';

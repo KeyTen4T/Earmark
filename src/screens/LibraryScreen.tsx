@@ -15,6 +15,7 @@ import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
+import { ClipMemoryCard } from '../components/ClipMemoryCard';
 import { ClipsSheet } from '../components/ClipsSheet';
 import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
@@ -28,6 +29,7 @@ import { syncRating, syncFinished } from '../hardcover';
 import { bookSeries } from '../series-shelf';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
 import type { ReadElsewhere } from '../reading-history';
+import { StatsChip } from '../components/ListeningGoal';
 import { ListeningStatsSheet } from './ListeningStats';
 import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
@@ -455,6 +457,8 @@ export function LibraryScreen(props: {
         </FadeIn>
       )}
 
+      <ClipMemoryCard books={books} metaOf={m} onPlay={onOpen} />
+
       {downloading.length > 0 && (
         <View style={{ marginBottom: 22, maxWidth: wide ? 720 : undefined }}>
           <Text style={[T.label, { paddingHorizontal: 20, marginBottom: 10 }]}>Preparing in TorBox</Text>
@@ -519,7 +523,7 @@ export function LibraryScreen(props: {
         ))}
         {reviewSeason(Date.now()) ? <Chip label={`Your ${reviewYear(Date.now())}`} icon="sparkles" accessibilityLabel={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} /> : null}
         <Chip label="Clips" icon="bookmarks-outline" onPress={() => setClipsOpen(true)} />
-        <Chip label="Listening stats" icon="stats-chart" onPress={() => setStatsOpen(true)} />
+        <StatsChip onPress={() => setStatsOpen(true)} />
       </ChipRow>
     </>
   );

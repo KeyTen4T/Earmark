@@ -9,7 +9,9 @@ import { stripPartial } from './readalong/anchors';
 import type { PendingJobs } from './readalong/pending';
 import type { ReadElsewhere } from './reading-history';
 import type { Clip } from './clips';
-import { emitLocalChange } from './sync/events';
+import { emitListeningChange, emitLocalChange } from './sync/events';
+import { clipMemory, parseClipMemory } from './clip-memory';
+import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening-goal';
 import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
@@ -439,6 +441,23 @@ export async function flushListening(patch: ListeningLog, hours: ListeningHours 
     await setJSON('listening_log', all);
     if (Object.keys(hours).length) await setJSON('listening_hours', sumListeningHours(await loadListeningHours(), hours));
   });
+  emitListeningChange();
+}
+
+// ---- The weekly listening goal: hours a week with its own stamp (0 = none). Synced. ----
+export const loadListeningGoal = async (): Promise<ListeningGoal> => parseGoal(await getJSON<unknown>('listening_goal', null));
+export async function saveListeningGoal(hours: number) {
+  await serial(async () => {
+    const value = goalHours(hours);
+    if ((await loadListeningGoal()).value === value) return;
+    await setJSON('listening_goal', { value, updated: Date.now() });
+    emitLocalChange();
+  });
+  emitListeningChange();
+}
+/** Writes the goal that came from sync, unless this device changed it later. */
+export async function applyRemoteListeningGoal(goal: ListeningGoal) {
+  await serial(async () => { await setJSON('listening_goal', newerGoal(await loadListeningGoal(), goal)); });
 }
 
 /** Listening by local hour of the day, for the year in review. Synced and merged like the log. */
@@ -656,6 +675,22 @@ export const removeClip = (id: string) => changeClip(id, (list) => (list.some((c
 /** Changes the note or the quote; a clip removed in the meantime stays removed. */
 export const updateClip = (id: string, patch: Pick<Clip, 'note'> | Pick<Clip, 'quote'>) =>
   changeClip(id, (list) => (list.some((c) => c.id === id) ? list.map((c) => (c.id === id ? { ...c, ...patch } : c)) : null));
+
+/** The old clip that is back today, if any (rules in clip-memory.ts). Device-local, never synced. */
+export async function todaysClip(playable: ReadonlySet<string>): Promise<Clip | null> {
+  return serial(async () => {
+    const before = parseClipMemory(await getJSON<unknown>('clip_memory', null));
+    const { clip, state } = clipMemory(await loadClips(), before, playable, Date.now());
+    if (state !== before) await setJSON('clip_memory', state);
+    return clip;
+  });
+}
+export async function dismissClipMemory(id: string) {
+  await serial(async () => {
+    const state = parseClipMemory(await getJSON<unknown>('clip_memory', null));
+    if (state.id === id) await setJSON('clip_memory', { ...state, dismissed: true });
+  });
+}
 
 /** Applies synced clips and removals, skipping any with a newer local stamp. */
 export async function applyRemoteClips(entries: { id: string; value: Clip | null; updated: number }[]) {

@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
 import { displayTitle } from '../book-name';
 import { Button, Sheet, Cover, Empty } from '../components/ui';
+import { GoalCard } from '../components/ListeningGoal';
 import { loadListeningEstimate, loadListeningLog } from '../storage';
 import { onSyncApplied } from '../sync';
 import { listeningStats, statsBookInfo, formatListening, formatListeningHours, type ListeningLog, type ListeningEstimate } from '../listening-log';
@@ -88,6 +89,7 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
     <>
     <Sheet visible={visible} onClose={onClose} title="Listening stats">
       <ScrollView focusable={isTV} style={{ paddingHorizontal: 20 }} contentContainerStyle={{ gap: 20, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
+        <GoalCard />
         {!stats || !hasData ? (
           <Empty icon="stats-chart-outline" title="No stats yet" body="Listen to something and your stats will show up here." />
         ) : (

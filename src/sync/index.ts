@@ -16,7 +16,7 @@ import {
   loadSettings, applyRemoteSettings, loadEbookSearchUrl, applyRemoteEbookSearch,
   loadStamps, loadAllReadalong, applyRemoteReadalong,
   loadReadElsewhere, applyRemoteReadElsewhere, loadClips, applyRemoteClips,
-  loadListeningLog, applyRemoteListening, loadListeningHours, applyRemoteListeningHours, loadListeningEstimate, applyRemoteListeningEstimate,
+  loadListeningLog, applyRemoteListening, loadListeningHours, applyRemoteListeningHours, loadListeningGoal, applyRemoteListeningGoal, loadListeningEstimate, applyRemoteListeningEstimate,
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
@@ -206,8 +206,8 @@ const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing 
 
 /** Local storage -> sync document. Progress is keyed by info-hash via the library list. */
 export async function buildLocalDoc(): Promise<SyncDoc> {
-  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate, listeningHours, clips] = await Promise.all([
-    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(), loadListeningHours(), loadClips(),
+  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate, listeningHours, clips, goal] = await Promise.all([
+    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(), loadListeningHours(), loadClips(), loadListeningGoal(),
   ]);
   const doc = emptyDoc();
 
@@ -273,6 +273,7 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
   doc.listening = listening;
   doc.listeningEstimate = estimate;
   doc.listeningHours = listeningHours;
+  doc.listeningGoal = goal;
 
   return doc;
 }
@@ -327,6 +328,7 @@ async function applyMerged(merged: SyncDoc, local: SyncDoc): Promise<boolean> {
   if (!same(local.ebookSearch, merged.ebookSearch)) { await applyRemoteEbookSearch(merged.ebookSearch.value, merged.ebookSearch.updated); changed = true; }
   if (!same(local.listening, merged.listening)) { await applyRemoteListening(merged.listening); changed = true; }
   if (!same(local.listeningHours, merged.listeningHours)) { await applyRemoteListeningHours(merged.listeningHours); changed = true; }
+  if (!same(local.listeningGoal, merged.listeningGoal)) { await applyRemoteListeningGoal(merged.listeningGoal); changed = true; }
   if (!same(local.listeningEstimate, merged.listeningEstimate)) { await applyRemoteListeningEstimate(merged.listeningEstimate); changed = true; }
   return changed;
 }

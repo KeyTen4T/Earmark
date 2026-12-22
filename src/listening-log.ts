@@ -620,18 +620,9 @@ export function listeningStats(
   const todayIdx = localDayIndex(now);
   const yearNum = Number(yearStr);
 
-  // The Mon–Sun week around `now`, built from local calendar parts (noon avoids any DST edge).
   const base = new Date(now);
   base.setHours(12, 0, 0, 0);
-  const daysFromMonday = (base.getDay() + 6) % 7;
-  const monday = new Date(base);
-  monday.setDate(base.getDate() - daysFromMonday);
-  const week = new Set<string>();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
-    week.add(localDay(d.getTime()));
-  }
+  const week = weekDays(now);
 
   const last7: ListeningDayStat[] = [];
   for (let i = 6; i >= 0; i--) {
@@ -716,6 +707,26 @@ export function listeningStats(
     averageSpeed: allWall > 0 ? allBook / allWall : 0,
     estToday: est.today, estWeek: est.week, estMonth: est.month, estYear: est.year, estAll: est.all,
   };
+}
+
+/** The local days of the Mon–Sun week around `now`, from calendar parts (noon avoids any DST edge). */
+function weekDays(now: number): Set<string> {
+  const monday = new Date(now);
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const week = new Set<string>();
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    week.add(localDay(d.getTime()));
+  }
+  return week;
+}
+
+/** Wall-clock seconds listened in the week around `now`, over every device (the weekly goal). */
+export function scanWeek(log: ListeningLog, now: number): number {
+  const week = weekDays(now);
+  return sumWhere(scan(log).byDay, (day) => week.has(day)).wall;
 }
 
 /** "12 h 40 min", "3 h" or "40 min"; zero seconds is "0 min". */
