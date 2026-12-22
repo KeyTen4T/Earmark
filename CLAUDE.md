@@ -14,6 +14,17 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: Catch me up, a trial quiz** (branch `catch-me-up`, 22 Dec). Run in a browser against a
+  fake Groq and a made-up EPUB; question quality with a real model is not yet known.
+  - `src/quiz.ts` (pure) picks what can be asked, the passages and the prompt, and checks the answer;
+    `src/quiz-source.ts` is the glue, `QuizSheet.tsx` the screen (book menu and the player's cover).
+  - Text quizzes send only paragraphs before the listener's spot (60 s margin, 300 s with an MP3 seek
+    map), and drop a question whose quote is not in the passage it names. An unfinished book without a
+    read-along is never quizzed; finished ones are quizzed from the AI's memory and labelled so. In a
+    series torrent each file is its own book, and files before the current one count as finished.
+  - Groq listed llama-3.3-70b as shut down on 16 Aug 2026; `PROVIDERS` now prefers gpt-oss-120b, also for
+    Surprise me. Nothing about a quiz is stored yet. The user wants the app to stay free to run: no
+    paid services.
 - **Not released: covers on the Finished shelf** (branch `finished-covers`, 22 Dec). "Not in TorBox" and
   "Read elsewhere" books have Change cover (`CoverPicker` takes `onSave` instead of a torrent). Importing
   reading history again keeps an entry's cover. Run in a browser only.

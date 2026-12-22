@@ -16,6 +16,7 @@ import { Stars } from '../components/Stars';
 import { ratingAfterTap } from '../shelf';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
+import { QuizSheet } from '../components/QuizSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
@@ -127,7 +128,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz'>(null);
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
   const [hcLink, setHcLink] = useState<HcLink | null | undefined>(undefined);
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
@@ -682,12 +683,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle}>
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+            <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
           </View>
         </Sheet>
         {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
+        {sheet === 'quiz' && <QuizSheet onClose={() => setSheet(null)} book={p.book} meta={p.meta}
+          live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />
       </View>

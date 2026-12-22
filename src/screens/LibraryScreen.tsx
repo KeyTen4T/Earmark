@@ -14,6 +14,7 @@ import { formatBytes } from '../scrapers/template';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
+import { QuizSheet } from '../components/QuizSheet';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
@@ -86,6 +87,7 @@ export function LibraryScreen(props: {
   const [goneMenu, setGoneMenu] = useState<{ hash: string; meta: BookMeta } | null>(null);
   const [coverFor, setCoverFor] = useState<TBTorrent | null>(null);
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
+  const [quizFor, setQuizFor] = useState<TBTorrent | null>(null);
   const [showStuck, setShowStuck] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   // Books being removed. TorBox can keep listing one for a few seconds after confirming the delete.
@@ -586,6 +588,9 @@ export function LibraryScreen(props: {
               <Button kind="ghost" icon="play-skip-back" label="Play from the beginning"
                 onPress={() => { const b = menu; setMenu(null); onOpen(b); player.open(b, m(b), { autoplay: true, chapter: 0 }); }} />
             )}
+            {isReady(menu) && (
+              <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const b = menu; setMenu(null); setQuizFor(b); }} />
+            )}
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const b = menu; setMenu(null); setCoverFor(b); }} />
             {isReady(menu) && player.book?.id !== menu.id && (
@@ -657,6 +662,7 @@ export function LibraryScreen(props: {
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
       {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
       {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
+      {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
   );
