@@ -14,9 +14,11 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Not released: book details** (branch `book-details`, 22 Dec). Run in a browser against a fake TorBox
-  and the real Apple Books and Open Library; not run on a phone, a TV or in Electron, and TorBox's
-  reannounce and re-add have never been called for real.
+- **Current release: 1.3.26** (22 Dec): book details for books added by magnet or .torrent, a searching
+  Edit details, and a readable Preparing list. Run in a browser against a fake TorBox and the real Apple
+  Books and Open Library. The user tried it on the desktop (from source) and the Pixel 7 and called both
+  good, without saying which parts. Not run on a TV; TorBox's reannounce and re-add are not known to
+  have been used for real.
   - `src/book-name.ts` parses title, author and narrator from a torrent name and holds the display
     helpers (`displayTitle`, `displayAuthor`); use those, not `meta.title ?? prettyName(...)`.
     `src/title-match.ts` accepts a catalogue result only when its title is a whole part of the name and
@@ -31,7 +33,7 @@ in the private `KeyTen4T/Earmark-private`.
   - The fallback cover lookup (`src/covers.ts`) only takes a cover whose title and author match the book
     (`isSameBook`); before, it took Open Library's first result. Wrong covers already saved stay until
     changed by hand: they cannot be told apart from ones the user picked.
-- **Current release: 1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
+- **1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
   pieces, and Hardcover progress no longer re-uploads the sync document. Details and what was run are
   in `tools/readalong/STATUS.md` (18 Dec). The tool was run for real on the laptop GPU (final anchors
   identical to a normal build); the app was run in a browser against a fake TorBox and a fake server.
@@ -325,11 +327,8 @@ in the private `KeyTen4T/Earmark-private`.
   changed files from `tools/readalong/` (`readalong.py`, `server/server.py`, `server/gist.py`) over
   the server's copies and rebuild the container (`docker compose -f server/docker-compose.yml up -d
   --build`). A Claude session must never see the server's secrets.
-- **Pending: the desktop PC** has not been updated since before 1.3.0. Keep the old Earmark there
-  closed until 1.3.6 is installed (`gh release download v1.3.6 -R KeyTen4T/Earmark -p '*.deb'`, then
-  the user runs `sudo apt install ./earmark-desktop_1.3.6_amd64.deb`): versions before 1.3.0-beta.6
-  strip the MP3 seek map from a read-along record when they sync it. A source checkout there must be
-  re-cloned from the public repo, never pushed. Still unchecked in the desktop app since 1.3.1: the
+- **The desktop PC** was brought up to date on 22 Dec (1.3.25 installed, source re-cloned). Its old
+  checkout is kept beside the new one and must never be pushed: it holds the private history. Still unchecked in the desktop app since 1.3.1: the
   grid filling the window, Escape closing dialogs then the player, the player bar's speed / sleep /
   chapters buttons, and the two confirmations (Remove from TorBox, Sign out).
 - **Looking at the app without touching TorBox**: `npx expo export --platform web --output-dir <tmp>`,
