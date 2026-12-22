@@ -15,6 +15,7 @@ import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
+import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
@@ -88,6 +89,7 @@ export function LibraryScreen(props: {
   const [coverFor, setCoverFor] = useState<TBTorrent | null>(null);
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
   const [quizFor, setQuizFor] = useState<TBTorrent | null>(null);
+  const [shelfQuizFor, setShelfQuizFor] = useState<ShelfBook | null>(null);
   const [showStuck, setShowStuck] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   // Books being removed. TorBox can keep listing one for a few seconds after confirming the delete.
@@ -643,6 +645,7 @@ export function LibraryScreen(props: {
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Read elsewhere · not in your TorBox library, so there is nothing to play.</Text>
+            <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
           </View>
@@ -653,6 +656,9 @@ export function LibraryScreen(props: {
         {goneMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · not in your TorBox library, so there is nothing to play.</Text>
+            {goneMenu.meta.title ? (
+              <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
+            ) : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu)} />
           </View>
@@ -662,6 +668,7 @@ export function LibraryScreen(props: {
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
       {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
       {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
+      {shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}
       {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>

@@ -236,11 +236,11 @@ export function quizPrompt(t: QuizTarget, passages: string[]): string {
   ];
   if (t.kind === 'memory' && !passages.length) {
     return [
-      `The listener has finished ${book} and is about to go on with the series.`,
+      `The listener finished ${book} a while ago and wants it fresh in mind again, perhaps before going on with its series.`,
       ...common,
       // Without passages to work from, models ask what the back cover already says.
       'They have read the whole book, so ask what a good reader forgets after a few months. Never ask who the main character is, where the story is set, what the famous thing is called, or anything the back cover or a one-paragraph summary would tell. Tie every question to one particular scene, conversation or decision, and name the people in it.',
-      'Cover: two hidden motives or schemes and who was behind them; two secondary characters, their loyalties and what became of them; two turning points and what caused them; two of the groups in power and what each wanted from the others; two matters left unsettled at the end that the next book is likely to build on (without saying how).',
+      'Cover: two hidden motives or schemes and who was behind them; two secondary characters, their loyalties and what became of them; two turning points and what caused them; two of the groups in power and what each wanted from the others; two things about how it ends: what was settled, at what cost, and what was left open (without saying what any later book does with it).',
       'The wrong options must be other real people, groups or events from this same book that fit the question, so that it cannot be guessed.',
       `Use only what happens in ${book} itself. Never mention or hint at anything from later books or from films. Leave out anything you are not certain of; fewer questions are fine. If you do not know this book well, answer {"questions":[]}.`,
       `Answer with JSON only: ${SHAPE}}]}`,

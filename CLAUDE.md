@@ -26,6 +26,8 @@ in the private `KeyTen4T/Earmark-private`.
     option other than the one its own recap explained. A second request (`checkPrompt`) answers every
     question afresh and drops mismatches; on Groq it uses gpt-oss-20b for text quizzes, as limits are per
     model. If it fails the quiz is still shown, with a line saying so.
+  - Finished books outside TorBox ("Not in TorBox", "Read elsewhere") have it too, from memory or a found
+    ebook (`loadShelfTargets`).
   - The user found the first memory quiz (Dune) shallow and the text quiz (Dune Messiah) great. So a
     finished book uses its EPUB when TorBox has it (`pickEpub`, strict on the name) or the user picks one
     from the EPUB search (confirmed before it is added). Box sets are refused and back matter is cut

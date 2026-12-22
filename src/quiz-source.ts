@@ -14,7 +14,20 @@ import { makeQuiz, pickEpub, pickedEpub, quizTargets, storyRange, type Quiz, typ
 
 export type FinishedTarget = Extract<QuizTarget, { kind: 'memory' }>;
 
-const ebookKey = (book: TBTorrent, t: QuizTarget) => `${book.hash.toLowerCase()}|${t.key}`;
+/** A finished book on the shelf that is not in TorBox. `id` is its info-hash or shelf entry id. */
+export type ShelfBook = { id: string; title: string; author?: string };
+/** What a quiz is about: a TorBox book, or one that is only on the Finished shelf. */
+export type QuizSubject = TBTorrent | ShelfBook;
+
+const isTorrent = (s: QuizSubject): s is TBTorrent => 'hash' in s;
+const ebookKey = (s: QuizSubject, t: QuizTarget) => `${isTorrent(s) ? s.hash.toLowerCase() : s.id}|${t.key}`;
+
+/** The one quiz a book outside TorBox can have: it is finished, and there is no read-along to use. */
+export async function loadShelfTargets(book: ShelfBook): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
+  const targets: QuizTarget[] = [{ kind: 'memory', key: 'm', label: book.title, title: book.title, author: book.author || undefined }];
+  const key = await getAiKey();
+  return { hasKey: !!key, targets: key ? await withEbooks(book, targets) : targets };
+}
 
 /** `live` is the player's position when this book is loaded; otherwise the saved one is used. */
 export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { fileId: number; position: number }): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
@@ -29,14 +42,15 @@ export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { 
     files: files.map((f) => ({ id: f.id, name: chapterTitle(f) })),
     series: files.length > 1 && looksLikeSeries(files, book.name),
     at: live ?? (saved && { fileId: saved.fileId, position: saved.position }),
-    finished: !!saved?.finished,
+    // Marked finished by hand or on another device, a book may have no finished progress here.
+    finished: !!saved?.finished || (!live && !saved && !!(meta.finished || meta.finishedAt)),
     record,
   });
   return { hasKey: !!key, targets: key ? await withEbooks(book, targets) : targets };
 }
 
 /** Notes which finished books have their ebook in TorBox. Without a connection they stay as they are. */
-async function withEbooks(book: TBTorrent, targets: QuizTarget[]): Promise<QuizTarget[]> {
+async function withEbooks(book: QuizSubject, targets: QuizTarget[]): Promise<QuizTarget[]> {
   const token = targets.some((t) => t.kind === 'memory') && await getApiKey();
   if (!token) return targets;
   const [all, picked] = await Promise.all([listTorrents(token).catch(() => [] as TBTorrent[]), loadQuizEbooks()]);
@@ -74,7 +88,7 @@ async function loadEbook(ebook: QuizEbook): Promise<{ title: string; paragraphs:
 }
 
 /** Puts a searched ebook to use for a finished book: adds it to TorBox if needed, checks it, remembers it. */
-export async function useEbook(book: TBTorrent, target: FinishedTarget, candidate: EbookCandidate, say: (text: string) => void, check: () => void): Promise<FinishedTarget> {
+export async function useEbook(book: QuizSubject, target: FinishedTarget, candidate: EbookCandidate, say: (text: string) => void, check: () => void): Promise<FinishedTarget> {
   const { torrent } = await ensureEpubInTorbox(candidate, check, say);
   const ebook = pickedEpub(torrent, target.title, target.author);
   if (!ebook) throw new Error(`Couldn’t tell which file in that download is “${target.title}”. Try another result.`);
@@ -85,12 +99,13 @@ export async function useEbook(book: TBTorrent, target: FinishedTarget, candidat
   return { ...target, ebook };
 }
 
-export async function createQuiz(book: TBTorrent, target: QuizTarget): Promise<Quiz> {
+export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise<Quiz> {
   const key = await getAiKey();
   if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
   let text = null, ebook = null;
   if (target.kind === 'memory') ebook = target.ebook ? await loadEbook(target.ebook) : null;
   else {
+    if (!isTorrent(book)) throw new Error('This book is no longer in your TorBox.');
     const record = await loadReadalongEffective(book.hash);
     if (!record) throw new Error('This book has no read-along any more.');
     const { paragraphs, wordToPara, sha1Ok } = await loadParagraphs(book.hash, record);

@@ -5,16 +5,20 @@ import { C, R, T } from '../theme';
 import { Tap, Sheet, Button, Empty, Bar, confirmAction } from './ui';
 import { TBTorrent } from '../torbox';
 import { BookMeta } from '../storage';
-import { loadQuizTargets, createQuiz, useEbook as takeEbook, type FinishedTarget } from '../quiz-source';
+import { loadQuizTargets, loadShelfTargets, createQuiz, type ShelfBook, useEbook as takeEbook, type FinishedTarget } from '../quiz-source';
 import { searchEpubCandidates } from '../readalong/create';
 import type { EbookCandidate } from '../readalong/ebookSearch';
 import { severalBooks, type Quiz, type QuizTarget } from '../quiz';
 
 type Phase = 'loading' | 'choose' | 'ebooks' | 'making' | 'question' | 'done' | 'recaps';
 
-export function QuizSheet({ book, meta, live, onClose }: {
-  book: TBTorrent; meta: BookMeta; live?: { fileId: number; position: number }; onClose: () => void;
-}) {
+/** Quizzes a TorBox book, or a finished one that is only on the shelf (`shelf`). */
+export function QuizSheet(props: { onClose: () => void } & (
+  | { book: TBTorrent; meta: BookMeta; live?: { fileId: number; position: number }; shelf?: undefined }
+  | { shelf: ShelfBook }
+)) {
+  const { onClose } = props;
+  const book = props.shelf ?? props.book;
   const { height } = useWindowDimensions();
   const [phase, setPhase] = useState<Phase>('loading');
   const [targets, setTargets] = useState<QuizTarget[]>([]);
@@ -34,7 +38,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
     setPhase('loading');
     setError('');
     try {
-      const res = await loadQuizTargets(book, meta, live);
+      const res = await (props.shelf ? loadShelfTargets(props.shelf) : loadQuizTargets(props.book, props.meta, props.live));
       if (my !== run.current) return;
       setTargets(res.targets);
       setHasKey(res.hasKey);
@@ -150,7 +154,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
       }
       return (
         <>
-          <Text style={T.body}>A few questions on the story so far. Miss one and you get a quick recap.</Text>
+          <Text style={T.body}>A few questions on {props.shelf ? 'the story' : 'the story so far'}. Miss one and you get a quick recap.</Text>
           {targets.map((t) => (
             <View key={t.key} style={{ gap: 4 }}>
               <Button kind="ghost" label={t.label} onPress={() => void startQuiz(t)} />
@@ -275,7 +279,7 @@ export function QuizSheet({ book, meta, live, onClose }: {
       if (!quiz) return null;
       return (
         <>
-          <RecapList title="The story so far" items={quiz.questions} />
+          <RecapList title={props.shelf ? 'The story' : 'The story so far'} items={quiz.questions} />
           <Button label="Done" onPress={onClose} />
         </>
       );
