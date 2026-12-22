@@ -6,7 +6,8 @@ import { BookMeta, fillMissingMeta } from './storage';
 import { fetchWithTimeout } from './fetch-timeout';
 import { getHcToken, searchBooks } from './hardcover';
 import { coverQuery, needsDetails } from './meta-fill';
-import { isBareHash } from './book-name';
+import { displayAuthor, displayTitle, isBareHash } from './book-name';
+import { isSameBook } from './title-match';
 export { coverQuery };
 
 const RETRY_MS = 7 * 24 * 3600 * 1000; // re-try books with no match after a week
@@ -19,10 +20,10 @@ async function getJSON(url: string) {
 }
 const olCover = (id: number) => `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
 
-type OlDoc = { cover_i?: number };
+type OlDoc = { title?: string; author_name?: string[]; cover_i?: number };
 
 async function lookup(query: string): Promise<OlDoc[]> {
-  const json = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=5&fields=cover_i`);
+  const json = await getJSON(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=10&fields=title,author_name,cover_i`);
   return (json.docs as OlDoc[] | undefined) ?? [];
 }
 
@@ -78,7 +79,8 @@ export const COVER_SOURCES = [apple, openLibrary, hardcover];
 
 /**
  * Looks up covers a few at a time. Results (including "no match") are saved so each book is only
- * searched once; onFound is called once with everything new. An existing cover is never overwritten.
+ * searched once; onFound is called once with everything new. Only a result with the book's own title
+ * and author counts: no cover is better than another book's. An existing cover is never overwritten.
  */
 export async function fillMissingCovers(
   books: TBTorrent[], meta: Record<string, BookMeta>, onFound: (found: Record<string, BookMeta>) => void,
@@ -101,10 +103,11 @@ export async function fillMissingCovers(
     for (let b = queue.shift(); b; b = queue.shift()) {
       const hash = b.hash.toLowerCase();
       const existing = meta[hash] ?? {};
-      const q = coverQuery(existing.title ? `${existing.title} ${existing.author ?? ''}` : b.name);
+      const book = { title: displayTitle(b.name, existing), author: displayAuthor(b.name, existing) };
+      const q = coverQuery(`${book.title} ${book.author ?? ''}`);
       try {
         const docs = q ? await lookup(q) : [];
-        const coverId = docs.find((d) => d.cover_i)?.cover_i;
+        const coverId = docs.find((d) => d.cover_i && d.title && isSameBook(book, { title: d.title, author: d.author_name?.join(', ') }))?.cover_i;
         // A lookup that found nothing waits a week before trying again.
         const entry: BookMeta = coverId ? { cover: olCover(coverId) } : { coverChecked: now };
         found[hash] = entry;

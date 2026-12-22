@@ -93,10 +93,8 @@ export function matchTitle<T extends TitleCandidate>(torrentName: string, candid
     const author = words(c.author ?? '');
     if (!containsWords(name, core(title)) || !fillsSegment(segs, title, author)) continue;
     if (author.length) {
-      // Any credited author will do: catalogues list "Terry Pratchett & Neil Gaiman" in either order.
-      const surnames = (c.author ?? '').split(/\s*(?:&|,|;|\band\b)\s*/i).map((a) => words(a).pop()).filter(Boolean) as string[];
-      // The surname must be there besides the title's own words ("King" in "The King").
-      if (!surnames.some((w) => containsWords(name, [...core(title), w]))) continue;
+      // Any credited author will do, but the surname must be there besides the title's own words ("King" in "The King").
+      if (!surnamesOf(c.author).some((w) => containsWords(name, [...core(title), w]))) continue;
     } else if (title.length < meaningful.length / 2) {
       continue; // no author to confirm it: the title has to account for most of the name
     }
@@ -104,6 +102,22 @@ export function matchTitle<T extends TitleCandidate>(torrentName: string, candid
     if (len > bestLen) { bestLen = len; best = { ...c, title: clean }; }
   }
   return best;
+}
+
+/** The last word of every credited author: catalogues list "Terry Pratchett & Neil Gaiman" in either order. */
+const surnamesOf = (author?: string) =>
+  (author ?? '').split(/\s*(?:&|,|;|\band\b)\s*/i).map((a) => words(a).pop()).filter(Boolean) as string[];
+
+/**
+ * Whether a catalogue result is the book with these details: the same title, leaving aside "the",
+ * punctuation and edition tails, and a shared author surname when the book's author is known.
+ */
+export function isSameBook(book: TitleCandidate, c: TitleCandidate): boolean {
+  const title = (t: string) => core(words(cleanCatalogTitle(t))).join(' ');
+  const want = title(book.title);
+  if (!want || want !== title(c.title)) return false;
+  const known = surnamesOf(book.author);
+  return !known.length || surnamesOf(c.author).some((s) => known.includes(s));
 }
 
 /** Drops catalogue results that are the same title and author, keeping the first. */

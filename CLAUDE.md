@@ -28,8 +28,9 @@ in the private `KeyTen4T/Earmark-private`.
   - Edit details (`DetailsEditor.tsx`) searches the catalogues, from the Library menu and from a tap on
     the player's cover. "Preparing in TorBox" uses `prepStatus` (`src/torbox.ts`), and its cards open the
     book menu with Try again; an unavailable torrent has Add again.
-  - The fallback cover lookup (`src/covers.ts`) still takes Open Library's first cover without checking
-    the title, so an unmatched book can get a wrong cover. It did so before this change too.
+  - The fallback cover lookup (`src/covers.ts`) only takes a cover whose title and author match the book
+    (`isSameBook`); before, it took Open Library's first result. Wrong covers already saved stay until
+    changed by hand: they cannot be told apart from ones the user picked.
 - **Current release: 1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
   pieces, and Hardcover progress no longer re-uploads the sync document. Details and what was run are
   in `tools/readalong/STATUS.md` (18 Dec). The tool was run for real on the laptop GPU (final anchors

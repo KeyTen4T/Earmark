@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchTitle, cleanCatalogTitle, dedupeCandidates } from '../src/title-match';
+import { isSameBook, matchTitle, cleanCatalogTitle, dedupeCandidates } from '../src/title-match';
 
 test('title-match: accepts a title and author that both appear in the name', () => {
   assert.deepEqual(
@@ -75,4 +75,14 @@ test('dedupeCandidates keeps the first of each title and author', () => {
     { title: 'Project Hail Mary', author: 'Nobody', n: 3 },
   ]);
   assert.deepEqual(out.map((c) => c.n), [1, 3]);
+});
+
+test('isSameBook wants the same title, and a shared surname when the author is known', () => {
+  assert.equal(isSameBook({ title: 'My Own Recording' }, { title: "Written in My Own Heart's Blood", author: 'Diana Gabaldon' }), false);
+  assert.equal(isSameBook({ title: 'Harry Potter' }, { title: "Harry Potter and the Philosopher's Stone", author: 'J. K. Rowling' }), false);
+  assert.equal(isSameBook({ title: 'Dune', author: 'Frank Herbert' }, { title: 'Dune', author: 'Frank Herbert' }), true);
+  assert.equal(isSameBook({ title: 'The Hobbit', author: 'J R R Tolkien' }, { title: 'Hobbit (Unabridged)', author: 'J.R.R. Tolkien, Alan Lee' }), true);
+  assert.equal(isSameBook({ title: 'Legacy', author: 'Greg Bear' }, { title: 'Legacy', author: 'Nora Roberts' }), false);
+  assert.equal(isSameBook({ title: 'Project Hail Mary' }, { title: 'Project Hail Mary', author: 'Andy Weir' }), true); // no author to go by
+  assert.equal(isSameBook({ title: '' }, { title: '' }), false);
 });
