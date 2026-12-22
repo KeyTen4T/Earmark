@@ -14,6 +14,12 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: Previously on…** (branch `previously-on`, 22 Dec). Run in a browser against a fake Groq;
+  recap quality with a real model is not known. `src/away.ts` (when it is offered: two days or more since the
+  book's saved progress, in memory only) and `src/previously.ts` are pure; `PreviouslySheet.tsx` has the
+  player's bar and the sheet (also in the cover menu). It sends the last 14,000 characters before the spot,
+  with the quiz's margins, drops lines whose quote is not in them, and a second request checks the rest.
+  Needs a read-along for the current file.
 - **Current release: 1.3.27** (22 Dec): clips and notes, the year in review, Catch me up, books of a series
   finishing one by one, and covers on the Finished shelf (the four entries below). Installed on the
   Pixel 7, where it opens; which features the user tried there is not known. Not run on a TV.
