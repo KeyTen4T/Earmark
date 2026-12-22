@@ -14,8 +14,8 @@ read-along work.
 - **Unreleased: faster Gemini.** `askJson` (`src/recommend.ts`) now limits Gemini's thinking and checks with its light
   model. Tested against a fake service only: the user still has to try Who's who with a real Gemini key.
 - **Unreleased, branch `cover-colours`: a new look.** Blurred covers as backgrounds (`src/components/CoverBackdrop.tsx`),
-  book titles and read-along text in Literata, warm colours. The blur is right on the Pixel 7. Not yet seen: the font
-  and colours on the phone, read-along in the new look, anything on a TV or in Electron.
+  book titles and read-along text in Literata, warm colours. The Library looks right on the Pixel 7. Not yet
+  seen in the new look: the player and read-along on the phone, anything on a TV or in Electron.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, bigger
   Continue listening card, shelves, less Library clutter, chapter marks, cleaner chapter list, more motion.
 
