@@ -11,7 +11,7 @@ read-along work.
 
 - **Current release: 1.3.28** (versionCode 37): "Previously on…" recaps and a desktop app that updates
   itself. Installed on the user's Pixel 7 and desktop PC (.deb); the user says it opens on both.
-- Nothing is half-built. Start new work on a new branch from `desktop-updates` (1.3.28 plus these notes).
+- Nothing is half-built. Start new work on a new branch from `main`.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
