@@ -13,7 +13,11 @@ read-along work.
   back. The user tried the first two on the Pixel 7 and says they work. Start new work from `main`.
 - **Unreleased: faster Gemini.** `askJson` (`src/recommend.ts`) now limits Gemini's thinking and checks with its light
   model. Tested against a fake service only: the user still has to try Who's who with a real Gemini key.
-- **Next: a more appealing UI.** The user wants to brainstorm ideas and pick before anything is built.
+- **Unreleased, branch `cover-colours`: colour from covers.** The blurred cover is the background of the player, car
+  mode, the Continue listening card and the mini player (`src/components/CoverBackdrop.tsx`). Seen only in a browser
+  with made-up covers, not yet on the Pixel 7 or a TV.
+- **More UI ideas offered, not chosen yet** (the user picks before anything is built): bookish serif look, themes,
+  bigger Continue listening card, shelves, less Library clutter, chapter marks, cleaner chapter list, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).

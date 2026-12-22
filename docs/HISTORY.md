@@ -23,6 +23,12 @@ in the private `KeyTen4T/Earmark-private`.
   - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
     be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
     device (`clip_memory`), so two devices can show different clips.
+- **Unreleased: colour from covers** (22 Dec, branch `cover-colours`). Backgrounds used a gradient picked from the
+  title, which rarely suited the cover. The user chose the blurred cover from a mockup of three strengths; buttons
+  stay amber. `CoverBackdrop`: a 64-unit copy is blurred once and stretched to the parent's shape (cheap, and a wide
+  card shows all the colours), under a dark gradient set per place: lightest in the player, darkest behind
+  read-along text. The levels were set against a nearly white cover. Without a cover the old gradient stays; the
+  mini player stays plain. Android halves `blurRadius`, so it gets a larger number than the web.
 - **Unreleased: faster Gemini** (22 Dec). Requests carried no thinking level, so Gemini used its default (medium or
   high on the Flash models), and checks had no light model. Now `thinkingConfig.thinkingLevel` is LOW or MEDIUM, as
   for Groq: every Gemini 3+ chat model takes both, not all take MINIMAL. A 400 is retried once without the level and

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { View, Text, RefreshControl, Animated, Platform } from 'react-native';
+import { View, Text, RefreshControl, Animated, Platform, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
 import { ClipMemoryCard } from '../components/ClipMemoryCard';
 import { ClipsSheet } from '../components/ClipsSheet';
+import { CoverBackdrop } from '../components/CoverBackdrop';
 import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
@@ -41,6 +42,9 @@ type Filter = 'all' | 'listening' | 'new' | 'done';
 // top of the title's first letters ("arry Potter"). The cover shrinks by the same amount so the cell
 // keeps its width and the grid does not reflow.
 const CARD_PAD = 4;
+
+/** Secondary text on the Continue listening card, whose background can be any cover's colours. */
+const ON_COVER = 'rgba(255,255,255,0.78)';
 
 type FinishedItem =
   | { kind: 'book'; book: TBTorrent; finishedAt?: number }
@@ -431,28 +435,30 @@ export function LibraryScreen(props: {
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
           accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
           style={{ marginHorizontal: 20, borderRadius: R.xl, overflow: 'hidden', marginBottom: 26, maxWidth: 640 }}>
-          <LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 18, flexDirection: 'row', gap: 16 }}>
+          <View style={{ padding: 18, flexDirection: 'row', gap: 16 }}>
+            <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
+              fallback={<LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
             <Cover title={titleOf(hero)} uri={m(hero).cover} size={112} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
             <View style={{ flex: 1, justifyContent: 'space-between' }}>
               <View>
                 <Text style={[T.label, { color: 'rgba(255,255,255,0.7)' }]}>Continue listening</Text>
                 <Text numberOfLines={2} style={[T.h2, { marginTop: 6 }]}>{titleOf(hero)}</Text>
                 <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
-                {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 2 }]}>{authorOf(hero)}</Text> : null}
+                {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 2, color: ON_COVER }]}>{authorOf(hero)}</Text> : null}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1, gap: 6 }}>
                   <Bar value={bookFraction(progress[hero.id], heroSizes)} />
-                  {heroLine ? <Text numberOfLines={1} style={T.small}>{heroLine}</Text> : null}
+                  {heroLine ? <Text numberOfLines={1} style={[T.small, { color: ON_COVER }]}>{heroLine}</Text> : null}
                 </View>
                 <HeroPlayPill bookId={hero.id} />
               </View>
             </View>
             <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${titleOf(hero)}`}
               style={{ position: 'absolute', top: 6, right: 6, padding: 6 }}>
-              <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
+              <Ionicons name="ellipsis-horizontal" size={18} color={ON_COVER} />
             </Tap>
-          </LinearGradient>
+          </View>
         </Tap>
         </FadeIn>
       )}

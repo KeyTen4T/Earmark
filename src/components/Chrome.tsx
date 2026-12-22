@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, pct } from '../theme';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
+import { CoverBackdrop } from './CoverBackdrop';
 import { SIDEBAR_WIDTH, isTV } from '../layout';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 
@@ -67,6 +68,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
       marginHorizontal: 10, marginBottom: 8, borderRadius: R.lg, backgroundColor: C.elevated, overflow: 'hidden',
       borderWidth: 1, borderColor: C.line, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 16, elevation: 12,
     }}>
+      <CoverBackdrop uri={p.meta.cover} top={0.68} bottom={0.76} />
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 }}>
         <Cover title={p.displayTitle} uri={p.meta.cover} size={46} radius={10} />
         <View style={{ flex: 1 }}>
@@ -171,6 +173,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
   return (
     <FadeIn y={30}>
       <View style={{ height: PLAYER_BAR_HEIGHT, backgroundColor: C.elevated, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: small ? 12 : 18, gap: small ? 12 : 20 }}>
+        <CoverBackdrop uri={p.meta.cover} top={0.74} bottom={0.82} />
         <Tap onPress={() => onOpen()} scaleTo={0.98} style={{ width: small ? 220 : 280, flexDirection: 'row', alignItems: 'center', gap: small ? 8 : 12 }}>
           <Cover title={p.displayTitle} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
           <View style={{ flex: 1 }}>

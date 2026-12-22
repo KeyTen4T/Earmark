@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { C, R, fmtTime, paletteFor } from '../theme';
+import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Bar, SkipIcon } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { useEscape } from '../escape';
@@ -61,7 +62,8 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
-        <LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.7 }} />
+        <CoverBackdrop uri={p.meta.cover} top={0.62} bottom={0.9}
+          fallback={<LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.7 }} />} />
         <SafeAreaView edges={['top']} style={{ flex: 1, paddingTop: 6, paddingBottom: bottomPad, paddingHorizontal: 20 }}>
           <View style={{ flexDirection: 'row', gap: 12 }}>
           <Tap onPress={onClose} haptic scaleTo={0.97} accessibilityLabel="Exit car mode"

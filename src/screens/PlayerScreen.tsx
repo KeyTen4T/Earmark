@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtTime, fmtApprox } from '../theme';
+import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -515,10 +516,10 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <PreviouslyBar onOpen={() => setSheet('previously')} />
       <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
       {dense && !t.recovering ? null : (
-        <Text numberOfLines={1} style={[T.small, { textAlign: 'center', marginTop: 6 }]}>{t.recovering ? 'Reconnecting…' : p.chapterName}{!t.recovering && p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}</Text>
+        <Text numberOfLines={1} style={[T.small, { color: C.sub, textAlign: 'center', marginTop: 6 }]}>{t.recovering ? 'Reconnecting…' : p.chapterName}{!t.recovering && p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}</Text>
       )}
       {bookLeft != null && !compact ? (
-        <Text numberOfLines={1} style={[T.small, { textAlign: 'center', marginTop: 2 }]}>About {fmtApprox(bookLeft)} left in book</Text>
+        <Text numberOfLines={1} style={[T.small, { color: C.sub, textAlign: 'center', marginTop: 2 }]}>About {fmtApprox(bookLeft)} left in book</Text>
       ) : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: dense ? 4 : compact ? 10 : 18, marginBottom: dense ? 8 : compact ? 14 : 26 }}>
@@ -645,7 +646,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         style={{ flex: 1, backgroundColor: C.bg }}
         onTouchStart={onRootTouchStart}
       >
-        <LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />
+        {/* Darker behind the chapter list, and darkest behind the read-along text. */}
+        <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
+          fallback={<LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
         <SafeAreaView edges={['top']} style={twoPane
