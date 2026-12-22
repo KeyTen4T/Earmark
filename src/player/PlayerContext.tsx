@@ -79,7 +79,7 @@ type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goCh
  * re-rendered by a playback status tick.
  */
 type PlayerApi = Omit<PlayerState, TickField> & {
-  open: (book: TBTorrent, meta: BookMeta, opts?: { autoplay?: boolean; chapter?: number }) => Promise<void>;
+  open: (book: TBTorrent, meta: BookMeta, opts?: { autoplay?: boolean; chapter?: number; /** Seconds into `chapter`. */ position?: number }) => Promise<void>;
   toggle: () => void;
   seek: (seconds: number) => void;
   skip: (delta: number) => void;
@@ -804,7 +804,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const openBook = async (
     book: TBTorrent,
     meta: BookMeta,
-    opts: { autoplay?: boolean; chapter?: number },
+    opts: { autoplay?: boolean; chapter?: number; position?: number },
     my: number,
   ) => {
     cancelRecovery();
@@ -822,7 +822,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (my !== openToken.current) return;
     finishedRef.current = { id: book.id, done: !!saved?.finished };
     let idx = opts.chapter ?? 0;
-    let start = 0;
+    let start = opts.position ?? 0;
+    if (opts.position !== undefined) chosenAt.current = Date.now(); // the user's own choice of spot
     if (opts.chapter === undefined && saved && !saved.finished) {
       const found = chapters.findIndex((c) => c.id === saved.fileId);
       if (found >= 0) {

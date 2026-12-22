@@ -14,6 +14,15 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: clips and notes** (branch `clips`, 22 Dec). Run in a browser against a fake library and
+  gist; not on a phone or TV. `src/clips.ts` (pure), `clip-source.ts` (saving, playing), `ClipsSheet.tsx`.
+  - The player's Clip pill saves at once, then is "Add note" for 8 s (toasts are hidden behind the
+    player's Modal). Also in car mode; lists in the cover menu and the Library's Clips chip. The phone's
+    Chapters pill was dropped for it, as Chapters is in the header.
+  - A clip plays from 12 s before the press. With a read-along the quote is filled in after saving. For a
+    file with an MP3 seek map `position` is true audio time (`exact`), otherwise the player's time.
+  - Playing a clip moves the saved progress; `ReturnBar` offers the way back (in memory only).
+  - Synced per clip as the top-level `clips` key; a stamp without a clip is its deletion.
 - **Not released: year in review** (branch `year-in-review`, 22 Dec). `src/year-review.ts` (pure) works
   out the year and which cards have something to say; `year-review-source.ts` gathers the data,
   `screens/YearReview.tsx` draws it. Opened from a Library chip (December and January) and Listening stats.

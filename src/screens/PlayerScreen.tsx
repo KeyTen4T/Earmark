@@ -17,6 +17,7 @@ import { ratingAfterTap } from '../shelf';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
+import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
@@ -128,7 +129,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips'>(null);
+  const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
+  const clip = useClipButton();
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
   const [hcLink, setHcLink] = useState<HcLink | null | undefined>(undefined);
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
@@ -503,6 +506,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Tap>
       ) : null}
 
+      <ReturnBar />
       <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
       {dense && !t.recovering ? null : (
         <Text numberOfLines={1} style={[T.small, { textAlign: 'center', marginTop: 6 }]}>{t.recovering ? 'Reconnecting…' : p.chapterName}{!t.recovering && p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}</Text>
@@ -534,7 +538,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
         <Pill icon="speedometer-outline" label={`${p.rate}×`} accessibilityLabel={`Playback speed, ${p.rate}×`} active={p.rate !== 1} onPress={() => setSheet('speed')} />
         <Pill icon="moon-outline" label={sleepLabel} accessibilityLabel={`Sleep timer, ${sleepLabel}`} active={!!p.sleep} onPress={() => setSheet('sleep')} />
-        {!desktop && <Pill icon="albums-outline" label="Chapters" accessibilityLabel="Chapters" onPress={() => setSheet('chapters')} />}
+        {/* The phone's Chapters button is in the header; a fifth pill would not fit here. */}
+        <Pill icon={clip.failed ? 'alert-circle-outline' : clip.saved ? 'create-outline' : 'bookmark-outline'} label={clip.failed ? 'Not saved' : clip.saved ? 'Add note' : 'Clip'}
+          accessibilityLabel={clip.failed ? 'The clip was not saved, try again' : clip.saved ? 'Clip saved. Add a note' : 'Save a clip of this moment'} active={!!clip.saved}
+          onPress={() => {
+            if (!clip.saved) { void clip.save(); return; }
+            setClipNote(clip.saved.id);
+            setSheet('clips');
+            clip.reset();
+          }} />
         {(readalong || readalongRecord || serverReady) && !(desktop && panes.textFixed) && (
           <Pill icon="book-outline" label="Read" accessibilityLabel="Read along" active={showText || jobActive(readalongJob)}
             onPress={() => {
@@ -684,6 +696,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle}>
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
+            <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
           </View>
@@ -692,6 +705,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'quiz' && <QuizSheet onClose={() => setSheet(null)} book={p.book} meta={p.meta}
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
+
+        <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />
       </View>

@@ -8,6 +8,7 @@ import { C, R, fmtTime, paletteFor } from '../theme';
 import { Tap, Bar, SkipIcon } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { useEscape } from '../escape';
+import { useClipButton } from '../components/ClipsSheet';
 import { carProgress, carRemaining, carChapterLine } from '../player/car-mode';
 
 // A tag so the screen-awake lock can be released exactly, even if another component asks for one too.
@@ -29,6 +30,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
   const insets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(insets.bottom, Platform.OS === 'android' ? 48 : 0);
   useEscape(onClose, visible);
+  const clip = useClipButton();
 
   useEffect(() => {
     if (!visible) return;
@@ -61,11 +63,18 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.7 }} />
         <SafeAreaView edges={['top']} style={{ flex: 1, paddingTop: 6, paddingBottom: bottomPad, paddingHorizontal: 20 }}>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
           <Tap onPress={onClose} haptic scaleTo={0.97} accessibilityLabel="Exit car mode"
-            style={{ height: 56, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
+            style={{ flex: 1, height: 56, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
             <Ionicons name="chevron-down" size={22} color={C.text} />
             <Text style={{ color: C.text, fontWeight: '700', fontSize: 17 }}>Exit car mode</Text>
           </Tap>
+          <Tap onPress={() => { void clip.save(); }} haptic scaleTo={0.97} accessibilityLabel={clip.failed ? 'Clip not saved, try again' : clip.saved ? 'Clip saved' : 'Save a clip of this moment'}
+            style={{ width: 120, height: 56, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.elevated, borderWidth: 1, borderColor: clip.saved ? C.accent : C.line }}>
+            <Ionicons name={clip.saved ? 'checkmark' : 'bookmark-outline'} size={22} color={clip.saved ? C.accent : C.text} />
+            <Text style={{ color: clip.saved ? C.accent : C.text, fontWeight: '700', fontSize: 17 }}>{clip.failed ? 'Retry' : clip.saved ? 'Saved' : 'Clip'}</Text>
+          </Tap>
+          </View>
 
           <View style={{ flex: 1, minHeight: 0, justifyContent: 'space-evenly' }}>
             <View>

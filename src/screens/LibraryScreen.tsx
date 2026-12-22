@@ -15,6 +15,7 @@ import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
+import { ClipsSheet } from '../components/ClipsSheet';
 import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
@@ -95,6 +96,7 @@ export function LibraryScreen(props: {
   const [shelfQuizFor, setShelfQuizFor] = useState<ShelfBook | null>(null);
   const [showStuck, setShowStuck] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [clipsOpen, setClipsOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState<number | null>(null);
   // Books being removed. TorBox can keep listing one for a few seconds after confirming the delete.
   const [removing, setRemoving] = useState<number[]>([]);
@@ -516,6 +518,7 @@ export function LibraryScreen(props: {
           <Chip key={k} label={l} active={filter === k} onPress={() => setFilter(k)} />
         ))}
         {reviewSeason(Date.now()) ? <Chip label={`Your ${reviewYear(Date.now())}`} icon="sparkles" accessibilityLabel={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} /> : null}
+        <Chip label="Clips" icon="bookmarks-outline" onPress={() => setClipsOpen(true)} />
         <Chip label="Listening stats" icon="stats-chart" onPress={() => setStatsOpen(true)} />
       </ChipRow>
     </>
@@ -681,6 +684,7 @@ export function LibraryScreen(props: {
       {shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}
       {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
       {yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}
+      <ClipsSheet visible={clipsOpen} onClose={() => setClipsOpen(false)} books={props.books} metaOf={m} onPlay={onOpen} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
   );

@@ -415,3 +415,5 @@ import './year-review.test.ts';
 import './series-books.test.ts';
 // The playful half of the year in review: comparisons, listener types, the guess and the AI card.
 import './year-fun.test.ts';
+// Clips: quotes, grouping, the way back, and how they sync.
+import './clips.test.ts';

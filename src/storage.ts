@@ -8,6 +8,7 @@ import type { ReadalongRecord } from './readalong/anchors';
 import { stripPartial } from './readalong/anchors';
 import type { PendingJobs } from './readalong/pending';
 import type { ReadElsewhere } from './reading-history';
+import type { Clip } from './clips';
 import { emitLocalChange } from './sync/events';
 import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
@@ -71,13 +72,14 @@ export type SyncStamps = {
   readalong: Record<string, number>;
   hcLinks: Record<string, number>;
   readElsewhere: Record<string, number>;
+  clips: Record<string, number>;
 };
 export async function loadStamps(): Promise<SyncStamps> {
   const s = await getJSON<Partial<SyncStamps>>('sync_stamps', {});
   return {
     meta: s.meta ?? {}, hidden: s.hidden ?? {}, wishlist: s.wishlist ?? {},
     settings: s.settings ?? 0, ebookSearch: s.ebookSearch ?? 0, readalong: s.readalong ?? {},
-    hcLinks: s.hcLinks ?? {}, readElsewhere: s.readElsewhere ?? {},
+    hcLinks: s.hcLinks ?? {}, readElsewhere: s.readElsewhere ?? {}, clips: s.clips ?? {},
   };
 }
 export const saveStamps = (s: SyncStamps) => setJSON('sync_stamps', s);
@@ -629,6 +631,47 @@ export async function applyRemoteReadElsewhere(entries: { id: string; value: Rea
       await saveStamps(stamps);
     }
   });
+}
+
+// ---- Clips: saved moments with a note. Synced per clip; a stamp without a clip is its removal. ----
+export const loadClips = () => getJSON<Clip[]>('clips', []);
+const clipListeners = new Set<() => void>();
+export const onClips = (l: () => void) => { clipListeners.add(l); return () => { clipListeners.delete(l); }; };
+
+/** One queued change to the list; `change` returns null when there is nothing to do. */
+async function changeClip(id: string, change: (list: Clip[]) => Clip[] | null) {
+  await serial(async () => {
+    const next = change(await loadClips());
+    if (!next) return;
+    const stamps = await loadStamps();
+    stamps.clips[id] = Date.now();
+    await setJSON('clips', next);
+    await saveStamps(stamps);
+    emitLocalChange();
+  });
+  clipListeners.forEach((l) => l());
+}
+export const addClip = (clip: Clip) => changeClip(clip.id, (list) => [...list, clip]);
+export const removeClip = (id: string) => changeClip(id, (list) => (list.some((c) => c.id === id) ? list.filter((c) => c.id !== id) : null));
+/** Changes the note or the quote; a clip removed in the meantime stays removed. */
+export const updateClip = (id: string, patch: Pick<Clip, 'note'> | Pick<Clip, 'quote'>) =>
+  changeClip(id, (list) => (list.some((c) => c.id === id) ? list.map((c) => (c.id === id ? { ...c, ...patch } : c)) : null));
+
+/** Applies synced clips and removals, skipping any with a newer local stamp. */
+export async function applyRemoteClips(entries: { id: string; value: Clip | null; updated: number }[]) {
+  if (!entries.length) return;
+  await serial(async () => {
+    const [list, stamps] = await Promise.all([loadClips(), loadStamps()]);
+    const byId = new Map(list.map((c) => [c.id, c]));
+    for (const e of entries) {
+      if (!shouldApplyRemoteStamp(stamps.clips[e.id], e.updated)) continue;
+      if (e.value) byId.set(e.id, e.value); else byId.delete(e.id);
+      stamps.clips[e.id] = e.updated;
+    }
+    await setJSON('clips', [...byId.values()]);
+    await saveStamps(stamps);
+  });
+  clipListeners.forEach((l) => l());
 }
 
 // ---- EPUB search address for the read-along builder (synced like the playback settings) ----

@@ -4,6 +4,7 @@
 
 import type { ReadalongRecord } from '../readalong/anchors';
 import type { ReadElsewhere, ReadSource } from '../reading-history';
+import { clipFields, type Clip } from '../clips';
 import { decodeSeekMap } from '../readalong/mp3seek';
 import { parseListening, mergeListening, parseListeningHours, mergeListeningHours, type ListeningHours, parseListeningEstimate, mergeListeningEstimates, type ListeningLog, type ListeningEstimate } from '../listening-log';
 
@@ -87,6 +88,8 @@ export type SyncDoc = {
    * for a removed entry so a removal survives the merge.
    */
   readElsewhere: Record<string, Stamped<ReadElsewhere>>;
+  /** Clips by id; `value: null` is the tombstone of a deleted one. */
+  clips: Record<string, Stamped<Clip>>;
   /**
    * Per-device listening log: `{ [deviceId]: { ['YYYY-MM-DD']: { [torrentId]: { book, wall } } } }`.
    * Another top-level key like ebookSearch: older versions carry unknown keys through untouched.
@@ -106,7 +109,7 @@ export function emptyDoc(): SyncDoc {
   return {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
     settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
-    hcLinks: {}, readElsewhere: {}, listening: {}, listeningEstimate: null, listeningHours: {},
+    hcLinks: {}, readElsewhere: {}, clips: {}, listening: {}, listeningEstimate: null, listeningHours: {},
   };
 }
 
@@ -303,6 +306,14 @@ export function parseDoc(raw: unknown): SyncDoc {
       doc.readElsewhere[key] = { value: entry, updated: num(val.updated) };
     }
   }
+  if (isObj(raw.clips)) {
+    for (const [key, val] of Object.entries(raw.clips)) {
+      if (!isObj(val)) continue;
+      if (val.value === null) { doc.clips[key] = { value: null, updated: num(val.updated) }; continue; }
+      const clip = isObj(val.value) ? clipFields(val.value) : null;
+      if (clip) doc.clips[key] = { value: clip, updated: num(val.updated) };
+    }
+  }
   // Malformed devices, days or leaves are dropped; a missing key leaves the empty log.
   doc.listening = parseListening(raw.listening);
   doc.listeningEstimate = parseListeningEstimate(raw.listeningEstimate);
@@ -341,7 +352,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'listening', 'listeningEstimate', 'listeningHours']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -356,6 +367,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.readalong = mergeStamped(a.readalong, b.readalong);
   out.hcLinks = mergeStamped(a.hcLinks ?? {}, b.hcLinks ?? {});
   out.readElsewhere = mergeStamped(a.readElsewhere ?? {}, b.readElsewhere ?? {});
+  out.clips = mergeStamped(a.clips ?? {}, b.clips ?? {});
   out.listening = mergeListening(a.listening ?? {}, b.listening ?? {});
   out.listeningEstimate = mergeListeningEstimates(a.listeningEstimate ?? null, b.listeningEstimate ?? null);
   out.listeningHours = mergeListeningHours(a.listeningHours ?? {}, b.listeningHours ?? {});
