@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Animated, Image, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 /** The picture is blurred at this size and then stretched, which costs next to nothing even on a TV. */
@@ -11,6 +11,20 @@ const BLUR = Platform.OS === 'web' ? 5 : 14;
 
 const ink = (opacity: number) => `rgba(10,10,15,${opacity})`;
 
+/** The picture under its dark layer, fading in together. Keyed by uri, for the reason given at `FadeInImage`. */
+function Artwork({ uri, w, h, top, bottom }: { uri: string; w: number; h: number; top: number; bottom: number }) {
+  const fade = useRef(new Animated.Value(0)).current;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade }]}>
+      <Image source={{ uri }} blurRadius={BLUR} resizeMethod="resize" resizeMode="cover"
+        onLoad={() => Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start()}
+        style={{ position: 'absolute', width: BASE, height: BASE, left: (w - BASE) / 2, top: (h - BASE) / 2,
+          transform: [{ scaleX: (w / BASE) * OVERSCAN }, { scaleY: (h / BASE) * OVERSCAN }] }} />
+      <LinearGradient colors={[ink(top), ink(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
+    </Animated.View>
+  );
+}
+
 /**
  * Fills its parent with the cover, blurred and darkened by `shade` (at the top and at the bottom) so text on it
  * stays readable. Until the picture has loaded, or when there is none, `fallback` shows instead.
@@ -21,22 +35,12 @@ export const CoverBackdrop = React.memo(function CoverBackdrop({ uri, top, botto
   uri?: string; top: number; bottom: number; fallback?: React.ReactNode;
 }) {
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const fade = useRef(new Animated.Value(0)).current;
-  useEffect(() => { fade.setValue(0); }, [uri]);
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       onLayout={(e) => { const { width: w, height: h } = e.nativeEvent.layout; setBox((b) => (b.w === w && b.h === h ? b : { w, h })); }}>
       {fallback}
-      {!!uri && box.w > 0 && (
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade }]}>
-          <Animated.Image key={uri} source={{ uri }} blurRadius={BLUR} resizeMethod="resize" resizeMode="cover"
-            onLoad={() => Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start()}
-            style={{ position: 'absolute', width: BASE, height: BASE, left: (box.w - BASE) / 2, top: (box.h - BASE) / 2,
-              transform: [{ scaleX: (box.w / BASE) * OVERSCAN }, { scaleY: (box.h / BASE) * OVERSCAN }] }} />
-          <LinearGradient colors={[ink(top), ink(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
-        </Animated.View>
-      )}
+      {!!uri && box.w > 0 && <Artwork key={uri} uri={uri} w={box.w} h={box.h} top={top} bottom={bottom} />}
     </View>
   );
 });

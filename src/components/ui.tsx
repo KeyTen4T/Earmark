@@ -184,17 +184,29 @@ function TVInput({ style, autoFocus, onBlur, onSubmitEditing, ...props }: React.
   );
 }
 
+/**
+ * One picture that fades in once it has loaded. Give it `key={uri}`: a new picture then starts with its own fade.
+ * Resetting a shared fade in an effect instead could run after a cached picture had already loaded, which stopped
+ * the fade at its start and left the cover invisible.
+ */
+export function FadeInImage({ uri, duration, style, onShown, ...rest }: { uri: string; duration: number; onShown?: () => void } & Omit<React.ComponentProps<typeof Animated.Image>, 'source' | 'onLoad'>) {
+  const fade = useRef(new Animated.Value(0)).current;
+  return (
+    <Animated.Image {...rest} source={{ uri }} style={[style, { opacity: fade }]}
+      onLoad={() => Animated.timing(fade, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => { if (finished) onShown?.(); })} />
+  );
+}
+
 export function Cover({ title, uri, size, radius = R.md, style, accessible = false }: { title: string; uri?: string; size: number; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
   const [a, b] = paletteFor(title);
   const clean = prettyName(title);
   const initials = clean.split(/\s+/).filter((w) => /^[a-z0-9]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-  const [failed, setFailed] = React.useState(false);
+  const [failedUri, setFailedUri] = React.useState<string>();
   // The placeholder stays up while the image loads and until the fade-in finishes, then it is dropped
-  // so a transparent PNG cannot show it through. Reset whenever the uri changes.
-  const [coverReady, setCoverReady] = React.useState(false);
-  const fade = useRef(new Animated.Value(0)).current;
-  React.useEffect(() => { setFailed(false); setCoverReady(false); fade.setValue(0); }, [uri]);
-  const showPlaceholder = !uri || failed || !coverReady;
+  // so a transparent PNG cannot show it through. Both are kept per uri, so a new one starts over.
+  const [shownUri, setShownUri] = React.useState<string>();
+  const failed = !!uri && failedUri === uri;
+  const showPlaceholder = !uri || failed || shownUri !== uri;
   return (
     <View accessible={accessible} accessibilityElementsHidden={!accessible} importantForAccessibility={accessible ? 'auto' : 'no-hide-descendants'}
       style={[{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: C.elevated }, style]}>
@@ -210,8 +222,7 @@ export function Cover({ title, uri, size, radius = R.md, style, accessible = fal
         </View>
       )}
       {!!uri && !failed && (
-        <Animated.Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: fade }]} resizeMode="cover" onError={() => setFailed(true)}
-          onLoad={() => Animated.timing(fade, { toValue: 1, duration: 280, useNativeDriver: true }).start(({ finished }) => { if (finished) setCoverReady(true); })} />
+        <FadeInImage key={uri} uri={uri} duration={280} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailedUri(uri)} onShown={() => setShownUri(uri)} />
       )}
     </View>
   );
