@@ -23,6 +23,11 @@ in the private `KeyTen4T/Earmark-private`.
   - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
     be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
     device (`clip_memory`), so two devices can show different clips.
+- **Unreleased: faster Gemini** (22 Dec). Requests carried no thinking level, so Gemini used its default (medium or
+  high on the Flash models), and checks had no light model. Now `thinkingConfig.thinkingLevel` is LOW or MEDIUM, as
+  for Groq: every Gemini 3+ chat model takes both, not all take MINIMAL. A 400 is retried once without the level and
+  the model remembered. Checks use `gemini-flash-lite-latest`, else the newest numbered flash-lite. No temperature is
+  sent: Google advises against lowering it on Gemini 3 and newer models ignore it. Not timed with a real key.
 - **1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
   Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
   runs); the user says it opens on both. 1.3.29 was installed by hand, so the first real self-update comes after it.

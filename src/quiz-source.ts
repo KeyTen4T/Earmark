@@ -129,7 +129,7 @@ export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise
   // Without passages the prompt is short, so there is room for the model to think longer.
   const effort = text || ebook ? 'low' : 'medium';
   return makeQuiz(target, text, async (prompt, check) => (
-    // The check goes to Groq's smaller model when it has the text in front of it; from memory it needs the big one.
+    // The check goes to the smaller model when it has the text in front of it; from memory it needs the big one.
     check ? await askJson(key, prompt, undefined, 0, effort, effort === 'low') : await askJson(key, prompt, undefined, 0.6, effort)
   ).out, undefined, ebook);
 }

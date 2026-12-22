@@ -11,15 +11,15 @@ read-along work.
 
 - **Current release: 1.3.29** (versionCode 38): "Who's this again?", a weekly listening goal and old clips coming
   back. The user tried the first two on the Pixel 7 and says they work. Start new work from `main`.
-- **Open: slow with a Gemini key.** The user found Who's who very slow with Gemini and immediate with Groq. Likely
-  cause, not confirmed: `askJson` (`src/recommend.ts`) sends Gemini no thinking limit, and `pickModel` gives it no
-  light model for the check. Look up the current settings per model first: a wrong one may fail the request.
+- **Unreleased: faster Gemini.** `askJson` (`src/recommend.ts`) now limits Gemini's thinking and checks with its light
+  model. Tested against a fake service only: the user still has to try Who's who with a real Gemini key.
+- **Next: a more appealing UI.** The user wants to brainstorm ideas and pick before anything is built.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
-**Ideas**: every suggested one is built; ask the user what they want next. (Broader achievements were discussed;
-the quiz and the year in review were built instead.)
+**Ideas**: every earlier one is built. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
+home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up

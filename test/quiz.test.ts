@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyCheck, checkPrompt, fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
-import { pickModel, recommend } from '../src/recommend';
+import { askJson, pickModel, recommend } from '../src/recommend';
 
 // 400 paragraphs of 20 words; one word a second; file 1 = paragraphs 10-199, file 2 = 200-399.
 const paragraphs = Array.from({ length: 400 }, (_, i) =>
@@ -102,6 +102,41 @@ test('Groq: skips speech models and prefers a current chat model', async () => {
   assert.equal((await pickModel('gsk_a', reply(['canopylabs/orpheus-v1-english', 'openai/gpt-oss-safeguard-20b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b']))).model, 'openai/gpt-oss-120b');
   assert.equal((await pickModel('gsk_b', reply(['canopylabs/orpheus-v1-english', 'qwen/qwen3.8-27b']))).model, 'qwen/qwen3.8-27b');
   assert.equal(typeof recommend, 'function');
+});
+
+test('Gemini: thinks little, checks with the light model, and copes when a level is refused', async () => {
+  const run = (ids: string[], answer: (body: any) => { status: number; json: any }) => {
+    const calls: { url: string; body: any }[] = [];
+    const f = (async (url: string, init: any) => {
+      if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: ids.map((id) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] })) }) };
+      const body = JSON.parse(init.body);
+      calls.push({ url, body });
+      const { status, json } = answer(body);
+      return { ok: status === 200, status, json: async () => json };
+    }) as unknown as typeof fetch;
+    return { calls, f };
+  };
+  const fine = { status: 200, json: { candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] } };
+
+  const a = run(['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest'], () => fine);
+  assert.deepEqual((await askJson('AIza_a', 'x', a.f)).out, { a: 1 });
+  await askJson('AIza_a', 'x', a.f, 0, 'medium', true);
+  assert.match(a.calls[0].url, /\/gemini-flash-latest:/);
+  assert.deepEqual(a.calls[0].body.generationConfig, { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'LOW' } });
+  assert.match(a.calls[1].url, /\/gemini-3\.5-flash-lite:/);
+  assert.equal(a.calls[1].body.generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
+  assert.equal((await pickModel('AIza_l', run(['gemini-9-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'], () => fine).f)).light, 'gemini-flash-lite-latest');
+
+  // Refused once: sent again without a level, and not tried again for that model.
+  const b = run(['gemini-1-flash'], (body) => body.generationConfig.thinkingConfig ? { status: 400, json: { error: { message: 'Thinking level is not supported for this model.' } } } : fine);
+  assert.deepEqual((await askJson('AIza_b', 'x', b.f)).out, { a: 1 });
+  await askJson('AIza_b', 'x', b.f);
+  assert.equal(b.calls.length, 3);
+
+  // Other failures are not repeated.
+  const c = run(['gemini-8-flash'], () => ({ status: 429, json: {} }));
+  await assert.rejects(askJson('AIza_c', 'x', c.f), /usage limit/);
+  assert.equal(c.calls.length, 1);
 });
 
 test('fileTitle drops the numbering of a series download', () => {

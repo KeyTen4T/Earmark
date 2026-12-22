@@ -146,7 +146,7 @@ async function getJson(fetcher: Fetcher, url: string, init: RequestInit, who: st
   if (!res.ok) {
     if (res.status === 401 || res.status === 403 || /API key not valid/i.test(json?.error?.message ?? '')) throw new Error(`${who} rejected that API key.`);
     if (res.status === 429) throw new Error(`${who} says you’ve hit its usage limit. Try again in a minute.`);
-    throw new Error(json?.error?.message ?? `${who} error (HTTP ${res.status})`);
+    throw Object.assign(new Error(json?.error?.message ?? `${who} error (HTTP ${res.status})`), { status: res.status });
   }
   return json;
 }
@@ -156,8 +156,17 @@ const authHeaders = (p: AiProvider, key: string): Record<string, string> =>
   p === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` };
 
 const modelCache = new Map<string, { model: string; light: string }>();
-/** A second Groq model for small jobs: Groq's per-minute limits are per model. */
-const LIGHT = /gpt-oss-20b/;
+/** Gemini models that refused a thinking level, so it isn't sent to them again. */
+const noThinkingLevel = new Set<string>();
+
+/** A second, smaller model for checks. It answers sooner, and usage limits are counted per model. */
+function lightModel(provider: AiProvider, usable: string[]): string | undefined {
+  if (provider === 'groq') return usable.find((id) => /gpt-oss-20b/.test(id));
+  if (provider !== 'gemini') return undefined;
+  if (usable.includes('gemini-flash-lite-latest')) return 'gemini-flash-lite-latest';
+  const version = (id: string) => Number(/^gemini-(\d+(?:\.\d+)?)-flash-lite$/.exec(id)?.[1] ?? 0);
+  return usable.filter((id) => version(id) > 0).sort((a, b) => version(b) - version(a))[0];
+}
 
 /** Asks the service which models the key can use and picks a fast general one. Doubles as the key check. */
 export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promise<{ provider: AiProvider; model: string; light: string }> {
@@ -174,7 +183,7 @@ export async function pickModel(rawKey: string, fetcher: Fetcher = fetch): Promi
   const usable = ids.filter((id) => !/embed|whisper|tts|orpheus|guard|image|vision-preview|audio|live/i.test(id));
   const model = prefer.map((re) => usable.find((id) => re.test(id))).find(Boolean) ?? usable[0];
   if (!model) throw new Error(`${name} didn’t list any model this key can use.`);
-  const light = (provider === 'groq' && usable.find((id) => LIGHT.test(id))) || model;
+  const light = lightModel(provider, usable) ?? model;
   modelCache.set(key, { model, light });
   return { provider, model, light };
 }
@@ -211,10 +220,25 @@ export async function askJson(rawKey: string, prompt: string, fetcher: Fetcher =
   const headers = { 'Content-Type': 'application/json', ...authHeaders(provider, key) };
   let text: string;
   if (provider === 'gemini') {
-    const json = await getJson(fetcher, `${base}/models/${model}:generateContent`, {
+    // Left alone, Gemini thinks at medium or high, which is slow. Every Gemini 3+ chat model takes LOW and MEDIUM
+    // (not all take MINIMAL); older ones may refuse a level, so a refused request is sent once more without it.
+    // No temperature: Google advises against lowering it on Gemini 3, and newer models ignore it.
+    const send = (level: boolean) => getJson(fetcher, `${base}/models/${model}:generateContent`, {
       method: 'POST', headers,
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, responseMimeType: 'application/json' } }),
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', ...(level ? { thinkingConfig: { thinkingLevel: effort.toUpperCase() } } : {}) },
+      }),
     }, name);
+    let json: any;
+    if (noThinkingLevel.has(model)) json = await send(false);
+    else {
+      try { json = await send(true); } catch (e: any) {
+        if (e?.status !== 400) throw e;
+        json = await send(false);
+        noThinkingLevel.add(model);
+      }
+    }
     text = (json?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
   } else {
     const json = await getJson(fetcher, `${base}/chat/completions`, {
