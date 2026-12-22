@@ -417,3 +417,5 @@ import './series-books.test.ts';
 import './year-fun.test.ts';
 // Clips: quotes, grouping, the way back, and how they sync.
 import './clips.test.ts';
+// Previously on…: when it is offered, what is sent, and what survives the checks.
+import './previously.test.ts';

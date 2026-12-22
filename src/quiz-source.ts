@@ -29,8 +29,11 @@ export async function loadShelfTargets(book: ShelfBook): Promise<{ targets: Quiz
   return { hasKey: !!key, targets: key ? await withEbooks(book, targets) : targets };
 }
 
-/** `live` is the player's position when this book is loaded; otherwise the saved one is used. */
-export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { fileId: number; position: number }): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
+/**
+ * What the listener has heard of a book, without looking for ebooks. `live` is the player's position
+ * when this book is loaded; otherwise the saved one is used.
+ */
+export async function bookTargets(book: TBTorrent, meta: BookMeta, live?: { fileId: number; position: number }): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
   const [progress, record, key] = await Promise.all([
     loadProgress(), book.hash ? loadReadalongEffective(book.hash) : null, getAiKey(),
   ]);
@@ -46,7 +49,12 @@ export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { 
     finished: !!saved?.finished || (!live && !saved && !!(meta.finished || meta.finishedAt)),
     record,
   });
-  return { hasKey: !!key, targets: key ? await withEbooks(book, targets) : targets };
+  return { hasKey: !!key, targets };
+}
+
+export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { fileId: number; position: number }): Promise<{ targets: QuizTarget[]; hasKey: boolean }> {
+  const { targets, hasKey } = await bookTargets(book, meta, live);
+  return { hasKey, targets: hasKey ? await withEbooks(book, targets) : targets };
 }
 
 /** Notes which finished books have their ebook in TorBox. Without a connection they stay as they are. */
@@ -99,6 +107,16 @@ export async function useEbook(book: QuizSubject, target: FinishedTarget, candid
   return { ...target, ebook };
 }
 
+/** A book's text with its read-along timing. */
+export async function heardText(book: TBTorrent) {
+  const record = await loadReadalongEffective(book.hash);
+  if (!record) throw new Error('This book has no read-along any more.');
+  const { paragraphs, wordToPara, sha1Ok } = await loadParagraphs(book.hash, record);
+  // Timing made for another edition points at the wrong paragraphs, which could spoil the story.
+  if (!sha1Ok) throw new Error('The book’s text has changed since its read-along was made. Rebuild the read-along first.');
+  return { record, paragraphs, wordToPara };
+}
+
 export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise<Quiz> {
   const key = await getAiKey();
   if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
@@ -106,12 +124,7 @@ export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise
   if (target.kind === 'memory') ebook = target.ebook ? await loadEbook(target.ebook) : null;
   else {
     if (!isTorrent(book)) throw new Error('This book is no longer in your TorBox.');
-    const record = await loadReadalongEffective(book.hash);
-    if (!record) throw new Error('This book has no read-along any more.');
-    const { paragraphs, wordToPara, sha1Ok } = await loadParagraphs(book.hash, record);
-    // Timing made for another edition points at the wrong paragraphs, which could spoil the story.
-    if (!sha1Ok) throw new Error('The book’s text has changed since its read-along was made. Rebuild the read-along first.');
-    text = { record, paragraphs, wordToPara };
+    text = await heardText(book);
   }
   // Without passages the prompt is short, so there is room for the model to think longer.
   const effort = text || ebook ? 'low' : 'medium';

@@ -17,6 +17,7 @@ import { ratingAfterTap } from '../shelf';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
+import { PreviouslyBar, PreviouslySheet } from '../components/PreviouslySheet';
 import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
@@ -129,7 +130,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously'>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
@@ -507,6 +508,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       ) : null}
 
       <ReturnBar />
+      <PreviouslyBar onOpen={() => setSheet('previously')} />
       <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
       {dense && !t.recovering ? null : (
         <Text numberOfLines={1} style={[T.small, { textAlign: 'center', marginTop: 6 }]}>{t.recovering ? 'Reconnecting…' : p.chapterName}{!t.recovering && p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}</Text>
@@ -695,6 +697,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle}>
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+            <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
@@ -706,6 +709,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {sheet === 'quiz' && <QuizSheet onClose={() => setSheet(null)} book={p.book} meta={p.meta}
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
+        {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />

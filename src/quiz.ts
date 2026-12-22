@@ -257,11 +257,11 @@ export function quizPrompt(t: QuizTarget, passages: string[]): string {
   ].join('\n');
 }
 
-const plain = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const str = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
+export const plain = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const str = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
 
 /** The paragraph a quote is in, with its neighbours: enough to check an answer against. */
-function around(passage: string, quote: string): string {
+export function around(passage: string, quote: string): string {
   const paras = passage.split('\n');
   const i = paras.findIndex((p) => ` ${plain(p)} `.includes(` ${quote} `));
   return (i < 0 ? passage : paras.slice(Math.max(0, i - 1), i + 2).join('\n')).slice(0, 1200);

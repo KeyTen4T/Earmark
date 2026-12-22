@@ -17,6 +17,7 @@ import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackS
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
 import { rewindFor, rewindPosition } from './rewind';
+import { awayFrom, noteOpened, setAway } from '../away';
 import { adoptSaved } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
 
@@ -821,6 +822,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const saved = (await loadProgress())[String(book.id)];
     if (my !== openToken.current) return;
     finishedRef.current = { id: book.id, done: !!saved?.finished };
+    if (opts.chapter === undefined) noteOpened(book.id, awayFrom(book.id, saved, Date.now()));
     let idx = opts.chapter ?? 0;
     let start = opts.position ?? 0;
     if (opts.position !== undefined) chosenAt.current = Date.now(); // the user's own choice of spot
@@ -878,6 +880,11 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     // A long pause may hide newer progress from another device; a short one stays instant.
     const pausedMs = pausedAt.current !== null ? Date.now() - pausedAt.current : Date.now() - lastSave.current;
     const longPause = pausedMs >= RESUME_SYNC_MS;
+    // The app can stay open for days with the book paused.
+    if (!c.playing) {
+      const gap = awayFrom(c.book.id, { updated: pausedAt.current ?? lastSave.current, position: c.position, chapterIndex: c.index, finished: finishedRef.current?.done }, Date.now());
+      if (gap) setAway(gap);
+    }
     // No player (it was released under us): rebuild it where we left off rather than leave the button dead.
     if (!p) {
       if (longPause) {
