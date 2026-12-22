@@ -1,0 +1,429 @@
+# Earmark: history
+
+What was built in each release, why, and what was and wasn't checked. Moved here unchanged from
+`CLAUDE.md` on 22 Dec 2026. Don't read it whole: search it for the feature or file you are about to change
+(`grep -n "hardcover" docs/HISTORY.md`). "Current" and "not released" in an entry mean at that time.
+
+## Releases and pending work
+
+This repository is public. Never put server addresses, keys, tokens, e-mail addresses or other
+personal details in tracked files; they belong in `private/` (ignored by git), which also holds the
+unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
+in the private `KeyTen4T/Earmark-private`.
+
+- **Current release: 1.3.28** (22 Dec): Previously on… and desktop self-updates (the two entries below).
+  Installed on the Pixel 7 and the desktop PC (.deb, through the same `pkexec apt-get` command the updater
+  runs); the user says it opens on both. The first real self-update will be the one after 1.3.28.
+- **1.3.28, Previously on…** (22 Dec). Run in a browser against a fake Groq;
+  recap quality with a real model is not known. `src/away.ts` (when it is offered: two days or more since the
+  book's saved progress, in memory only) and `src/previously.ts` are pure; `PreviouslySheet.tsx` has the
+  player's bar and the sheet (also in the cover menu). It sends the last 14,000 characters before the spot,
+  with the quiz's margins, drops lines whose quote is not in them, and a second request checks the rest.
+  Needs a read-along for the current file.
+- **1.3.28, the desktop app updates itself** (22 Dec).
+  `desktop/updater.js` (main process, no electron imports) finds the release, checks GitHub's SHA-256 and
+  installs: .deb through `pkexec apt-get`, AppImage in place. The page can only start, cancel and restart.
+  From source it still opens the release page. A pretend 1.3.26 updated to the real 1.3.27 and restarted, the
+  .deb with a stand-in for `pkexec`. The AppImage's restart was not seen. Copies up to 1.3.27 lack it, so the step to 1.3.28 is a manual install.
+  - Testing Electron here: never `--ozone-platform=headless` (it crashes, and the crash dumps bog the computer
+    down). One copy at a time, in a minimised `Xephyr`, under `prlimit --core=1`, with
+    `--remote-debugging-port=0` (a restarted copy inherits a fixed port and cannot be reached).
+- **1.3.27** (22 Dec): clips and notes, the year in review, Catch me up, books of a series
+  finishing one by one, and covers on the Finished shelf (the four entries below). Installed on the
+  Pixel 7, where it opens; which features the user tried there is not known. Not run on a TV.
+- **1.3.27, clips and notes** (22 Dec). Run in a browser against a fake library and
+  gist; not on a phone or TV. `src/clips.ts` (pure), `clip-source.ts` (saving, playing), `ClipsSheet.tsx`.
+  - The player's Clip pill saves at once, then is "Add note" for 8 s (toasts are hidden behind the
+    player's Modal). Also in car mode; lists in the cover menu and the Library's Clips chip. The phone's
+    Chapters pill was dropped for it, as Chapters is in the header.
+  - A clip plays from 12 s before the press. With a read-along the quote is filled in after saving. For a
+    file with an MP3 seek map `position` is true audio time (`exact`), otherwise the player's time.
+  - Playing a clip moves the saved progress; `ReturnBar` offers the way back (in memory only).
+  - Synced per clip as the top-level `clips` key; a stamp without a clip is its deletion.
+- **1.3.27, year in review** (22 Dec). `src/year-review.ts` (pure) works
+  out the year and which cards have something to say; `year-review-source.ts` gathers the data,
+  `screens/YearReview.tsx` draws it. Opened from a Library chip (December and January) and Listening stats.
+  - The playful parts: `src/year-fun.ts` (pure: comparisons, listener type, the guess) and
+    `src/year-inside.ts` (places and awards by the user's AI, finished books only). A second AI request
+    must confirm each line; without that there is no card. Its answer is kept per year in the
+    device-local `year_inside` and made again when the finished books change.
+  - Biggest day and streak use the tracked log only: the estimate lumps a book's past onto one day.
+  - Books in a series download finish one by one: `src/series-books.ts` (pure, stricter than
+    `looksLikeSeries`: every file 100 MB or more and distinct titles without part numbers) and
+    `src/series-shelf.ts`. Each becomes a `ReadElsewhere` entry: dated when its file ends in the player,
+    undated (and unstamped, so other devices' data wins) when found already passed. The year in review
+    counts an undated one only when all listening to that download falls in the year. One long file
+    holding several books is not split.
+  - Listening by hour of the day is recorded from this version on: top-level sync key `listeningHours`,
+    per device and year, merged by max like `listening`.
+  - The picture: `share-image.ts` (phone: react-native-view-shot and expo-sharing, two new native
+    modules, so `expo prebuild` is needed) and `share-image.web.ts` (Electron `window:capture`).
+- **1.3.27, Catch me up, a trial quiz** (22 Dec). Run in a browser against a
+  fake Groq and a made-up EPUB; question quality with a real model is not yet known.
+  - `src/quiz.ts` (pure) picks what can be asked, the passages and the prompt, and checks the answer;
+    `src/quiz-source.ts` is the glue, `QuizSheet.tsx` the screen (book menu and the player's cover).
+  - Text quizzes send only paragraphs before the listener's spot (60 s margin, 300 s with an MP3 seek
+    map), and drop a question whose quote is not in the passage it names. An unfinished book without a
+    read-along is never quizzed; finished ones are quizzed from the AI's memory and labelled so. In a
+    series torrent each file is its own book, and files before the current one count as finished.
+  - The AI names the right answer (`right` / `wrong`), never its number: numbered, it once marked an
+    option other than the one its own recap explained. A second request (`checkPrompt`) answers every
+    question afresh and drops mismatches; on Groq it uses gpt-oss-20b for text quizzes, as limits are per
+    model. If it fails the quiz is still shown, with a line saying so.
+  - Finished books outside TorBox ("Not in TorBox", "Read elsewhere") have it too, from memory or a found
+    ebook (`loadShelfTargets`).
+  - The user found the first memory quiz (Dune) shallow and the text quiz (Dune Messiah) great. So a
+    finished book uses its EPUB when TorBox has it (`pickEpub`, strict on the name) or the user picks one
+    from the EPUB search (confirmed before it is added). Box sets are refused and back matter is cut
+    (`storyRange`), because both hold later books. The EPUB is cached under its own id, never under the
+    audiobook's hash, which belongs to the read-along.
+  - Groq listed llama-3.3-70b as shut down on 16 Aug 2026; `PROVIDERS` now prefers gpt-oss-120b, also for
+    Surprise me. Nothing about a quiz is stored yet. The user wants the app to stay free to run: no
+    paid services.
+- **1.3.27, covers on the Finished shelf** (22 Dec). "Not in TorBox" and
+  "Read elsewhere" books have Change cover (`CoverPicker` takes `onSave` instead of a torrent). Importing
+  reading history again keeps an entry's cover. Run in a browser only.
+- **1.3.26** (22 Dec): book details for books added by magnet or .torrent, a searching
+  Edit details, and a readable Preparing list. Run in a browser against a fake TorBox and the real Apple
+  Books and Open Library. The user tried it on the desktop (from source) and the Pixel 7 and called both
+  good, without saying which parts. Not run on a TV; TorBox's reannounce and re-add are not known to
+  have been used for real.
+  - `src/book-name.ts` parses title, author and narrator from a torrent name and holds the display
+    helpers (`displayTitle`, `displayAuthor`); use those, not `meta.title ?? prettyName(...)`.
+    `src/title-match.ts` accepts a catalogue result only when its title is a whole part of the name and
+    the author's surname is there too, so "Dune Messiah" is never labelled "Dune".
+  - `BookMeta.detailsSource` (synced) says where a title came from. `src/details.ts` looks up books whose
+    title is missing or only `parsed`, weekly; `applyDetails` in `src/meta-fill.ts` never touches a title
+    someone chose, including one an older version synced without a source. `detailsChecked` is device-local.
+    An author or narrator saved as `''` means cleared by the user; absent means never set.
+  - Edit details (`DetailsEditor.tsx`) searches the catalogues, from the Library menu and from a tap on
+    the player's cover. "Preparing in TorBox" uses `prepStatus` (`src/torbox.ts`), and its cards open the
+    book menu with Try again; an unavailable torrent has Add again.
+  - The fallback cover lookup (`src/covers.ts`) only takes a cover whose title and author match the book
+    (`isSameBook`); before, it took Open Library's first result. Wrong covers already saved stay until
+    changed by hand: they cannot be told apart from ones the user picked.
+- **1.3.25** (18 Dec): read-along builds start where the listener is and arrive in
+  pieces, and Hardcover progress no longer re-uploads the sync document. Details and what was run are
+  in `tools/readalong/STATUS.md` (18 Dec). The tool was run for real on the laptop GPU (final anchors
+  identical to a normal build); the app was run in a browser against a fake TorBox and a fake server.
+  The server copy has **not** been updated: until `readalong.py` and `server/server.py` (the only
+  two changed) are copied over and the container rebuilt (server 1.1.0), the phone and TV get
+  today's all-at-end builds (an old server ignores `start` and sends no `partialDone`).
+  - Hardcover: the push throttle (`lastSyncedAt` / `lastSyncedSeconds`) is now in memory per device
+    (`lastPushed` in `src/hardcover.ts`); the link is only written when its read id or finished flag
+    changes. Before, each push (every 2 min while playing) stamped the link and uploaded the sync
+    document, and one device's markers throttled another's pushes.
+  - Partial read-along records live under the device-local `readalong_partial` key and must never
+    enter the `readalong` sync key (`stripPartial` guards `saveReadalong` and `buildLocalDoc`): older
+    apps rebuild records field by field and would take a partial for a complete one.
+- **1.3.24** (17 Dec): Surprise me from what the user listens to and finished, and
+  listening stats that name books gone from TorBox. Run in a browser against a fake chart and a fake
+  Groq; the real Groq was not called. The user confirmed on the phone (1.3.23) that ratings reach
+  Hardcover for linked books.
+  - Surprise me (`surprise()` in `CatalogSearch.tsx`, pure parts in `src/recommend.ts`): the taste
+    list (`tasteHistory`) is library books being listened to or finished, finished books gone from
+    TorBox, read-elsewhere entries and Hardcover-linked books (a range link names the book inside an
+    omnibus), with the user's ratings in the prompt; not-started books are left out. Candidates that
+    match any known book (`isKnownBook`: `titlesPlausiblyMatch` plus a shared author surname) are
+    removed before the AI sees them; an AI answer outside the pool falls back. Without a key
+    `noKeyPick` prefers authors the user rated 4+ or left unrated.
+  - Listening stats: the log is keyed by TorBox torrent id, so `BookMeta` now carries `torrentIds` and
+    `torrentName`, recorded once per start for every library book; `statsBookInfo` names a gone torrent
+    from them. The torrent name sits in its own field because filling `title` would stop the cover
+    lookup from filling the catalogue title. Torrents that left TorBox before 1.3.24 stay "Unknown".
+- **1.3.23** (17 Dec): Hardcover for books inside an omnibus, Mark as read from
+  Discover, and a Finished shelf that keeps books after TorBox drops them. Run in a browser against a
+  fake TorBox, gist and Hardcover (a six-file "saga" torrent). On the user's Pixel 7 against the real
+  Hardcover: Dune Messiah linked to chapter 2 alone showed on Currently Reading with the right time
+  (first confirmed real Hardcover progress). Not yet seen for real: the next-book prompt, unlink and
+  remove, Mark as read from Discover, the "Not in TorBox" shelf rows, and read-elsewhere sync.
+  - The user's torrent is the six Dune books, one per file. A link can now cover a range of files
+    (`fromIndex` / `toIndex` on `HcLink`, synced); the link sheet has Whole audiobook / Chapters X to
+    Y / Just this chapter, and a range can be changed without unlinking. Progress is real time from the
+    range's start (`rangeProgress` in `src/hardcover-math.ts`; other files estimated by bytes at the
+    current file's rate), no longer the torrent's byte share scaled to the edition. Passing the range's
+    end (or within 30 s of it) marks the book Read once, and the player offers "Link next book" with
+    the next range and a half-star rating for the finished book (`subscribeHcRangeFinished`).
+  - Linking picks an audiobook edition only if its title matches the book (`titlesPlausiblyMatch` in
+    `src/hardcover-api.ts`: same title after dropping brackets, "unabridged" and similar, or the same
+    before a subtitle; "Dune" does not match "Dune Messiah"). Hardcover's "Dune Saga Collection" has
+    Chapterhouse's audiobook as its only audio edition, which is why the user's saga showed as
+    Chapterhouse.
+  - Unlink offers "Unlink only" or "Unlink and remove from Hardcover" (`delete_user_book`, after a
+    confirmation).
+  - Discover → a book's sheet → Mark as read (`MarkReadSheet.tsx`): Today or Earlier, optional rating;
+    adds a `ReadElsewhere` entry with source `earmark` and marks it Read on Hardcover after a strict
+    title + author match, otherwise lets the user pick or skip.
+  - "Read elsewhere" entries sync as the top-level `readElsewhere` key (per-id stamps, null
+    tombstones). Finished books whose torrent left TorBox stay on the shelf from synced meta, tagged
+    "Not in TorBox" (`finishedGoneBooks` in `src/shelf.ts`); a finish now saves title and author into
+    meta, and books finished before 1.3.7 get `BookMeta.finished` once per start.
+- **1.3.22** (17 Dec): Hardcover progress landed where Hardcover does not show it.
+  The user saw no progress on hardcover.app after 1.3.21. `syncProgress` trusted the `readId` stored
+  with the link, which for links made before 1.3.21 is a read Earmark inserted itself, and never put
+  the book back on Currently Reading. Now each update looks up the book's status and its read in
+  progress (`bookStatus`, `findReadInProgress`), sets status 2 if needed, and updates that read.
+  Typecheck and unit tests only; not run against the real API.
+- **1.3.21** (17 Dec): Hardcover's Currently Reading made correct, Hardcover links
+  synced between devices, and four small fixes. Run in a browser against a fake TorBox and gist; the
+  Hardcover calls have never been run against the real API (they need the user's token).
+  - Hardcover (`src/hardcover.ts`, pure parts in `src/hardcover-api.ts`): the mutations now follow
+    Hardcover's current docs (`{ error user_book { id } }`, `{ error user_book_read { id } }`); the
+    old `{ id error }` selections were from an older API. Progress goes on the read in progress (found
+    by `finished_at: { _is_null: true }`); Earmark no longer inserts reads itself: setting status 2
+    makes the server start one, status 3 finishes it. Library → Mark as finished / not finished now
+    calls `syncFinished` (it never told Hardcover before, so finished books stayed Currently Reading).
+    Once per app start `reconcileFinished` marks Read every linked book that is finished locally.
+    `gql()` maps 403 `insufficient_scope` (tokens since Aug 2026 have scopes; progress needs
+    `read:library` and `write:library`) and 401 to plain messages.
+  - Hardcover links sync as the top-level `hcLinks` key, by info-hash, stamped per book in
+    `stamps.hcLinks`, with a tombstone on unlink; links carry their `hash`. The token stays per device,
+    so a device without one still sends nothing. Seen arriving from a fake gist in the browser.
+  - The cover lookup fills only fields still missing at write time (`fillMissingMeta`,
+    `src/meta-fill.ts`); Hardcover progress claims its per-book lock before any await and updates the
+    stored link field by field, never re-creating an unlinked one; the read-along sheet ignores stale
+    searches and polls the server job with a chained timeout, finishing each job once. Removed unused
+    `surroundSupported`, `getHcSyncError`, `jobForHash`, `clearParagraphsCache`; the Settings text now
+    says the EPUB search address syncs.
+- **1.3.20** (17 Dec): a stale device no longer overwrites newer progress, plus three
+  robustness fixes from a code scan. Run in a browser against a fake TorBox and a fake gist (with a test
+  clock); not run on a phone or TV across two devices.
+  - The cause of "skip back sometimes goes way back" (seen in the real gist history on 29 Nov and 16 Dec):
+    device A paused, device B listened on, then A resumed from its in-memory spot and its next save,
+    stamped now, won the last-write-wins merge. Three holes in `PlayerContext.tsx`: `open()` ran
+    `persist(true)` on the same paused book before its quick sync, `toggle()` never synced before
+    playing, and nothing synced on foreground. Now: `open()` persists first only for another or a
+    playing book and adopts a newer saved position for the loaded one; a resume after a pause of 60 s
+    or more syncs first (2.5 s limit, spinner, second tap ignored); returning to the app syncs (at most
+    every 30 s) so the sync handler can move a paused book. The rule is `adoptSaved` in
+    `src/player/adopt.ts` (newer than this device's last save or the user's own last seek/chapter jump,
+    not finished, another file or > 5 s away; rewind by the age of the other device's save). The
+    adopted spot clears the local pause so the two rewinds do not stack. While `open()` or the resume
+    sync adopts, the sync-applied handler stands aside (`opening` / `resumeSyncing`), otherwise the
+    old source played for a moment. Not covered: a lock-screen or headphone resume while the app is in
+    the background, and a sync slower than 2.5 s (it then plays from the local spot).
+  - `syncNow()` called during a running cycle now waits for the coalesced next cycle (bounded by its
+    own `timeoutMs`); before, it returned at once and the "sync first" callers read old data.
+  - `fetchWithTimeout` returns a wrapper whose `json()` / `text()` / `arrayBuffer()` stay under the
+    timeout; before, a body that stalled after the headers hung sync for the rest of the session.
+  - The `applyRemote*` writers in `storage.ts` skip an entry whose local stamp is newer than the
+    incoming one (`shouldApplyRemoteStamp`), so an edit made during a sync is not erased.
+  - `open()` carries an `openToken`; a quick second open wins over a slower first one.
+- **1.3.19** (14 Oct): rewind after a pause and listening stats. On the user's
+  Pixel 7: the rewind went back about 5 s after a pause of about a minute, the history estimate was built from the
+  real gist (`source: history`, 862 revisions back to 7 Oct, Dune 11.3 h on 7 Oct then 9.1 h over
+  8-13 Oct) and the listening log synced. The gist starts on 7 Oct, so listening from before that
+  lands on the day sync first saw the book. Not run on a TV; the stats screen itself was not described
+  by the user.
+  - Rewind after a pause (`src/player/rewind.ts`): 0 s under 5 s paused, then 2 / 5 / 10 / 20 s up to
+    an hour and beyond. Detected on the status listener's playing false → true, so lock-screen and
+    headphone resumes (which never reach `toggle()`) are covered; seeks, chapter loads, recovery reloads
+    and buffering stalls do not count as pauses. Opening a book uses the same scale from `saved.updated`,
+    never less than the old 3 s. Settings → Playback → "Rewind after a pause", device-local, default on.
+  - Listening log (`src/listening-log.ts`): book seconds and wall seconds per device / local day /
+    book, from plausible position advances on the tick (no re-render), flushed every 30 s and on
+    persist. Syncs as the top-level `listening` key, merged by max per leaf; it does not trigger a sync
+    by itself. Stats screen `src/screens/ListeningStats.tsx` (Library chip and Settings row): week,
+    year, 7-day bars, streaks (≥ 5 min wall time a day), finished this year, top books, average speed.
+  - Pre-tracking estimate (`src/listening-estimate.ts`, top-level sync key `listeningEstimate`), made
+    once: from the sync gist's revision history when sync is set up (last revision per local day,
+    forward deltas per book, a jump over 16 h in a day capped, the first sighting uncapped), otherwise
+    from current progress. The part history does not cover is a lump dated by `finishedAt` /
+    `Progress.updated`. Estimates count in totals and bars (lighter) but never in streaks or speed. A
+    `history` snapshot beats a `progress` one, then earliest `createdAt`. The user's real case: about
+    20 h into Dune, 10 h in the week before 13 Oct and 10 h months earlier.
+- **1.3.18** (13 Oct): 5.1 books as Dolby Digital on Android TV. Seen working on
+  the user's Shield (Vizio 5.1 soundbar over the TV's eARC); not run on a phone or the onn.
+  - The user's TV takes surround only as Dolby (2-channel PCM even over eARC), so Android downmixed
+    5.1 Opus to stereo. `modules/earmark-surround/` (local Expo module, Android only) encodes 6-channel
+    PCM16 to AC-3 at 640 kbps with aften 0.0.8 (vendored, LGPL-2.1) and passes it through:
+    `Ac3PassthroughAudioSink` wraps the `DefaultAudioSink`; `patches/expo-audio+57.0.5.patch` (via
+    patch-package) loads `SurroundRenderersFactory` by reflection. expo-audio ships a prebuilt AAR,
+    so `package.json` sets `expo.autolinking.android.buildFromSource: ["expo-audio"]`; without it the
+    patch is silently ignored. Re-check both on every Expo upgrade (the dex should contain
+    `buildSurroundRenderersFactory`).
+  - AC-3 is used when the input is 6-channel PCM16 at 48/44.1 kHz, the route accepts AC-3 5.1
+    passthrough, the speed is 1x and the setting is Auto. The advertised PCM channel count is not
+    used: the Shield claims 8 while its HAL refuses more than 2. Other speeds play the old PCM path
+    (stereo on that TV); speed-adjusted surround (step D) was skipped by the user's choice.
+  - Android's Opus/Vorbis decoders output Vorbis channel order; media3 passes the map in
+    `configure(..., outputChannels)` and the AC-3 path applies it before encoding. A laptop round
+    trip (`modules/earmark-surround/test/roundtrip.sh`) cannot catch an order bug; play a 5.1 Opus
+    channel-test file through the app (see `private/SURROUND-HANDOVER.md`).
+  - Settings → Playback → Surround sound (TV only, device-local): Auto / Stereo; a change re-opens
+    the chapter at the live position. The player shows "Dolby Digital 5.1" only while AC-3 is sent
+    (`src/surround.ts` → `outputMode()`).
+  - Success on a device: `EarmarkSurround: passthrough ac3 5.1 48000 map ...` in logcat and
+    `pass-thru: 1` in `dumpsys media.audio_flinger`. NVIDIA's HAL still logs `Sink does not support
+    multichannel` for the first open; that line is not a failure.
+- **1.3.17** (13 Oct): no new feature; four robustness and speed changes found by an
+  audit, and a desktop fix. Run in a browser against a fake 120-book library; not run on Android or a TV.
+  - Player state is two contexts in `PlayerContext.tsx`: `usePlayer()` (does not change per tick) and
+    `usePlayerTick()` (the `TICK_FIELDS` of `src/player/visibility.ts`). Only what draws the position
+    may call `usePlayerTick()`; a screen that does redraws several times a second. The actions are
+    permanent wrappers that call the current render's copy. `isPlaying()` reads the state on demand.
+  - The Library is one `FlatList` of rows (`src/library-rows.ts`: `cardRows`, `finishedRows`,
+    `bookMetrics`), cards are `React.memo`. The filter is in each row's key, not on the list, so a
+    filter change leaves the header (search field, a remote's focus on a chip) alone. The Finished
+    shelf's year grouping was not opened after the change.
+  - Every read-modify-write in `storage.ts` and the Hardcover links goes through `serial` in
+    `src/write-queue.ts`. A queued function must never call another queued function (it would wait on
+    itself); split it into an unqueued inner helper. `applyRemoteProgress` skips a record older than
+    the one stored (`src/remote-progress.ts`). Not queued: the "read elsewhere" list and the pending
+    read-along jobs, whose callers load and save themselves.
+  - `fetchWithTimeout` (`src/fetch-timeout.ts`): 20 s for the JSON APIs, 30 s for the read-along
+    server, 50 s for the seeder check, 60 s for recommendations. File downloads and the audio Range
+    reads have none. Unit-tested with a fake fetch only. `submitJob` posts the whole book text under
+    the 30 s limit.
+  - Desktop: the sidebar called `findNodeHandle` on every platform and react-native-web throws there,
+    so the web export of 1.3.16 was blank in the wide layout. TV-only code that touches native handles
+    must sit behind `isTV`.
+- **1.3.16** (12 Oct): a round of Android TV work done on the user's onn 4K Plus, plus
+  cleaner titles and one more synced setting. Seen working on the onn unless noted.
+  - Player on a short screen (`shortPane` in `PlayerScreen.tsx`, height < 640): the two-pane player's left
+    column measured its title and controls (`paneRest`) and gives the cover what is left; the transport
+    goes compact and the chapter-name line is dropped. Before, the transport and pills were off-screen.
+  - Seek bar with a remote (`TVScrubber` in `Scrubber.tsx`). RN passes no arrow keys to JS inside a Modal
+    and `view.focus()` is a no-op (`enableImperativeFocus` is off), so three stacked focus targets are
+    linked in a ring with `nextFocusLeft/Right`; the direction the focus moved is the key pressed. Step is
+    `seekStep` (Settings → Playback → Seek bar step, TV only, default 5 s, device-local). Tried with adb
+    key events, not a held button on a physical remote.
+  - Sidebar items are chained with `nextFocusUp/Down` (`Tap`/`Button` are now `forwardRef`). Left from the
+    content still lands on the nearest sidebar item; it cannot be redirected without imperative focus.
+  - Library on TV: covers about 132 wide (112 with the player bar), no `StickyBar`; the grid card has a
+    4 px inset so the focus ring does not cover its text. Discover on TV: one scrolling chip row with
+    "Surprise me" at its end, and the chart grid fills the width. `PlayerBar` is 64 tall on TV.
+  - Titles: `src/titles.ts` (`prettyName`, `audioTags`; tests in `test/titles.test.ts`) strips codec,
+    channel and encode tags and shows them as badges (`AudioBadges`). The badge reads the torrent name; it
+    is not the decoded channel count. Chapter names are not cleaned.
+  - `Cover` shows its title placeholder until the image has loaded; not seen on a slow load.
+  - The EPUB search address syncs as a new top-level `ebookSearch` key (older versions carry unknown
+    top-level keys through). Unit-tested only; not seen crossing between two devices.
+  - Surround: on the user's Shield a 5.1 Opus book is decoded to six channels but the HDMI sink refuses
+    multichannel PCM (`nvaudio_hw: Sink does not support multichannel`), so Android downmixes to stereo.
+    Not an app fault; an in-app Dolby Digital encode would be the fix and is not built.
+  - Seen once and not reproduced: a book restarted from 0:00 after an `adb install -r` over a running
+    player. Two deliberate force-stop tests afterwards resumed correctly.
+- **1.3.15** (12 Oct): Android TV made usable with a remote, after trying 1.3.14 on
+  the user's onn 4K Plus (driven over adb: `adb connect` to its address, `input keyevent DPAD_*`,
+  `uiautomator dump` to see which node is focused).
+  - On Android `accessible` alone makes a view focusable (`ReactViewManager.setAccessible`), so a view
+    that must not take the remote's focus needs `focusable={false}` and `accessible={false}`: the
+    `Sheet` backdrop, the `Scrubber`, and a disabled `Tap`.
+  - React Native's `ReactEditText` refuses focus from a D-pad. On TV `Input` in `ui.tsx` is a button
+    showing the value; selecting it mounts the real field with `autoFocus`. The on-screen keyboard
+    needs a second press of OK (RN only opens it by itself in touch mode).
+  - The focus ring is an overlay inside the control (`TVFocusRing`), white; an outline was clipped.
+  - `apk:local` builds `armeabi-v7a,arm64-v8a`: the onn is 32-bit only. The APK is about 44 MB.
+  - Seen working on the onn: sidebar, Library grid and options sheet, player, Settings list, the
+    read-along server sheet (typing), the source editor. Not checked: Discover search, the Hardcover
+    and sync sheets, the Shield, and the in-app installer (first real use is the update to 1.3.15).
+- **1.3.14** (12 Oct): on Android TV the read-along's fade-away reading screen is
+  off (`chromeActive` in `PlayerScreen.tsx`); a remote could not bring the controls back. Worked out
+  from the code, not seen on a TV.
+- **1.3.13** (12 Oct): Android TV, the in-app installer, and dense read-along timing (see
+  `tools/readalong/STATUS.md`). The read-along timing was confirmed by the user on the laptop from
+  source (Harry Potter rebuilt); the other two have not been run on a device.
+  - Android TV: the phone APK also installs on a TV. `plugins/withAndroidTV.js` adds the leanback
+    launcher entry, the banner (`assets/icon/tv-banner.svg`) and moves the phone's portrait lock from
+    the manifest into `MainActivity`; `isTV` in `src/layout.ts` forces the wide layout, `Tap` and
+    `Input` in `src/components/ui.tsx` draw the focus ring, and the file pickers, Backup, Share and car
+    mode are hidden on TV. The portrait lock has not been re-checked on a phone.
+  - In-app installer: on Android "Update" downloads the APK into the cache, checks it against the
+    release asset's size and the ZIP magic, and opens the system installer through
+    `expo-intent-launcher` (`src/update-install.ts` pure logic and controller, glue in `src/update.ts`;
+    needs `REQUEST_INSTALL_PACKAGES`). It replaces handing the APK link to a browser, which downloaded
+    the file and never installed it (cause inferred from the code, not reproduced). Versions up to
+    1.3.12 still have the old button, so the step to 1.3.13 is a manual install.
+  - `npm run apk:local` needs `ANDROID_HOME` (e.g. `~/Android/Sdk`) when `android/local.properties`
+    is absent.
+- **1.3.12** (11 Oct): Discover → All audiobooks has a "Full cast" shelf
+  (`fullCastShelf`/`mergeFullCast` in `src/catalog.ts`; `cleanFullCastTitle` in `src/scrapers/cast.ts`
+  for "Search my sources"), and the sources search has a "Full cast" filter chip. The shelf was run in
+  a browser against Apple's real catalogue (164 books); the filter chip is covered by tests only.
+- **1.3.11** (11 Oct), six additions, all run only in a browser with a fake library
+  unless noted:
+  - Chapters inside a one-file book (`src/chapters/embedded.ts` pure parser for m4b `chpl` /
+    QuickTime chapter track and MP3 ID3 `CHAP`; `src/chapters/fetch.ts` reads it with Range requests
+    in 128 KB blocks; `embedded` in `PlayerContext`). Saved `Progress` stays file-based. Checked on
+    ffmpeg-made files, never on a real audiobook from TorBox. The Library's Continue card still says
+    "Chapter 1 of 1" for such a book.
+  - Car mode (`src/screens/CarMode.tsx`), phone layout only; keeps the screen awake with
+    `expo-keep-awake`, which Expo already ships. Not seen on a phone.
+  - Follow a narrator (`src/narrators.ts`; list is device-local and in backups).
+  - Import reading history (`src/reading-history.ts`, `src/goodreads.ts`): Hardcover or a Goodreads
+    CSV. Unmatched books become device-local "read elsewhere" shelf rows. The Hardcover query
+    (`HC_HISTORY_QUERY`) has never been run; the Goodreads path was not run in the browser either.
+  - Share my setup (a `kind: "setup"` file: sources and the EPUB search address only) and What's new
+    (release notes once per new version; `whatsNewDecision` in `src/update-check.ts`). Neither was
+    opened in the browser.
+- **1.3.10** (11 Oct): narrator preview. A cached source result's detail sheet has
+  "Preview narrator" (`src/preview.ts`: pure decisions plus a controller with injected TorBox calls;
+  wiring in `DiscoverScreen.tsx`). It adds the torrent, plays up to 75 s, and deletes it unless the
+  user taps Send to TorBox. It may delete only a torrent its own add returned, after an account
+  listing that did not contain the hash; keep that rule when changing it. Run in a browser against a
+  fake TorBox (add/stream/delete counted); never against the real one, and not on a phone.
+- **1.3.9** (11 Oct): Settings → Backup. Export writes one JSON file (`src/backup.ts`
+  pure, `src/backup-io.ts` platform glue): the sync document plus the user's sources, the two
+  addresses and the Hardcover links, never a secret. Import merges or replaces; Replace re-stamps
+  restored records so the next sync pushes them. Progress has no tombstone in the sync format, so a
+  progress record Replace removes locally can come back from the gist. Export, the import sheet and
+  Replace were run in a browser with a fake library; saving on Android (Storage Access Framework
+  folder picker) and the Electron download have not been run.
+- **1.3.8** (11 Oct): after a book is added, the Library re-reads TorBox every 4 s
+  until that book is listed, for up to 3 min (`src/library-poll.ts`). The user had reported new books
+  taking minutes to appear; the cause was inferred from the code, not reproduced, and the fix has not
+  been tried against TorBox.
+- **1.3.7** (11 Oct): the finished shelf. The Library's Finished filter lists books by
+  year with the date finished and the user's own half-star rating (`src/shelf.ts`; `finishedAt` and
+  `rating` live in `BookMeta` and sync with it). A rating on a book linked to Hardcover is pushed by
+  `syncRating` in `src/hardcover.ts`; that mutation has never been run against Hardcover. Versions
+  before 1.3.7 drop both fields when they sync. Seen working in a browser with a fake library only.
+- **1.3.6** (11 Oct) was the first from the public repo. It adds the in-app update
+  check (`src/update.ts`, `src/update-check.ts`), the app icon (`assets/icon/`, drawn to Delta Icons'
+  template), and takes the third-party search addresses out of the code: a previously fetched
+  audiobook source is migrated once into the user's own sources, and the read-along EPUB search
+  address is a per-device setting (Settings → Read-along). None of 1.3.6 has been run on a device;
+  only typecheck and the unit tests.
+- **Earlier**: 1.3.5 narrators and full-cast marks in the sources search (`src/scrapers/cast.ts`) and
+  Cancel during the wait for a read-along EPUB; 1.3.4 five failures made visible (seeder check when
+  TorBox is unreachable, synced settings without a restart, full-disk downloads, unreadable saved
+  data, Hardcover update failures), not run in the app; 1.3.3 ratings and reviews in Discover; 1.3.2
+  the two-pane desktop player (two panes from 900px, no chapters sheet on desktop, Read puts the text
+  on the right) and the fade-away reading screen.
+- **Read-along server**: `tools/readalong/server/` runs on the user's own server behind a reverse
+  proxy; its address and deployment details are in `private/`. To update the tool there, copy the
+  changed files from `tools/readalong/` (`readalong.py`, `server/server.py`, `server/gist.py`) over
+  the server's copies and rebuild the container (`docker compose -f server/docker-compose.yml up -d
+  --build`). A Claude session must never see the server's secrets.
+- **The desktop PC** was brought up to date on 22 Dec (1.3.25 installed, source re-cloned). Its old
+  checkout is kept beside the new one and must never be pushed: it holds the private history. Still unchecked in the desktop app since 1.3.1: the
+  grid filling the window, Escape closing dialogs then the player, the player bar's speed / sleep /
+  chapters buttons, and the two confirmations (Remove from TorBox, Sign out).
+- **Looking at the app without touching TorBox**: `npx expo export --platform web --output-dir <tmp>`,
+  add a `<script>` before the bundle in `index.html` that sets `localStorage['secret:torbox_api_key']`
+  to a dummy value and replaces `fetch` for `api.torbox.app` (`/torrents/mylist` returns fake
+  torrents with `files`, `/torrents/requestdl` a local MP3, everything else an error), and serve the
+  folder on localhost with a server that supports Range requests (`python3 -m http.server` does not).
+
+## Discover ratings and reviews (1.3.3, 10 Oct)
+
+A book's page in Discover (the detail sheet in `src/screens/CatalogSearch.tsx`) shows a rating row
+under the title and, with a Hardcover token set, up to five reviews under the description. Lookup
+and cache are in `src/ratings.ts`; the pure matching, formatting and review parsing are in
+`src/ratings-match.ts` (tests: `test/ratings.test.ts`).
+
+- **Rating**: Open Library search by cleaned title and author, shown only on a clear match (same
+  title, an author surname in common) with at least 3 ratings; otherwise nothing is shown. A
+  translated book can come up empty because Open Library keeps its ratings under the original title
+  (*The Girl with the Dragon Tattoo*). Hardcover's rating is the fallback when a token is set.
+- **Reviews**: Hardcover `user_books` with a review, spoilers excluded, most liked first. The query
+  was written from Hardcover's published schema and never run by a Claude session (it needs the
+  user's token); the user confirmed the feature on the Pixel 7 without saying which parts they saw.
+- **Not done**: no ratings on the browse grid (deliberate: one lookup per opened book only). Ratings
+  are of the book, not the narration. Not run in the packaged desktop app.
+
+## Not verified on a physical phone as of 1.3.1
+
+Offline downloads and stream recovery. New in 1.3.1 and not yet confirmed on the phone: the two
+confirmations, Edit details, Mark as finished, and the accessibility labels under TalkBack. (Phone-side gist sync is in use: read-along records reach the phone through it.)
