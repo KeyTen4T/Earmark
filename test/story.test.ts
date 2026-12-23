@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWordIndex } from '../src/readalong/anchors';
 import type { TextTarget } from '../src/previously';
-import { chapterParts, firstMet, makeChapterStory, PART_CHARS, storyChapters, withChapter, type StoryFile } from '../src/story';
+import { chapterParts, firstMet, makeChapterStory, PART_CHARS, storyChapters, storyPlace, withChapter, type StoryFile } from '../src/story';
 
 // 200 paragraphs of 20 words, one word a second; chapters of 40 paragraphs (800 s).
 const paragraphs = Array.from({ length: 200 }, (_, i) => `Scene${i} opens and the old steersman tells Irulan about plan${i} while the guards wait outside the gate of house${i}.`);
@@ -29,6 +29,14 @@ test('only chapters that end before the spot count as heard', () => {
   assert.deepEqual(at(30).chapters.filter((c) => c.heard), []);
   const all = at(null);
   assert.ok(all.chapters.every((c) => c.heard) && all.here === null);
+});
+
+test('the story ends at the spot, or before a jump ahead', () => {
+  const now = { index: 1, position: 500 }, before = { index: 1, position: 100 }, after = { index: 2, position: 10 };
+  assert.equal(storyPlace(now, null, null), now);
+  assert.equal(storyPlace(now, before, null), before);
+  assert.equal(storyPlace(now, after, null), now);
+  assert.equal(storyPlace(now, before, after), after);
 });
 
 test('files as chapters: the one being heard and later ones stay out', () => {

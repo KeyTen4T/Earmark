@@ -18,6 +18,10 @@ in the private `KeyTen4T/Earmark-private`.
     "(Full-Cast Edition)" and "(Narrated by X)" when comparing titles. Author (if known) and length must still agree.
   - `LOOKUP_RULES` is kept with each answer: raise it when the lookup learns more, and empty answers are asked again.
   - `parseBookName` took "Half-Blood Prince" for a book by "Blood Prince": a name after a bare hyphen now needs initials.
+- **Built, not released: the story stops at your spot** (23 Dec, branch `finish-date-picker`, reported by the user: chapter 14 of
+  Dune Messiah was told while they were in 13). Found by reading the code, not reproduced. A chapter told before was shown even when
+  the spot was before it, and after a jump back the later spot counted. Now only chapters behind the spot show (`storyPlace` in
+  `src/story.ts`); later ones stay saved and show again once finished.
 - **Current release: 1.3.36** (23 Dec): the three entries below.
 - **1.3.36, picking the finish date** (23 Dec, asked for by the user). Run in a
   browser at both widths against a made-up Hardcover; not on a phone, a TV or a real account. A book
@@ -45,7 +49,8 @@ in the private `KeyTen4T/Earmark-private`.
   - "First met" is worked out from the text, not asked: the first mention of any of the person's names is in that chapter.
   - Missing chapters are written while the sheet is open, the latest first, so a long book does not use up a free key
     unasked. A 429 waits a minute, per request; `askJson`'s error now carries `status: 429`.
-  - After a jump the listener's place is where they came from: jumping ahead tells nothing new, going back hides nothing.
+  - After a jump the listener's place is where they came from: jumping ahead tells nothing new, going back hides nothing
+    (the second half no longer holds, see "the story stops at your spot").
 - **1.3.35, finish dates and one book of a series** (23 Dec, asked for by the user). Run in a browser at both widths against
   a made-up Hardcover; the user says it works on their real one, from the Pixel 7. Not on a TV.
   - "Earlier" in "Mark as read" saved no date here, but Hardcover dates a book today when it becomes Read. `undateRead` in

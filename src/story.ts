@@ -21,6 +21,16 @@ export type StoryChapter = {
 export type StoryPerson = { name: string; /** Where the text first names them. */ para: number };
 export type ChapterStory = { lines: string[]; people: StoryPerson[] };
 
+type Spot = { index: number; position: number };
+/**
+ * Where the story ends: at the listener's spot, or where they came from after jumping ahead, so that what lies in
+ * between is not told. Going back ends it at the earlier spot; while a clip plays, `clip` is the place they left.
+ */
+export function storyPlace(now: Spot, jump: Spot | null, clip: Spot | null): Spot {
+  if (clip) return clip;
+  return jump && (jump.index < now.index || (jump.index === now.index && jump.position < now.position)) ? jump : now;
+}
+
 /** Less text than this is an opening credit or a part title. */
 const MIN_CHARS = 1_200;
 /** One request's worth: Groq allows 8,000 tokens a minute. */

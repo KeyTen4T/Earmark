@@ -6,7 +6,7 @@ import { Tap, Sheet, Button, Empty } from './ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { useReturnSpot } from './ClipsSheet';
 import { fillStory, loadStory, personTime, type StoryBook } from '../story-source';
-import type { ChapterStory, StoryChapter } from '../story';
+import { storyPlace, type ChapterStory, type StoryChapter } from '../story';
 
 /** A stop on the timeline. The rail runs through all of them. */
 function Stop({ dim, children }: { dim?: boolean; children: React.ReactNode }) {
@@ -27,12 +27,9 @@ export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: (
   const t = usePlayerTick();
   const { height } = useWindowDimensions();
   const clipReturn = useReturnSpot();
-  // After a jump the listener's place is where they came from: jumping ahead must not tell what lies in between,
-  // and going back must not shorten the story.
   const place = useRef((() => {
-    const from = clipReturn ?? (p.jump?.offer ? p.jump : null);
-    const index = from?.index ?? p.index;
-    return { fileId: p.chapters[index]?.id ?? -1, position: from?.position ?? t.position };
+    const { index, position } = storyPlace({ index: p.index, position: t.position }, p.jump?.offer ? p.jump : null, clipReturn);
+    return { fileId: p.chapters[index]?.id ?? -1, position };
   })());
   const [story, setStory] = useState<StoryBook | null | undefined>(undefined);
   const [made, setMade] = useState<Record<string, ChapterStory | null>>({});
@@ -84,8 +81,8 @@ export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: (
   };
 
   const told = (c: StoryChapter): ChapterStory | null | undefined => made[c.key] ?? story?.saved[c.key] ?? made[c.key];
-  // Chapters told before stay when the listener goes back to hear something again.
-  const shown = useMemo(() => (story ? story.chapters.filter((c) => c.heard || story.saved[c.key]).reverse() : []), [story]);
+  // One told before but past the spot stays saved, and shows again once the listener has finished it.
+  const shown = useMemo(() => (story ? story.chapters.filter((c) => c.heard).reverse() : []), [story]);
   const nothing = !story ? null
     : !story.hasKey && !shown.some(told) ? { icon: 'key-outline' as const, title: 'It needs an AI key', body: 'Add a free key in Settings → Recommendations → Personal picks.' }
       : !shown.length ? {
