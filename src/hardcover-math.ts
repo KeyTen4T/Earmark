@@ -114,3 +114,14 @@ export function undatedReads(before: { id: number; finished_at: string | null }[
   const dated = after.filter((r) => r.finished_at);
   return { remove: dated.filter((r) => !was.has(r.id)).map((r) => r.id), reopen: dated.filter((r) => was.get(r.id) === null).map((r) => r.id) };
 }
+
+/**
+ * Which read of a book that is Read already gets a picked finish date (YYYY-MM-DD): null when one has it, 'insert' when
+ * it was another reading. `edit` corrects a date (`was`) instead of adding one, so the only read there is it.
+ */
+export function readToDate(reads: { id: number; finished_at: string | null }[], date: string, { edit, was }: { edit: boolean; was?: string }): { update: number } | 'insert' | null {
+  const on = (d: string) => reads.find((r) => r.finished_at?.slice(0, 10) === d);
+  if (on(date)) return null;
+  const target = (edit && was ? on(was) : undefined) ?? reads.find((r) => !r.finished_at) ?? (edit && reads.length === 1 ? reads[0] : undefined);
+  return target ? { update: target.id } : 'insert';
+}

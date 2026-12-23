@@ -11,6 +11,15 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Built, not released: picking the finish date** (23 Dec, branch `finish-date-picker`, asked for by the user). Run in a
+  browser at both widths against a made-up Hardcover; not on a phone, a TV or a real account. Only a book of a series was
+  changed that way: the same button on a library book and on one gone from TorBox was not tried.
+  - `DayPicker` (rules in `src/calendar.ts`) under "Earlier" in "Mark as read"; no day picked still means no date. Days are
+    kept as local noon, so a nearby time zone or a clock change doesn't move them.
+  - "Change finish date" in the menu of every finished book opens the same sheet (`edit` in `MarkReadSheet`).
+  - On Hardcover the date goes on the read it made for the finish, or on the one `readToDate` picks: the read with the old
+    date, one without a date, or the only one there; else a new read is added. A library book is changed there only through
+    a link to the whole download, and one gone from TorBox not at all.
 - **Current release: 1.3.35** (23 Dec): the entry below.
 - **1.3.35, finish dates and one book of a series** (23 Dec, asked for by the user). Run in a browser at both widths against
   a made-up Hardcover; the user says it works on their real one, from the Pixel 7. Not on a TV.

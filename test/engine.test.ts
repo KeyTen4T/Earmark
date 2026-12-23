@@ -435,3 +435,4 @@ import './chapter-names.test.ts';
 import './chapter-lookup.test.ts';
 import './ai-errors.test.ts';
 import './ending.test.ts';
+import './calendar.test.ts';
