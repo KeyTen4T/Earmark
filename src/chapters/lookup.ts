@@ -8,6 +8,8 @@ import { isSameBook } from '../title-match';
 import { normalizeChapters, type EmbeddedChapter } from './embedded';
 
 export type LookupBook = { title: string; author?: string; /** The file's length in seconds. */ duration: number };
+/** The catalogues asked, in order: some editions are sold in one country only ("Philosopher's Stone" is British). */
+const STORES = [{ api: 'api.audible.com', region: 'us' }, { api: 'api.audible.co.uk', region: 'uk' }];
 type Product = { asin: string; title: string; authors: string[]; minutes: number };
 
 /** Files may differ from the edition by this much, on top of the short "This is Audible" clips. */
@@ -23,6 +25,19 @@ const COARSE_SECONDS = 2 * 3600;
 export const wantsLookup = (own: EmbeddedChapter[] | null, duration: number): boolean =>
   duration >= 1800 && (!own || duration / own.length > COARSE_SECONDS);
 
+/** Raise this when the lookup learns to find more, so files that came up empty are asked about again. */
+export const LOOKUP_RULES = 2;
+const LOOKUP_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
+/** Whether these rules already asked about a file within the last month. */
+export const lookedLately = (f: { looked?: number; rules?: number }, now: number): boolean =>
+  !!f.looked && f.rules === LOOKUP_RULES && now - f.looked < LOOKUP_AGAIN_MS;
+
+/** A title without what Audible adds to tell editions apart: ", Book 1", "(Full-Cast Edition)", "(Narrated by X)". */
+const plainTitle = (title: string): string => title
+  .replace(/\s*[\[(][^\])]*\b(?:edition|narrated by|read by)\b[^\])]*[\])]/gi, '')
+  .replace(/\s*,\s*book\s+\d+(?:\.\d+)?\s*$/i, '')
+  .trim() || title;
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
@@ -30,11 +45,12 @@ const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 /** The editions that could be this recording, the nearest in length first. */
 export function pickEditions(book: LookupBook, body: unknown): Product[] {
   const minutes = book.duration / 60;
+  const title = plainTitle(book.title);
   return list((body as any)?.products)
     .map((p): Product => ({ asin: str(p?.asin), title: str(p?.title), authors: list(p?.authors).map((a) => str(a?.name)).filter(Boolean), minutes: num(p?.runtime_length_min) }))
     .filter((p) => /^[A-Z0-9]{10}$/.test(p.asin) && Math.abs(p.minutes - minutes) <= MINUTE_SLACK)
-    .filter((p) => (book.author ? authorsShareSurname(book.author, p.authors) && titlesPlausiblyMatch(book.title, p.title)
-      : isSameBook({ title: book.title }, { title: p.title })))
+    .filter((p) => (book.author ? authorsShareSurname(book.author, p.authors) && titlesPlausiblyMatch(title, plainTitle(p.title))
+      : isSameBook({ title }, { title: plainTitle(p.title) })))
     .sort((a, b) => Math.abs(a.minutes - minutes) - Math.abs(b.minutes - minutes))
     .slice(0, MAX_ASKED);
 }
@@ -68,9 +84,11 @@ export async function lookupChapters(book: LookupBook, fetchImpl: typeof fetch =
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   };
-  for (const p of pickEditions(book, await get(`https://api.audible.com/1.0/catalog/products?${q}`))) {
-    const found = chaptersFromAudnexus(await get(`https://api.audnex.us/books/${p.asin}/chapters`), book.duration);
-    if (found) return found;
+  for (const { api, region } of STORES) {
+    for (const p of pickEditions(book, await get(`https://${api}/1.0/catalog/products?${q}`))) {
+      const found = chaptersFromAudnexus(await get(`https://api.audnex.us/books/${p.asin}/chapters?region=${region}`), book.duration);
+      if (found) return found;
+    }
   }
   return null;
 }

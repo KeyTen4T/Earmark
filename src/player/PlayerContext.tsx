@@ -7,7 +7,7 @@ import { tidyChapterNames } from '../chapter-names';
 import { chapterAt, chapterBounds, type EmbeddedChapter } from '../chapters/embedded';
 import { fetchEmbeddedChapters } from '../chapters/fetch';
 import { readLocalChapters } from '../chapters/local';
-import { lookupChapters, wantsLookup } from '../chapters/lookup';
+import { lookedLately, LOOKUP_RULES, lookupChapters, wantsLookup } from '../chapters/lookup';
 import { fileTitle } from '../quiz';
 import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadFileChapters, saveFileChapters, type FileChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
 import { setSurroundEnabled } from '../surround';
@@ -158,7 +158,6 @@ const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is writ
 /** Actions only a listener who is awake takes. */
 const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate'];
 const MIN_PROBE_BYTES = 15 * 1024 * 1024; // smaller files of a set are not searched for chapters (about 30 min)
-const LOOKUP_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
 /** Seconds listened around a chosen spot in a finished book before it counts as listening to it again. */
@@ -897,7 +896,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (!c.book?.hash || !file || c.loading || pending.current || !(c.duration > 0)) return;
     const own = chaptersFor(c.book.hash, file.id);
     if (!own || !wantsLookup(own.chapters, c.duration)) return;
-    if (own.looked && Date.now() - own.looked < LOOKUP_AGAIN_MS) return;
+    if (lookedLately(own, Date.now())) return;
     const book = c.book;
     const key = `${book.hash!.toLowerCase()}:${file.id}`;
     if (asked.current.has(key)) return;
@@ -905,7 +904,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const author = displayAuthor(book.name, c.meta);
     const title = c.chapters.length === 1 ? displayTitle(book.name, c.meta) : fileTitle(chapterTitle(file), author);
     void lookupChapters({ title, author, duration: c.duration })
-      .then((found) => learnChapters(book, file.id, { chapters: found ?? own.chapters, looked: Date.now() }))
+      .then((found) => learnChapters(book, file.id, { chapters: found ?? own.chapters, looked: Date.now(), rules: LOOKUP_RULES }))
       .catch(() => {});
   };
 

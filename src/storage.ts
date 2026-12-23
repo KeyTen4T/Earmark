@@ -159,10 +159,11 @@ export const bookFraction = (p?: Progress, sizes?: number[]) =>
 
 // ---- Chapters inside a book's files (device-local; not synced, not in backups) ----
 // Keyed by info-hash + file id so each file is read once. `chapters: null` means the file has none of its own
-// and none were found online either; `looked` is when the online lookup last answered.
+// and none were found online either; `looked` is when the online lookup last answered,
+// and `rules` which version of it (LOOKUP_RULES).
 // The version lets a future parser change invalidate everything at once.
 export const EMBEDDED_CACHE_VERSION = 1;
-export type FileChapters = { chapters: EmbeddedChapter[] | null; looked?: number };
+export type FileChapters = { chapters: EmbeddedChapter[] | null; looked?: number; rules?: number };
 type EmbeddedCache = Record<string, FileChapters & { v: number }>;
 const embeddedKey = (hash: string, fileId: number) => `${hash.toLowerCase()}:${fileId}`;
 const loadEmbeddedCache = () => getJSON<EmbeddedCache>('embedded_chapters', {});
@@ -171,7 +172,7 @@ export async function loadFileChapters(hash: string): Promise<Map<number, FileCh
   const start = embeddedKey(hash, 0).slice(0, -1);
   return new Map(Object.entries(await loadEmbeddedCache())
     .filter(([k, e]) => k.startsWith(start) && e?.v === EMBEDDED_CACHE_VERSION)
-    .map(([k, e]) => [Number(k.slice(start.length)), { chapters: e.chapters, looked: e.looked }]));
+    .map(([k, e]) => [Number(k.slice(start.length)), { chapters: e.chapters, looked: e.looked, rules: e.rules }]));
 }
 export async function saveFileChapters(hash: string, fileId: number, found: FileChapters) {
   await serial(async () => {

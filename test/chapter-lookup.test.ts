@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chaptersFromAudnexus, lookupChapters, pickEditions, wantsLookup } from '../src/chapters/lookup';
+import { chaptersFromAudnexus, lookedLately, LOOKUP_RULES, lookupChapters, pickEditions, wantsLookup } from '../src/chapters/lookup';
 import { fileRows } from '../src/chapter-names';
 import { fileTitle } from '../src/quiz';
 
@@ -43,6 +43,36 @@ test('a lookup asks for the edition, then its chapters; a failing service throws
   await assert.rejects(lookupChapters(book, (async () => reply({}, 503)) as unknown as typeof fetch));
 });
 
+test('what Audible adds to a title does not hide the edition', () => {
+  const stone = "Harry Potter and the Sorcerer's Stone";
+  const listed = [product('B00000DALE', `${stone}, Book 1`, 498, 'J.K. Rowling'), product('B00000CAST', `${stone} (Full-Cast Edition)`, 521, 'J.K. Rowling')];
+  for (const author of ['J.K. Rowling', undefined]) {
+    assert.deepEqual(pickEditions({ title: stone, author, duration: 498 * 60 }, { products: listed }).map((p) => p.asin), ['B00000DALE']);
+    assert.deepEqual(pickEditions({ title: stone, author, duration: 521 * 60 }, { products: listed }).map((p) => p.asin), ['B00000CAST']);
+  }
+  assert.deepEqual(pickEditions({ title: 'Harry Potter and the Chamber of Secrets', duration: 498 * 60 }, { products: listed }), []);
+});
+
+test('the British catalogue is asked when the American one has no match', async () => {
+  const asked: string[] = [];
+  const fake = (async (url: string) => {
+    asked.push(url);
+    if (url.includes('audible.com')) return reply({ products: [] });
+    return url.includes('audible.co.uk') ? reply({ products }) : reply(times(1262 * 60));
+  }) as unknown as typeof fetch;
+  assert.equal((await lookupChapters({ title: 'Dune', author: 'Frank Herbert', duration: 1262 * 60 }, fake))!.length, 3);
+  assert.equal(asked.length, 3);
+  assert.ok(asked[2].endsWith('region=uk'));
+});
+
+test('an empty answer holds for a month, unless older rules gave it', () => {
+  const day = 86_400_000, now = 100 * day;
+  assert.equal(lookedLately({ looked: now - day, rules: LOOKUP_RULES }, now), true);
+  assert.equal(lookedLately({ looked: now - 31 * day, rules: LOOKUP_RULES }, now), false);
+  assert.equal(lookedLately({ looked: now - day }, now), false);
+  assert.equal(lookedLately({}, now), false);
+});
+
 test('a file with real chapters of its own is not looked up', () => {
   const own = Array.from({ length: 40 }, (_, i) => ({ title: `${i}`, start: i * 1800 }));
   assert.equal(wantsLookup(own, 72_000), false);
@@ -53,6 +83,10 @@ test('a file with real chapters of its own is not looked up', () => {
 
 test('files of a series give the title to look up', () => {
   for (const n of ['02 - Dune Messiah', 'Book 2 - Dune Messiah', 'Frank Herbert - Dune 2 - Dune Messiah']) assert.equal(fileTitle(n, 'Frank Herbert'), 'Dune Messiah');
+});
+
+test('a hyphen inside a word does not cut the title', () => {
+  assert.equal(fileTitle('Harry Potter and the Half-Blood Prince [Opus 5.1ch Encode]', 'J.K. Rowling'), 'Harry Potter and the Half-Blood Prince');
 });
 
 test('only the current file is unfolded into chapters', () => {

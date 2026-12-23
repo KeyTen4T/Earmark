@@ -63,9 +63,10 @@ export function parseBookName(name: string): ParsedName {
 
   let parts = s.split(/\s+[-–—|]\s+/).map(tidy).filter(Boolean);
   if (parts.length < 2) {
-    // A bare hyphen only separates when one side looks like a name: "Frank Herbert-Dune".
+    // A bare hyphen only separates when one side looks like a name: "Frank Herbert-Dune". On the right it needs
+    // initials too ("Emma-J. Austen"), or "The Half-Blood Prince" would be a book by Blood Prince.
     const bare = s.split(/[-–—|]/).map(tidy).filter(Boolean);
-    if (bare.length === 2 && (isPersonName(bare[0]) || isPersonName(bare[1]))) parts = bare;
+    if (bare.length === 2 && (isPersonName(bare[0]) || (isPersonName(bare[1]) && nameScore(bare[1]) >= 2))) parts = bare;
   }
 
   let title = s;
