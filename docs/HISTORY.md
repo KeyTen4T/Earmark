@@ -11,6 +11,13 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released, chapter list** (22 Dec, branch `chapter-list`). Seen in a browser at phone and desktop sizes with
+  made-up books; not on a phone or TV, nor with a real book's file names or chapters inside one file.
+  - `src/chapter-names.ts` (pure): `tidyChapterNames` drops a shared book title and a leading number only when every
+    name has one and they count upwards. For display only (list, player, notification, car mode, clips); the quiz,
+    read-along and Hardcover code still read the raw `chapterTitle`.
+  - Lengths: exact for chapters inside one file, else estimated from file size and the loaded file's length, so
+    they shift a little when another file loads. Finished chapters (two or more) fold into one row.
 - **Current release: 1.3.30** (22 Dec): a new look, saved books under Not started, the screen staying on in a
   read-along and faster Gemini (entries below). Never run on a real TV; Gemini not tried with a real key.
 - **1.3.29** (22 Dec): Who's this again?, the weekly goal and old clips (entries below).

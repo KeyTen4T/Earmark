@@ -1,0 +1,81 @@
+// What the chapter list shows: file names made readable, and lengths worked out from file sizes. Pure, so the
+// Node test runner covers it. For display only: the quiz, the read-along and the series shelf read the raw
+// names (`chapterTitle`), where a number or the book's title is a clue.
+
+const LABEL = 'chapter|part|book|track|disc|disk|cd|section|side|volume|episode|act';
+const LEAD = /^(\d{1,3})(?:\s*[-–—.:)_]+\s*|\s+|$)/;
+const DISC_LEAD = /^(\d{1,2})[-.](\d{1,3})(?:\s*[-–—.:)_]+\s*|\s+|$)/;
+
+/** The part every name starts with, up to its last separator: "Dune - 01" and "Dune - 02" share "Dune - ". */
+function sharedStart(names: string[]): number {
+  let n = names[0].length;
+  for (const name of names) {
+    let i = 0;
+    while (i < n && i < name.length && name[i] === names[0][i]) i++;
+    n = i;
+  }
+  const same = names[0].slice(0, n);
+  const cut = Math.max(...[' - ', ' – ', ' — ', ': '].map((sep) => { const i = same.lastIndexOf(sep); return i < 0 ? 0 : i + sep.length; }));
+  if (cut) return cut;
+  // "Salt Road 01", "Salt Road 02": no separator, but only the number differs. "Chapter 1" keeps its word.
+  const words = /^(.*\D\s)\d*$/.exec(same)?.[1] ?? '';
+  return words && !new RegExp(`\\b(?:${LABEL})\\.?\\s*$`, 'i').test(words) && names.every((x) => /^\d{1,3}(?!\d)/.test(x.slice(words.length))) ? words.length : 0;
+}
+
+const rising = (keys: number[]) => keys.every((k, i) => i === 0 || k > keys[i - 1]);
+
+/**
+ * Readable names for a book's chapters, in order. A leading number goes only when every name has one and they
+ * count upwards, so "1984" or "12 Rules" in an unnumbered list stays whole. Anything unclear is left alone.
+ */
+export function tidyChapterNames(raw: string[]): string[] {
+  const names = raw.map((n) => n.replace(/\s+/g, ' ').trim());
+  if (names.length < 2) return names;
+  const start = sharedStart(names);
+  let out = names.map((n) => n.slice(start));
+  if (out.some((n) => !n)) out = names;
+
+  const discs = out.map((n) => DISC_LEAD.exec(n));
+  const leads = out.map((n) => LEAD.exec(n));
+  if (discs.every(Boolean) && rising(discs.map((m) => Number(m![1]) * 1000 + Number(m![2])))) {
+    out = out.map((n, i) => n.slice(discs[i]![0].length) || `Chapter ${i + 1}`);
+  } else if (leads.every(Boolean) && rising(leads.map((m) => Number(m![1])))) {
+    out = out.map((n, i) => n.slice(leads[i]![0].length) || `Chapter ${Number(leads[i]![1])}`);
+  }
+  // "chapter 05" -> "Chapter 5"
+  const label = new RegExp(`^(${LABEL})\\s*0*(\\d+)\\b`, 'i');
+  return out.map((n) => n.replace(label, (_m, word: string, num: string) => `${word === word.toUpperCase() && word.length < 3 ? word : word[0].toUpperCase() + word.slice(1).toLowerCase()} ${num}`));
+}
+
+/** The number shown beside a name, unless the name already carries one. */
+export const chapterNumber = (name: string, index: number): string => (/\d/.test(name) ? '' : String(index + 1));
+
+/** "25 min", "1 h 5 min"; empty when the length is not known. */
+export function fmtLength(seconds: number | null | undefined): string {
+  if (!seconds || !(seconds > 0) || !Number.isFinite(seconds)) return '';
+  const mins = Math.round(seconds / 60);
+  if (mins < 1) return 'Under 1 min';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return [h ? `${h} h` : '', m ? `${m} min` : ''].filter(Boolean).join(' ');
+}
+
+/** Seconds per byte of the loaded file, for estimating the others; null until its length is known. */
+export const secondsPerByte = (duration: number, size: number | undefined): number | null =>
+  (duration > 0 && size && size > 0 ? duration / size : null);
+
+/** Lengths of chapters inside one file, exact except that the last needs the file's own length. */
+export function embeddedLengths(starts: number[], duration: number): (number | null)[] {
+  return starts.map((s, i) => { const end = i + 1 < starts.length ? starts[i + 1] : duration; return end > s ? end - s : null; });
+}
+
+/** One row of the list: the fold for finished chapters, or a chapter by index. */
+export type ChapterRow = { kind: 'fold'; key: 'fold'; count: number } | { kind: 'chapter'; key: string; index: number };
+
+/** Finished chapters fold into one row; a single one is shown, as folding it would save nothing. */
+export function chapterRows(count: number, current: number, open: boolean): ChapterRow[] {
+  const done = Math.max(0, Math.min(current, count));
+  const fold = done > 1;
+  const rows: ChapterRow[] = fold ? [{ kind: 'fold', key: 'fold', count: done }] : [];
+  for (let i = fold && !open ? done : 0; i < count; i++) rows.push({ kind: 'chapter', key: `c${i}`, index: i });
+  return rows;
+}

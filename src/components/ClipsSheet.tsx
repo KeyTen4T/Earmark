@@ -8,6 +8,7 @@ import { clipsByBook, clipsText, showReturn, type Clip } from '../clips';
 import { clipHash, clipNow, getReturnSpot, onReturnSpot, playClip, setReturnSpot } from '../clip-source';
 import { loadClips, onClips, removeClip, updateClip, type BookMeta } from '../storage';
 import { chapterList, chapterTitle, type TBTorrent } from '../torbox';
+import { tidyChapterNames } from '../chapter-names';
 import { isTV } from '../layout';
 
 /** How long the button offers a note for the clip just saved, before it saves a new one again. */
@@ -49,7 +50,7 @@ export function ReturnBar() {
   const show = showReturn(spot, { bookId: p.book?.id, index: p.index, position: t.position });
   if (!show || !spot || !p.book) return null;
   const file = p.chapters[spot.index];
-  const where = [p.chapters.length > 1 && file ? chapterTitle(file) : '', fmtTime(spot.position)].filter(Boolean).join(' · ');
+  const where = [p.chapters.length > 1 && file ? tidyChapterNames(p.chapters.map(chapterTitle))[p.chapters.indexOf(file)] ?? '' : '', fmtTime(spot.position)].filter(Boolean).join(' · ');
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: accentWash(0.12), marginBottom: 10 }}>
       <Tap onPress={() => { const s = spot; setReturnSpot(null); void p.open(p.book!, p.meta, { autoplay: true, chapter: s.index, position: s.position }); }}

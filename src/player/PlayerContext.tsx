@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { TBTorrent, TBFile, chapterList, chapterTitle, getStreamUrl } from '../torbox';
+import { tidyChapterNames } from '../chapter-names';
 import { chapterAt, chapterBounds, type EmbeddedChapter } from '../chapters/embedded';
 import { fetchEmbeddedChapters } from '../chapters/fetch';
 import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadEmbeddedChapters, saveEmbeddedChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
@@ -103,6 +104,8 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   isPlaying: () => boolean;
   displayTitle: string;
   chapterName: string;
+  /** Readable names of all chapters, for display (see src/chapter-names.ts). */
+  chapterNames: string[];
   /** Index of the embedded chapter playing now, or the file index when there are none. */
   chapterIndex: number;
   /** Embedded chapter count for a one-file book, otherwise the audio file count. */
@@ -657,7 +660,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       const lock = (p as any).setActiveForLockScreen;
       if (typeof lock === 'function') {
         lock.call(p, true, {
-          title: chapterTitle(c.chapters[i]),
+          title: tidyChapterNames(c.chapters.map(chapterTitle))[i],
           artist: displayAuthor(c.book.name, c.meta) ?? displayTitle(c.book.name, c.meta),
           albumTitle: displayTitle(c.book.name, c.meta),
           artworkUrl: c.meta.cover,
@@ -1098,10 +1101,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // dependency of the stable memo below: a tick within one chapter leaves the value identity intact.
   const embeddedIndex = s.embedded ? chapterAt(s.embedded, s.position) : -1;
   const chapterIndex = s.embedded ? embeddedIndex : s.index;
-  const chapterName = s.embedded
-    ? s.embedded[embeddedIndex]?.title ?? ''
-    : s.chapters[s.index] ? chapterTitle(s.chapters[s.index]) : '';
-  const chapterCount = s.embedded ? s.embedded.length : s.chapters.length;
+  const chapterNames = useMemo(() => tidyChapterNames(s.embedded ? s.embedded.map((c) => c.title) : s.chapters.map(chapterTitle)), [s.embedded, s.chapters]);
+  const chapterName = chapterNames[chapterIndex] ?? '';
+  const chapterCount = chapterNames.length;
 
   const value = useMemo<PlayerApi>(() => ({
     ...actions,
@@ -1110,9 +1112,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     skipBack: s.skipBack, skipForward: s.skipForward, seekStep: s.seekStep, surround: s.surround,
     rewindAfterPause: s.rewindAfterPause,
     displayTitle: s.book ? displayTitle(s.book.name, s.meta) : '',
-    chapterName, chapterIndex, chapterCount, embeddedIndex,
+    chapterName, chapterNames, chapterIndex, chapterCount, embeddedIndex,
   }), [actions, s.book, s.meta, s.chapters, s.embedded, s.index, s.seekBase, s.local, s.rate, s.error,
-    s.sleep, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterIndex, chapterCount]);
+    s.sleep, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount]);
 
   const tick = useMemo<PlayerTick>(() => ({
     position: s.position, positionAt: s.positionAt, seekPending: s.seekPending,

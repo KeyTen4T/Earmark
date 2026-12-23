@@ -6,12 +6,12 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtTime, fmtApprox, bookFont, accentWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
-import { Tap, Cover, Sheet, Button, IconButton, toast, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
+import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
-import { remainingBookSeconds } from '../book-math';
+import { remainingBookSeconds, sizeWeightedFraction } from '../book-math';
+import { chapterNumber, chapterRows, embeddedLengths, fmtLength, secondsPerByte } from '../chapter-names';
 import { chapterTitle, type TBFile } from '../torbox';
-import { formatBytes } from '../scrapers/template';
 import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
 import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcover-math';
 import { Stars } from '../components/Stars';
@@ -669,7 +669,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           {twoPane ? splitBody : singleBody}
         </SafeAreaView>
 
-        <Sheet visible={sheet === 'chapters'} onClose={() => setSheet(null)} title={`${p.chapterCount} chapter${p.chapterCount === 1 ? '' : 's'}`}>
+        <Sheet visible={sheet === 'chapters'} onClose={() => setSheet(null)} title={`Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}>
           <ChapterList onPick={(i) => { p.pickChapter(i); setSheet(null); }} />
         </Sheet>
 
@@ -773,52 +773,80 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
   );
 }
 
+/** The chapters: how far into the book, the finished ones folded into one row, then the current one and the rest. */
 function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) => void; scrollToken?: number; style?: any }) {
   const p = usePlayer();
   const t = usePlayerTick();
   const ref = useRef<FlatList>(null);
-  const embedded = p.embedded;
-  const current = embedded ? p.embeddedIndex : p.index;
+  const [open, setOpen] = useState(false); // the finished chapters unfolded
+  const { embedded, chapters, chapterNames: names, chapterIndex: current } = p;
   // The desktop bar's chapters button bumps `scrollToken` to bring the current chapter back into view
-  // (the pane may already be open, where `initialScrollIndex` has long since been applied).
+  // (the pane may already be open and scrolled away). With the fold closed it is always near the top.
   useEffect(() => {
     if (!scrollToken) return;
-    ref.current?.scrollToIndex({ index: Math.max(0, current - 2), viewPosition: 0, animated: true });
+    setOpen(false);
+    ref.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToken]);
-  // One row shape for both kinds of book: an embedded chapter's `start` within the file, or a file
-  // row. Built per chapter change only, not on every position tick.
-  const rows = useMemo(() => embedded
-    ? embedded.map((c, i) => ({ key: `e${i}`, title: c.title, size: 0, start: c.start, embedded: true }))
-    : p.chapters.map((c) => ({ key: String(c.id), title: chapterTitle(c), size: c.size, start: 0, embedded: false })),
-    [embedded, p.chapters]);
+  // The other files' lengths are estimated from this one's. The last known rate stays while the next loads.
+  const rate = useRef<{ book?: number; value: number | null }>({ value: null });
+  const measured = secondsPerByte(t.duration, chapters[p.index]?.size);
+  if (rate.current.book !== p.book?.id || measured) rate.current = { book: p.book?.id, value: measured };
+  const perByte = rate.current.value;
+  const lengths = useMemo(() => (embedded
+    ? embeddedLengths(embedded.map((c) => c.start), t.duration)
+    : chapters.map((c) => (perByte ? c.size * perByte : null))), [embedded, chapters, perByte, embedded ? t.duration : 0]);
+  const rows = useMemo(() => chapterRows(names.length, current, open), [names, current, open]);
+
+  const sizes = chapters.map((c) => c.size);
+  const fraction = sizeWeightedFraction(sizes, p.index, t.position, t.duration, chapters.length);
+  const bookLeft = remainingBookSeconds(sizes, p.index, t.position, t.duration, chapters.length);
+  const into = Math.max(0, t.position - (embedded ? embedded[current]?.start ?? 0 : 0));
+  const header = (
+    <View style={{ paddingHorizontal: 20, paddingBottom: 14, gap: 7 }}>
+      <Bar value={fraction} />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+        <Text numberOfLines={1} style={[T.small, { color: C.text, fontWeight: '700' }]}>{bookLeft != null ? `About ${fmtApprox(bookLeft)} left` : ' '}</Text>
+        <Text style={[T.small, { color: C.sub, fontVariant: ['tabular-nums'] }]}>{Math.round(fraction * 100)}%</Text>
+      </View>
+    </View>
+  );
   return (
     <FlatList
       ref={ref}
       style={style}
       data={rows}
       keyExtractor={(r) => r.key}
-      initialScrollIndex={Math.max(0, current - 2)}
-      getItemLayout={(_d, i) => ({ length: 60, offset: 60 * i, index: i })}
-      onScrollToIndexFailed={() => {}}
-      renderItem={({ item, index }) => {
+      ListHeaderComponent={header}
+      renderItem={({ item }) => {
+        if (item.kind === 'fold') {
+          return (
+            <Tap onPress={() => setOpen((v) => !v)} scaleTo={0.99} accessibilityLabel={`${item.count} finished chapters`} accessibilityState={{ expanded: open }}
+              style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+              <View style={{ width: 24, alignItems: 'center' }}><Ionicons name="checkmark" size={16} color={C.sub} /></View>
+              <Text style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{item.count} finished</Text>
+              <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={C.sub} />
+            </Tap>
+          );
+        }
+        const { index } = item;
         const cur = index === current;
         const done = index < current;
-        const length = item.embedded
-          ? (index + 1 < embedded!.length ? embedded![index + 1].start : Math.max(item.start, t.duration || item.start)) - item.start
-          : 0;
+        const length = lengths[index];
+        const left = cur && length ? Math.max(0, length - into) : null;
+        const time = cur ? (left != null ? `${fmtLength(left) || 'Under 1 min'} left` : '') : fmtLength(length);
         return (
-          <Tap onPress={() => onPick(index)} scaleTo={0.99} accessibilityLabel={`${item.title}${cur ? ', current' : done ? ', finished' : ''}`} accessibilityState={{ selected: cur }} style={{ height: 60, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
-            <View style={{ width: 28, alignItems: 'center' }}>
-              {cur ? <Ionicons name={t.playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
-                done ? <Ionicons name="checkmark-circle" size={18} color={C.faint} /> :
-                  <Text style={{ color: C.faint, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{index + 1}</Text>}
+          <Tap onPress={() => onPick(index)} scaleTo={0.99} accessibilityLabel={[names[index], cur ? 'current' : done ? 'finished' : '', time].filter(Boolean).join(', ')} accessibilityState={{ selected: cur }}
+            style={{ paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
+            <View style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ width: 24, alignItems: 'center' }}>
+                {cur ? <Ionicons name={t.playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
+                  done ? <Ionicons name="checkmark" size={16} color={C.faint} /> :
+                    <Text numberOfLines={1} style={{ color: C.faint, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{chapterNumber(names[index], index)}</Text>}
+              </View>
+              <Text numberOfLines={1} style={{ flex: 1, color: cur ? C.accent : done ? C.sub : C.text, fontWeight: cur ? '700' : '500', fontSize: 15 }}>{names[index]}</Text>
+              <Text style={[T.small, { color: cur ? C.text : C.sub, fontVariant: ['tabular-nums'] }]}>{time}</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color: cur ? C.accent : done ? C.sub : C.text, fontWeight: cur ? '700' : '500', fontSize: 15 }}>{item.title}</Text>
-              <Text style={T.small}>{item.embedded
-                ? (cur ? `${fmtTime(t.position - item.start)} / ${fmtTime(length)}` : fmtTime(length))
-                : (cur && t.duration ? `${fmtTime(t.position)} / ${fmtTime(t.duration)}` : formatBytes(item.size))}</Text>
-            </View>
+            {cur ? <View style={{ marginLeft: 36, paddingBottom: 12 }}><Bar value={length ? into / length : 0} height={3} /></View> : null}
           </Tap>
         );
       }}

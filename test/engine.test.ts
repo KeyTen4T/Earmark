@@ -427,3 +427,5 @@ import './whos-this.test.ts';
 import './listening-goal.test.ts';
 // Old clips coming back: which one, how often, and what is remembered about it.
 import './clip-memory.test.ts';
+// The chapter list: readable names, lengths, and finished chapters folded away.
+import './chapter-names.test.ts';
