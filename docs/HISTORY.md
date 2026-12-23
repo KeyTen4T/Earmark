@@ -14,7 +14,7 @@ in the private `KeyTen4T/Earmark-private`.
 - **Current release: 1.3.33** (23 Dec): real chapters, and clearer errors from the AI services (entries below).
 - **1.3.33, AI service errors** (23 Dec). The user saw "Groq rejected that API key". That was said for a 401 and a 403
   alike; now only a 401 blames the key, and a 403 (a model blocked in the account, a blocked network) shows the service's
-  own words. Which of the two the user had was not known at the release.
+  own words. The user's was their VPN: the key was fine.
 - **1.3.33, real chapters in series and long files** (23 Dec, asked for by the user: a Dune series showed each book as
   one chapter). The user says the chapters work on Dune on the Pixel 7. Run in a browser with a made-up three-book series and a read-along, at desktop
   and phone sizes; not on a TV, and chapters read from a downloaded book are not known to have been tried.
