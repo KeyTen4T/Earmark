@@ -87,6 +87,8 @@ import './remote-progress.test.ts';
 import './fetch-timeout.test.ts';
 // The playback-settings defaults and the device-local/synced split (the surround choice is local).
 import './settings.test.ts';
+// Bedtime mode: the sleep timer's fade and the spots offered to someone who fell asleep.
+import './bedtime.test.ts';
 // How far to rewind when playback resumes, by how long it was paused.
 import './rewind.test.ts';
 // When newer saved progress from another device should be adopted over the loaded position.

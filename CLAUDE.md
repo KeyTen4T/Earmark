@@ -13,6 +13,8 @@ read-along work.
   read-along text, warm colours, a roomier Continue listening card), books saved in Discover listed under Not started, the
   screen staying on while a read-along plays, and faster Gemini. Start new work from `main`.
 - **Built, not released** (branch `chapter-list`): the new chapter list: tidy names (`src/chapter-names.ts`, display only), lengths instead of MB, book progress on top, finished chapters folded. Also the chapter bar and book strip (`src/components/BookStrip.tsx`): every seek bar covers the current chapter only. Both checked with a remote on an emulated TV. Saved books are listed under All too.
+- **Built, not released** (branch `bedtime-mode`, on top of `chapter-list`): the sleep timer fades out, and afterwards the
+  player offers "Find my place" (`src/bedtime.ts`). Not tried on a real phone or a TV.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, shelves, less Library clutter, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -52,6 +54,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   fields inside a record. Partial read-along records never enter the `readalong` key.
 - **Player** (`PlayerContext.tsx`): only what draws the position may call `usePlayerTick()`; everything else
   uses `usePlayer()`. A newer position from another device wins through `src/player/adopt.ts`.
+- **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports.
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it
   stops before the listener's spot, and claims are checked against the text (`src/quiz.ts`, `src/previously.ts`).
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, Vibration, useWindowDimensions, Alert } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, Vibration, useWindowDimensions, Alert, Switch } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -502,5 +502,15 @@ export function ToastHost() {
         <View style={cardStyle}>{content}</View>
       )}
     </Animated.View>
+  );
+}
+
+/** A Switch wrapped so a TV remote's focus shows the accent ring; a phone never sees it. */
+export function FocusSwitch(props: React.ComponentProps<typeof Switch>) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={isTV && focused ? tvFocusRing : null}>
+      <Switch {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
+    </View>
   );
 }

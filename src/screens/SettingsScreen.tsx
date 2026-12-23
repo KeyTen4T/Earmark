@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, Switch, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
 import app from '../../app.json';
-import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, tvFocusRing, Bar } from '../components/ui';
+import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
@@ -938,16 +938,6 @@ function Badge({ icon, color }: { icon: IconName; color: string }) {
   return (
     <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: color + '26', alignItems: 'center', justifyContent: 'center' }}>
       <Ionicons name={icon} size={19} color={color} />
-    </View>
-  );
-}
-
-/** A Switch wrapped so a TV remote's focus shows the accent ring; a phone never sees it. */
-function FocusSwitch(props: React.ComponentProps<typeof Switch>) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <View style={isTV && focused ? tvFocusRing : null}>
-      <Switch {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
     </View>
   );
 }

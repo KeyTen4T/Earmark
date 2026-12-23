@@ -34,6 +34,13 @@ test('settings: rewindAfterPause defaults on and rejects non-booleans', () => {
   assert.equal(mergeSettings({ rewindAfterPause: true }).rewindAfterPause, true);
 });
 
+test('settings: sleepFade defaults on, rejects non-booleans and never syncs', () => {
+  assert.equal(mergeSettings({}).sleepFade, true);
+  assert.equal(mergeSettings({ sleepFade: 1 as any }).sleepFade, true);
+  assert.equal(mergeSettings({ sleepFade: false }).sleepFade, false);
+  assert.equal(syncedSettingsChanged(mergeSettings({}), mergeSettings({ sleepFade: false })), false);
+});
+
 test('settings: only the synced fields count as a real change', () => {
   const base = mergeSettings({ rate: 1.25, skipBack: 10, skipForward: 30, seekStep: 5, surround: 'auto' });
   assert.equal(syncedSettingsChanged(base, { ...base, surround: 'stereo' }), false);

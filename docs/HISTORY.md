@@ -11,6 +11,21 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released, Bedtime mode** (23 Dec, branch `bedtime-mode`). The user chose "pick a spot" from a mockup (the other was
+  answering "do you remember this?" to short snippets). Run in a browser with a made-up book and read-along, and on an
+  emulated phone with the screen locked; not on a real phone or a TV.
+  - `src/bedtime.ts` (pure), `bedtime-source.ts` (storage, sentences, where to start), `BedtimeSheet.tsx` (the fade's
+    "15 more minutes", the bar, the list). Fade: 30 s, or 10 s at the end of a chapter so its last lines are heard.
+  - React Native's timers freeze while the phone is locked (seen on the emulator), so the old sleep timer's `setTimeout`
+    could not fire then. `checkSleep` runs on every status report as well as on a timer.
+  - While a timer runs, `night` holds where it was set, the last touch and a spot every 30 s; `heard` counts book seconds,
+    so distances work across files. Kept as the device-local `bedtime` key, not synced. A new timer replaces it.
+  - A timer that runs out while the book is paused by hand just ends: saving then would stamp an old position as new.
+  - Dolby Digital passthrough on a TV cannot be turned down, so there the timer should stop without a fade (not tried).
+  - Fixed on the way: at the end of a file the browser can report "finished" twice, and the second report ended the next
+    chapter too, marking a two-file book finished. Reports are ignored until the next source is in place (`awaitingSource`).
+    Also the timer buttons, two to a row on a Pixel 7's width through rounding.
+  - Testing it: move `Date.now` and the audio's position forward together, and the app takes it for listening.
 - **Not released, chapter bar and book strip** (22 Dec, branch `chapter-list`). Seen in a browser, phone and desktop
   sizes, with a book of separate files and a one-file book with 12 chapters; dragging tried in the one-file book.
   On an emulated TV (23 Dec, made-up books, not a real one) the remote's seeking (`TVScrubber`) was right: it stops at

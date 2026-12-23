@@ -385,8 +385,19 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // On desktop the navigation and player bar sit beside and below the screens, not on top of them.
   const bottomPad = wide ? 0 : TAB_BAR_HEIGHT + insets.bottom + miniH;
 
+  // Any press shows the listener is awake, which bedtime mode remembers. On a phone the player's own Modal
+  // reports its touches itself; in a browser window one listener hears them all.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const w = globalThis as any;
+    const onPress = () => player.touch();
+    w.addEventListener?.('pointerdown', onPress, true);
+    w.addEventListener?.('keydown', onPress, true);
+    return () => { w.removeEventListener?.('pointerdown', onPress, true); w.removeEventListener?.('keydown', onPress, true); };
+  }, [player.touch]);
+
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>
      <View style={{ flex: 1, flexDirection: 'row' }}>
       {wide ? <Sidebar tab={tab} onChange={setTab} onAdd={() => { setTab('library'); setAddRequest((n) => n + 1); }} /> : null}
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>

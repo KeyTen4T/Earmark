@@ -11,6 +11,7 @@ import type { ReadElsewhere } from './reading-history';
 import type { Clip } from './clips';
 import { emitListeningChange, emitLocalChange } from './sync/events';
 import { clipMemory, parseClipMemory } from './clip-memory';
+import { parseBedtime, type Bedtime } from './bedtime';
 import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening-goal';
 import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
@@ -690,6 +691,12 @@ export async function dismissClipMemory(id: string) {
     const state = parseClipMemory(await getJSON<unknown>('clip_memory', null));
     if (state.id === id) await setJSON('clip_memory', { ...state, dismissed: true });
   });
+}
+
+/** Where the sleep timer last stopped a book, and the spots before it. This device only. */
+export const loadBedtime = async () => parseBedtime(await getJSON<unknown>('bedtime', null));
+export async function saveBedtime(b: Bedtime | null) {
+  await serial(() => setJSON('bedtime', b));
 }
 
 /** Applies synced clips and removals, skipping any with a newer local stamp. */

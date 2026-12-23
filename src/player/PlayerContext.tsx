@@ -18,11 +18,11 @@ import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackS
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
 import { rewindFor, rewindPosition } from './rewind';
+import { MORE_MINUTES, endNight, fadeVolume, isFading, sampleNight, sleepLeft, startNight, touchNight, type Moment, type Night, type Sleep } from '../bedtime';
+import { setBedtime } from '../bedtime-source';
 import { awayFrom, noteOpened, setAway } from '../away';
 import { adoptSaved } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
-
-type SleepMode = { kind: 'minutes'; endsAt: number } | { kind: 'chapter' } | null;
 
 type PlayerState = {
   book: TBTorrent | null;
@@ -53,7 +53,11 @@ type PlayerState = {
   local: boolean;
   rate: number;
   error: string;
-  sleep: SleepMode;
+  sleep: Sleep;
+  /** The sleep timer is turning the sound down right now. */
+  fading: boolean;
+  /** Whether the sleep timer fades out before it stops the book. */
+  sleepFade: boolean;
   skipBack: number;
   skipForward: number;
   /** Seconds the seek bar moves per Left/Right press of a TV remote. */
@@ -73,7 +77,7 @@ type PlayerTick = Pick<PlayerState, TickField>;
 /** The action functions: stable identities, so the stable context value never changes per tick. */
 type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goChapter' | 'pickChapter'
   | 'prevChapter' | 'nextChapter' | 'setRate' | 'setSleep' | 'setSkips' | 'setSeekStep' | 'setSurround' | 'stop'
-  | 'setRewindAfterPause' | 'updateMeta' | 'isPlaying'>;
+  | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
 
 /**
  * Everything that is NOT a per-tick field, plus the actions and the chapter-derived values. The value
@@ -97,6 +101,12 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   setSurround: (mode: SurroundSetting) => void;
   /** Turns the rewind-on-resume playback aid on or off (device-local). */
   setRewindAfterPause: (on: boolean) => void;
+  /** Turns the sleep timer's fade on or off (device-local). */
+  setSleepFade: (on: boolean) => void;
+  /** Puts off the sleep timer by a quarter of an hour, at full volume again. */
+  sleepMore: () => void;
+  /** The listener did something, so was awake at this spot. */
+  touch: () => void;
   stop: () => void;
   /** Refreshes the now-playing book's metadata (e.g. a new cover); ignored if another book is playing. */
   updateMeta: (bookId: number, m: BookMeta) => void;
@@ -133,6 +143,8 @@ const LINK_TTL_MS = 2 * 60 * 60 * 1000; // re-request TorBox links older than th
 const CHECK_INTERVAL_MS = 3_000; // how often the stall watchdog runs
 const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked to play
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
+/** Actions only a listener who is awake takes. */
+const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate'];
 const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
@@ -140,7 +152,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     book: null, meta: {}, chapters: [], embedded: null, index: 0, position: 0, positionAt: 0, seekPending: false,
     seekBase: null,
     duration: 0, playing: false, loading: false,
-    recovering: false, local: false, rate: 1, error: '', sleep: null, skipBack: 15, skipForward: 30, seekStep: 5, surround: 'auto', rewindAfterPause: true,
+    recovering: false, local: false, rate: 1, error: '', sleep: null, fading: false, sleepFade: true, skipBack: 15, skipForward: 30, seekStep: 5, surround: 'auto', rewindAfterPause: true,
   });
   const st = useRef(s);
   // Whether React is currently drawing. While the app is backgrounded the refs keep advancing but
@@ -157,9 +169,18 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // Whether the loaded book was already finished when it was opened, so persist() can tell a real
   // finish (or a re-listen from the start) from a status tick that merely reports the end.
   const finishedRef = useRef<{ id: number; done: boolean }>({ id: 0, done: false });
-  const sleepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ---- Bedtime. `night` remembers where the listener was while a sleep timer runs; `heard` counts the
+  // book seconds played, which measures distance across files. Refs only, like the listening log. ----
+  const sleepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const night = useRef<Night | null>(null);
+  const heard = useRef(0);
+  const volume = useRef(1);
+  const sleptAt = useRef(0);
   const sleepChapter = useRef<number | null>(null); // the embedded chapter an "end of chapter" timer is waiting on
   const loadToken = useRef(0);
+  // True from the start of a load until its source is handed to the player. Reports in between are still
+  // about the old file: a second "finished" from it once passed for the end of the next chapter, and the book.
+  const awaitingSource = useRef(false);
   // Which open() call is newest: a slower earlier open must not replace a later one.
   const openToken = useRef(0);
   // True while a long-pause resume is syncing first, so a second tap is ignored rather than starting playback.
@@ -332,7 +353,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // Tell the native sink the stored choice before any book is opened, so the very first chapter
       // of the session is configured with the right path.
       setSurroundEnabled(x.surround === 'auto');
-      patch({ rate: x.rate, skipBack: x.skipBack, skipForward: x.skipForward, seekStep: x.seekStep, surround: x.surround, rewindAfterPause: x.rewindAfterPause });
+      patch({ rate: x.rate, skipBack: x.skipBack, skipForward: x.skipForward, seekStep: x.seekStep, surround: x.surround, rewindAfterPause: x.rewindAfterPause, sleepFade: x.sleepFade });
     });
     // The device-local id the listening log is keyed by; generated once on first use.
     void loadDeviceId().then((id) => { listenDevice.current = id; }, () => {});
@@ -345,7 +366,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       try { player.current?.pause(); } catch { /* already gone */ }
       player.current?.remove();
       player.current = null;
-      if (sleepTimer.current) clearTimeout(sleepTimer.current);
+      if (sleepTimer.current) clearInterval(sleepTimer.current);
     };
   }, []);
 
@@ -357,6 +378,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // Going to the background: write the listening log now, since progress may not be saved again
       // until the OS pauses us. Ticks keep accumulating afterwards if the audio keeps playing.
       if (!active) { flushListen(); return; }
+      touch(); // coming back to the app
       const status = (player.current as any)?.currentStatus;
       if (status) {
         const pos = status.currentTime ?? 0;
@@ -442,6 +464,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const book = st.current.book;
     const r = listeningAdvance(listenAnchor.current, book?.id ?? 0, position, playing && !!book, st.current.rate, now);
     listenAnchor.current = r.anchor;
+    heard.current += r.book;
+    if (night.current && r.book) night.current = sampleNight(night.current, moment());
     if (!book || !listenDevice.current || !r.book) return;
     addListening(listenPending.current, listenDevice.current, localDay(now), String(book.id), r.book, r.wall);
     addListeningHour(listenHours.current, listenDevice.current, now, r.wall);
@@ -451,10 +475,82 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
   }
 
+  const moment = (): Moment => {
+    const c = st.current;
+    return { bookId: c.book?.id ?? 0, index: c.index, position: c.position, seekBase: c.seekBase, at: Date.now(), heard: heard.current };
+  };
+
+  const touch = () => { if (night.current) night.current = touchNight(night.current, moment()); };
+
+  const setVolume = (v: number) => {
+    if (volume.current === v) return;
+    volume.current = v;
+    if (player.current) player.current.volume = v;
+  };
+
+  // The night is over: keep its spots for the morning.
+  const keepNight = (ended = false) => {
+    const b = night.current && endNight(night.current, moment(), ended);
+    night.current = null;
+    if (b) setBedtime(b);
+  };
+
+  const clearSleep = () => {
+    if (sleepTimer.current) clearInterval(sleepTimer.current);
+    sleepTimer.current = null;
+    night.current = null;
+    if (st.current.sleep || st.current.fading) patch({ sleep: null, fading: false });
+  };
+
+  /**
+   * Fades out and stops when the time has come; true when it stopped the book. Called by a timer, for a smooth
+   * fade, and by every status report: Android freezes timers while the phone is locked, but the reports still come.
+   */
+  const checkSleep = (playing: boolean): boolean => {
+    const c = st.current;
+    if (!c.sleep) {
+      // Back to full volume, but not while the sound that was just stopped may still be running out.
+      if (volume.current !== 1 && (!playing || Date.now() - sleptAt.current > 1000)) setVolume(1);
+      return false;
+    }
+    const now = Date.now();
+    const settled = !c.loading && !pending.current && c.duration > 0;
+    const end = !settled ? 0 : c.embedded ? chapterBounds(c.embedded, chapterAt(c.embedded, c.position), c.duration).end : c.duration;
+    // Between two reports the position is behind by up to half a second.
+    const ahead = c.playing && !c.seekPending ? Math.min(1, (now - c.positionAt) / 1000) * c.rate : 0;
+    const left = sleepLeft(c.sleep, now, { position: c.position + ahead, end, rate: c.rate });
+    if (c.sleep.kind === 'minutes' && left !== null && left <= 0) {
+      // Paused already: whoever did that was awake, and saving now would pass off an old position as new.
+      if (!wantPlaying.current && !c.playing) { clearSleep(); return false; }
+      sleepNow();
+      return true;
+    }
+    const fading = isFading(c.sleep, left, c.sleepFade);
+    if (fading !== c.fading) patch({ fading });
+    setVolume(fadeVolume(c.sleep, left, c.sleepFade));
+    return false;
+  };
+
+  /** The sleep timer stops the book here. */
+  const sleepNow = () => {
+    wantPlaying.current = false;
+    if (pending.current) pending.current.play = false; // a file still loading must not start by itself
+    cancelRecovery();
+    player.current?.pause();
+    sleptAt.current = Date.now();
+    notePaused(); // the sleep timer paused us; a resume later still rewinds
+    keepNight();
+    clearSleep();
+    patch({ playing: false });
+    persist(true);
+  };
+
   const ensurePlayer = () => {
     if (player.current) return player.current;
     const p = createAudioPlayer(null);
+    volume.current = 1;
     p.addListener('playbackStatusUpdate', (status: any) => {
+      if (awaitingSource.current) return;
       const snap = snapshot(status);
       // A seek we did not initiate (a lock-screen / notification / headset skip, handled natively by
       // expo-audio) shows up only as a jump in the reported position. Record it as the seek target
@@ -472,7 +568,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           playing: st.current.playing,
           seekPending: st.current.seekPending,
         }, reportedNow, Date.now());
-        if (jump.jumped) setSeekBase(jump.target);
+        if (jump.jumped) { setSeekBase(jump.target); if (night.current) night.current = touchNight(night.current, { ...moment(), position: reportedNow }); }
       }
       const pend = pending.current;
       if (pend && status.isLoaded && (status.duration ?? 0) > 0) {
@@ -513,6 +609,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (prev && prev.playing && !snap.playing && !snap.isBuffering && !pend && !st.current.loading && !recovering.current && !freshLoad) {
         notePaused();
       }
+      const pausedBefore = pausedAt.current !== null;
       const resumed = !!prev && !prev.playing && snap.playing && !pend && !recovering.current && !freshLoad;
 
       // A downloaded file that won't play isn't a stream problem: fall back to the stream for this
@@ -547,6 +644,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // A resume after a recorded pause goes back a little; done here, after the report above, so the
       // seek wins and the next tick reads it as a landing rather than a jump.
       if (resumed) resumeRewind();
+      // Pausing or resuming from the lock screen or headphones takes someone awake; a stall does not.
+      if (resumed && pausedBefore) touch();
+
+      if (!status.didJustFinish && checkSleep(!!status.playing)) return;
 
       // "End of chapter" for a one-file book: there is no file boundary to catch, so stop when playback
       // crosses into the next embedded chapter. Status ticks are too coarse to catch the boundary
@@ -558,12 +659,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         if (sleepChapter.current === null || bi < sleepChapter.current) sleepChapter.current = bi;
         else if (bi > sleepChapter.current) {
           sleepChapter.current = null;
-          wantPlaying.current = false;
-          cancelRecovery();
-          player.current?.pause();
-          notePaused(); // the sleep timer paused us; a resume later still rewinds
-          patch({ sleep: null, playing: false });
-          persist(true);
+          sleepNow();
           return;
         }
       }
@@ -576,13 +672,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         if (!hasNext) {
           st.current = { ...c, position: status.duration ?? c.position, playing: false };
           wantPlaying.current = false;
+          keepNight(true); // asleep before the last page: it has spots to go back to as well
+          clearSleep();
           patch({ playing: false });
           persist(true);
         } else {
           persist(true); // a chapter change is worth syncing straight away
           if (c.sleep?.kind === 'chapter') {
             wantPlaying.current = false;
-            patch({ sleep: null });
+            sleptAt.current = Date.now();
+            keepNight();
+            clearSleep();
             loadChapter(c.index + 1, 0, false); // queue next chapter, paused
           } else {
             wantPlaying.current = true;
@@ -636,6 +736,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const c = st.current;
     if (!c.book || !c.chapters[i]) return;
     const my = ++loadToken.current;
+    awaitingSource.current = true;
     // A source swap is in progress: its play is not a resume from a pause (see the status listener).
     loadStarted.current = true;
     // A fresh load carries the user's intent and a new progress anchor (recovery keeps its own).
@@ -655,7 +756,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (my !== loadToken.current) return; // a newer request superseded this one
       if (!local) linkTime.current = Date.now();
       const p = ensurePlayer();
-      pending.current = { seek: startAt, play: autoplay };
+      pending.current = { seek: startAt, play: autoplay && wantPlaying.current }; // the sleep timer may have run out meanwhile
+      awaitingSource.current = false;
       p.replace({ uri: url });
       const lock = (p as any).setActiveForLockScreen;
       if (typeof lock === 'function') {
@@ -679,6 +781,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       }, 4000);
     } catch (e: any) {
       if (my === loadToken.current) {
+        awaitingSource.current = false;
         patch({ loading: false, error: e?.message ?? 'Could not load chapter' });
         // A recovery reload that can't even fetch a link should line up the next attempt.
         if (recovering.current) { recovering.current = false; scheduleRecovery(); }
@@ -1015,20 +1118,30 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   };
 
   const setSleep: PlayerApi['setSleep'] = (m) => {
-    if (sleepTimer.current) clearTimeout(sleepTimer.current);
-    sleepTimer.current = null;
-    if (m === 'off') return patch({ sleep: null });
-    if (m === 'chapter') return patch({ sleep: { kind: 'chapter' } });
-    const ms = m * 60 * 1000;
-    patch({ sleep: { kind: 'minutes', endsAt: Date.now() + ms } });
-    sleepTimer.current = setTimeout(() => {
-      wantPlaying.current = false;
-      cancelRecovery();
-      player.current?.pause();
-      notePaused(); // the sleep timer paused us; a resume later still rewinds
-      persist(true);
-      patch({ sleep: null });
-    }, ms);
+    clearSleep();
+    if (m !== 'off') {
+      night.current = startNight(moment());
+      patch({ sleep: m === 'chapter' ? { kind: 'chapter' } : { kind: 'minutes', endsAt: Date.now() + m * 60_000 } });
+      sleepTimer.current = setInterval(() => checkSleep(st.current.playing), 200);
+      setBedtime(null); // a new night replaces the last one's spots
+    }
+    checkSleep(st.current.playing);
+  };
+
+  const sleepMore = () => {
+    const now = Date.now();
+    const s = st.current.sleep;
+    if (!s) return;
+    const from = s.kind === 'minutes' ? Math.max(now, s.endsAt) : now;
+    patch({ sleep: { kind: 'minutes', endsAt: from + MORE_MINUTES * 60_000 } });
+    touch();
+    checkSleep(st.current.playing);
+  };
+
+  const setSleepFade = (on: boolean) => {
+    patch({ sleepFade: on });
+    saveSettings({ sleepFade: on });
+    checkSleep(st.current.playing);
   };
 
   const setSkips = (back: number, forward: number) => {
@@ -1064,6 +1177,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
   const stop = () => {
     wantPlaying.current = false;
+    clearSleep();
+    sleptAt.current = Date.now();
     localChapter.current = false;
     cancelRecovery();
     pausedAt.current = null;
@@ -1085,13 +1200,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const latest = useRef<PlayerActions>(null as unknown as PlayerActions);
   latest.current = {
     open, toggle, seek, skip, goChapter, pickChapter, prevChapter, nextChapter, setRate, setSleep,
-    setSkips, setSeekStep, setSurround, setRewindAfterPause, stop, updateMeta,
+    setSkips, setSeekStep, setSurround, setRewindAfterPause, setSleepFade, sleepMore, touch, stop, updateMeta,
     isPlaying: () => st.current.playing,
   };
   const actions = useMemo(() => {
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(latest.current) as (keyof PlayerActions)[]) {
-      out[k] = (...args: unknown[]) => (latest.current[k] as (...a: unknown[]) => unknown)(...args);
+      out[k] = (...args: unknown[]) => {
+        const r = (latest.current[k] as (...a: unknown[]) => unknown)(...args);
+        if (TOUCHES.includes(k)) latest.current.touch(); // after it, so a jump counts from where it landed
+        return r;
+      };
     }
     return out as PlayerActions;
   }, []);
@@ -1108,13 +1227,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const value = useMemo<PlayerApi>(() => ({
     ...actions,
     book: s.book, meta: s.meta, chapters: s.chapters, embedded: s.embedded, index: s.index,
-    seekBase: s.seekBase, local: s.local, rate: s.rate, error: s.error, sleep: s.sleep,
+    seekBase: s.seekBase, local: s.local, rate: s.rate, error: s.error, sleep: s.sleep, fading: s.fading, sleepFade: s.sleepFade,
     skipBack: s.skipBack, skipForward: s.skipForward, seekStep: s.seekStep, surround: s.surround,
     rewindAfterPause: s.rewindAfterPause,
     displayTitle: s.book ? displayTitle(s.book.name, s.meta) : '',
     chapterName, chapterNames, chapterIndex, chapterCount, embeddedIndex,
   }), [actions, s.book, s.meta, s.chapters, s.embedded, s.index, s.seekBase, s.local, s.rate, s.error,
-    s.sleep, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount]);
+    s.sleep, s.fading, s.sleepFade, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount]);
 
   const tick = useMemo<PlayerTick>(() => ({
     position: s.position, positionAt: s.positionAt, seekPending: s.seekPending,

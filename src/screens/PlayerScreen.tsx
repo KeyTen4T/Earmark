@@ -6,7 +6,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtTime, bookFont, accentWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
-import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
+import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { chapterNumber, chapterRows, fmtLength } from '../chapter-names';
@@ -20,6 +20,7 @@ import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
 import { PreviouslyBar, PreviouslySheet } from '../components/PreviouslySheet';
+import { BedtimeBar, BedtimeSheet, FadeBar } from '../components/BedtimeSheet';
 import { WhoSheet } from '../components/WhoSheet';
 import type { WhoSpot } from '../whos-this-source';
 import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
@@ -42,6 +43,7 @@ import { useLayout, isTV } from '../layout';
 import { outputMode } from '../surround';
 import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
+import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
 import { CarMode } from './CarMode';
 import type { PlayerBarSheet } from '../components/Chrome';
 
@@ -138,7 +140,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'who'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'who' | 'bedtime'>(null);
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
@@ -381,10 +383,14 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     if (chromeHiddenRef.current) chipTouched.current = true;
   }, []);
   const onRootTouchStart = useCallback(() => {
+    p.touch(); // awake, as far as bedtime mode is concerned
     if (chipTouched.current) { chipTouched.current = false; return; } // the chip's tap: stay hidden
     touchHidden.current = chromeHiddenRef.current;
     chromePoke();
-  }, [chromePoke]);
+  }, [chromePoke, p.touch]);
+
+  // The sleep timer is about to stop the book: the way to put it off must be on the screen.
+  useEffect(() => { if (p.fading) chromePoke(); }, [p.fading, chromePoke]);
 
   // On the web, moving the mouse, wheeling and pressing a key are input too. Added only while the
   // player is visible; the keydown listener does not consume the event, so the app's space/arrow
@@ -523,6 +529,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Tap>
       ) : null}
 
+      <FadeBar />
+      <BedtimeBar onOpen={() => setSheet('bedtime')} />
       <ReturnBar />
       <PreviouslyBar onOpen={() => setSheet('previously')} />
       <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep}
@@ -673,7 +681,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 20 }}>
             {RATES.map((r) => (
               <Tap key={r} onPress={() => { p.setRate(r); setSheet(null); }} style={{
-                width: (width - 40 - 40) / 5, height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center',
+                width: Math.floor((width - 40 - 40) / 5), height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center',
                 backgroundColor: p.rate === r ? C.accent : C.elevated,
               }}>
                 <Text style={{ color: p.rate === r ? C.accentInk : C.text, fontWeight: '800', fontSize: 16 }}>{r}×</Text>
@@ -687,12 +695,21 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {SLEEP.map((m) => (
                 <Tap key={m} onPress={() => { p.setSleep(m); setSheet(null); toast(`Pausing in ${m} minutes`); }}
-                  style={{ width: (width - 40 - 20) / 3, height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.elevated }}>
+                  style={{ width: Math.floor((width - 40 - 20) / 3), height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.elevated }}>
                   <Text style={{ color: C.text, fontWeight: '800', fontSize: 16 }}>{m} min</Text>
                 </Tap>
               ))}
             </View>
             <Button kind="ghost" icon="bookmark-outline" label="End of this chapter" onPress={() => { p.setSleep('chapter'); setSheet(null); }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={T.title}>Fade out</Text>
+                <Text style={[T.small, { marginTop: 2 }]}>Over the last {FADE_SECONDS} seconds, or {CHAPTER_FADE_SECONDS} at the end of a chapter</Text>
+              </View>
+              <FocusSwitch value={p.sleepFade} onValueChange={p.setSleepFade} accessibilityLabel="Fade out"
+                trackColor={{ false: C.line, true: C.accent }} thumbColor={C.text}
+                {...({ activeThumbColor: C.text, activeTrackColor: C.accent } as any)} />
+            </View>
             {p.sleep && <Button kind="danger" icon="close" label="Turn off timer" onPress={() => { p.setSleep('off'); setSheet(null); }} />}
           </View>
         </Sheet>
@@ -725,6 +742,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
+        <BedtimeSheet visible={sheet === 'bedtime'} onClose={() => setSheet(null)} />
         {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
