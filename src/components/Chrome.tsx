@@ -75,7 +75,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ ...bookFont(14), color: C.text }}>{p.displayTitle}</Text>
           <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>
-            {p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : p.chapterName}
+            {p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : [p.fileName, p.chapterName].filter(Boolean).join(' · ')}
           </Text>
         </View>
         <Tap onPress={() => p.skip(-p.skipBack)} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Skip back ${p.skipBack} seconds`} style={{ padding: 6 }}>
@@ -169,7 +169,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
       <Tap onPress={() => p.skip(p.skipForward)} hitSlop={small ? 6 : 8} scaleTo={0.88} accessibilityLabel={`Skip forward ${p.skipForward} seconds`} style={{ width: small ? 28 : 30, height: small ? 28 : 30, alignItems: 'center', justifyContent: 'center' }}>
         <SkipIcon dir="forward" seconds={p.skipForward} size={small ? 22 : 24} color={C.sub} />
       </Tap>
-      <IconButton label="Next chapter" name="play-skip-forward" size={small ? 16 : 18} color={C.sub} disabled={p.chapterIndex >= p.chapterCount - 1} onPress={p.nextChapter} />
+      <IconButton label="Next chapter" name="play-skip-forward" size={small ? 16 : 18} color={C.sub} disabled={!p.hasNextChapter} onPress={p.nextChapter} />
     </>
   );
   return (
@@ -180,7 +180,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
           <Cover title={p.displayTitle} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={{ ...bookFont(small ? 13 : 14), color: C.text }}>{p.displayTitle}</Text>
-            <Text numberOfLines={1} style={{ color: C.sub, fontSize: small ? 11 : 12, marginTop: small ? 2 : 3 }}>{p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : p.chapterName}</Text>
+            <Text numberOfLines={1} style={{ color: C.sub, fontSize: small ? 11 : 12, marginTop: small ? 2 : 3 }}>{p.error ? p.error : t.recovering ? 'Reconnecting…' : t.loading ? 'Loading…' : [p.fileName, p.chapterName].filter(Boolean).join(' · ')}</Text>
           </View>
         </Tap>
         {small ? (

@@ -49,7 +49,7 @@ Earmark can keep the phone and the desktop in step through one private GitHub Gi
 
 It syncs listening progress, cover/author overrides, hidden books, your Want to listen list, finish dates and ratings, read-along records, and the playback settings (speed, skip intervals) — never the TorBox, AI or GitHub keys, and not scraper or Hardcover link state. Disconnecting removes the token and gist id from the device and leaves the gist itself alone.
 
-Chapters are the audio files inside a torrent, sorted naturally ("Chapter 2" comes before "Chapter 10"). Single-file `.m4b` books play as one long chapter.
+Chapters are the audio files inside a torrent, sorted naturally ("Chapter 2" comes before "Chapter 10"). A file that holds several chapters (a whole book as one `.m4b` or MP3, or each book of a series) is split into its real ones: the chapter marks inside the file are used, or else a list for the same recording, matched by title, author and length. That lookup sends the title and author to Audible's public catalogue and gets the times from [Audnexus](https://audnex.us).
 
 ## Build from source
 

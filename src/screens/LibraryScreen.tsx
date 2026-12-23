@@ -339,7 +339,6 @@ export function LibraryScreen(props: {
   // The time left leads, as it says more than the chapter does. "Chapter 1 of 1" says nothing, so a one-file
   // book only gets the time left.
   const heroProgress = hero && progress[hero.id];
-  const heroChapter = heroProgress && heroProgress.chapterCount > 1 ? `Chapter ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '';
   const heroTime = !heroProgress ? 'Not started' : heroLeft != null ? `About ${fmtApprox(heroLeft)} left` : '';
 
   // The search narrows an open shelf, or every shelf at once; titles, authors and narrators all match.
@@ -354,6 +353,7 @@ export function LibraryScreen(props: {
   );
   const series = useMemo(() => new Map(props.books.map((b) => [b.id, bookSeries(b, meta[b.hash?.toLowerCase() ?? ''])])), [props.books, meta]);
   /** Shelf entry id -> the download in the library that has this book. */
+  const heroChapter = heroProgress && heroProgress.chapterCount > 1 ? `${hero && series.get(hero.id) ? 'Book' : 'Chapter'} ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '';
   const seriesOf = useMemo(() => new Map([...series.values()].flatMap((s) => (s?.books ?? []).map((b) => [b.id, s!.title] as const))), [series]);
   // Saved books share a shelf with the ones not begun. One that is part of a series already here counts as here.
   const savedShown = useMemo(() => {

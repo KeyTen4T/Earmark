@@ -68,8 +68,9 @@ export function embeddedLengths(starts: number[], duration: number): (number | n
   return starts.map((s, i) => { const end = i + 1 < starts.length ? starts[i + 1] : duration; return end > s ? end - s : null; });
 }
 
-/** One row of the list: the fold for finished chapters, or a chapter by index. */
-export type ChapterRow = { kind: 'fold'; key: 'fold'; count: number } | { kind: 'chapter'; key: string; index: number };
+/** One row of the list: a fold for what is finished, a chapter by index, or a file that holds chapters or has yet to. */
+export type ChapterRow = { kind: 'fold'; key: 'fold'; count: number } | { kind: 'chapter'; key: string; index: number }
+  | { kind: 'files'; key: 'files'; count: number } | { kind: 'file'; key: string; index: number };
 
 /** Finished chapters fold into one row; a single one is shown, as folding it would save nothing. */
 export function chapterRows(count: number, current: number, open: boolean): ChapterRow[] {
@@ -78,6 +79,15 @@ export function chapterRows(count: number, current: number, open: boolean): Chap
   const rows: ChapterRow[] = fold ? [{ kind: 'fold', key: 'fold', count: done }] : [];
   for (let i = fold && !open ? done : 0; i < count; i++) rows.push({ kind: 'chapter', key: `c${i}`, index: i });
   return rows;
+}
+
+/** Several files, the current one with chapters inside: every file is a heading, and only this one's chapters show. */
+export function fileRows(files: number, file: number, count: number, current: number, open: { files: boolean; chapters: boolean }): ChapterRow[] {
+  const heading = (index: number): ChapterRow => ({ kind: 'file', key: `f${index}`, index });
+  const before = Array.from({ length: Math.max(0, file) }, (_, i) => heading(i));
+  const fold: ChapterRow[] = before.length > 1 ? [{ kind: 'files', key: 'files', count: before.length }] : [];
+  return [...fold, ...(fold.length && !open.files ? [] : before), heading(file), ...chapterRows(count, current, open.chapters),
+    ...Array.from({ length: Math.max(0, files - file - 1) }, (_, i) => heading(file + 1 + i))];
 }
 
 /** More pieces than this would blur together on a phone, so the strip becomes one plain bar. */

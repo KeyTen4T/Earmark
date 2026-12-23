@@ -82,7 +82,7 @@ export function PreviouslySheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet visible onClose={() => close()} title="Previously on…">
       <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 12, paddingBottom: 6 }}>
-        <Text numberOfLines={1} style={T.small}>{[p.displayTitle, p.chapterName].filter((s, i, a) => s && a.indexOf(s) === i).join(' · ')}</Text>
+        <Text numberOfLines={1} style={T.small}>{[p.displayTitle, p.fileName, p.chapterName].filter((s, i, a) => s && a.indexOf(s) === i).join(' · ')}</Text>
         {missing ? (
           <Empty icon={missing === 'key' ? 'key-outline' : 'book-outline'} title={missing === 'key' ? 'It needs an AI key' : 'It needs a read-along'}
             body={missing === 'key'

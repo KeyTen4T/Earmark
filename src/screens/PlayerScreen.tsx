@@ -9,7 +9,7 @@ import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
-import { chapterNumber, chapterRows, fmtLength } from '../chapter-names';
+import { chapterNumber, chapterRows, fileRows, fmtLength } from '../chapter-names';
 import { BookStrip, useChapterLengths, useChapterSpan } from '../components/BookStrip';
 import { chapterTitle, type TBFile } from '../torbox';
 import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
@@ -462,7 +462,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <View style={{ alignItems: 'center', flex: 1 }}>
         <Text style={[T.label, { color: 'rgba(255,255,255,0.65)' }]}>Now playing</Text>
         <Text numberOfLines={1} style={{ color: C.text, fontWeight: '600', fontSize: 13, marginTop: 2 }}>
-          Chapter {p.chapterIndex + 1} of {p.chapterCount}
+          {p.fileName ? `${p.fileName} · ` : ''}Chapter {p.chapterIndex + 1} of {p.chapterCount}
         </Text>
       </View>
       {/* The car-mode entry sits with the Chapters button on the phone header's right; the desktop
@@ -555,7 +555,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <Tap onPress={() => p.skip(p.skipForward)} haptic scaleTo={0.8} hitSlop={8} accessibilityLabel={`Skip forward ${p.skipForward} seconds`} style={{ padding: 8 }}>
           <SkipIcon dir="forward" seconds={p.skipForward} size={compact ? 28 : 34} />
         </Tap>
-        <IconButton label="Next chapter" name="play-skip-forward" size={compact ? 22 : 26} disabled={p.chapterIndex >= p.chapterCount - 1} onPress={p.nextChapter} />
+        <IconButton label="Next chapter" name="play-skip-forward" size={compact ? 22 : 26} disabled={!p.hasNextChapter} onPress={p.nextChapter} />
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
@@ -644,7 +644,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           </Animated.View>
           <View style={{ flex: 1, marginTop: 10, paddingHorizontal: showingText ? 20 : 0 }}>
             {showingText ? readalongView() : (
-              <ChapterList onPick={(i) => p.pickChapter(i)} scrollToken={chaptersSignal} style={{ flex: 1 }} />
+              <ChapterList onPick={(i) => p.pickChapter(i)} onFile={(i) => p.goChapter(i)} scrollToken={chaptersSignal} style={{ flex: 1 }} />
             )}
           </View>
         </View>
@@ -674,7 +674,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </SafeAreaView>
 
         <Sheet visible={sheet === 'chapters'} onClose={() => setSheet(null)} title={`Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}>
-          <ChapterList onPick={(i) => { p.pickChapter(i); setSheet(null); }} />
+          <ChapterList onPick={(i) => { p.pickChapter(i); setSheet(null); }} onFile={(i) => { p.goChapter(i); setSheet(null); }} />
         </Sheet>
 
         <Sheet visible={sheet === 'speed'} onClose={() => setSheet(null)} title="Playback speed">
@@ -788,17 +788,19 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
 }
 
 /** The chapters: how far into the book, the finished ones folded into one row, then the current one and the rest. */
-function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) => void; scrollToken?: number; style?: any }) {
+function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: number) => void; onFile: (i: number) => void; scrollToken?: number; style?: any }) {
   const p = usePlayer();
   const t = usePlayerTick();
   const ref = useRef<FlatList>(null);
   const [open, setOpen] = useState(false); // the finished chapters unfolded
+  const [openFiles, setOpenFiles] = useState(false); // and the finished files
   const { chapterNames: names, chapterIndex: current } = p;
   // The desktop bar's chapters button bumps `scrollToken` to bring the current chapter back into view
   // (the pane may already be open and scrolled away). With the fold closed it is always near the top.
   useEffect(() => {
     if (!scrollToken) return;
     setOpen(false);
+    setOpenFiles(false);
     ref.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToken]);
   // Picking a later chapter folds the ones before it away, which would leave the list scrolled past the one
@@ -807,9 +809,11 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
   useEffect(() => {
     if (picked.current && !open) ref.current?.scrollToOffset({ offset: 0, animated: false });
     picked.current = false;
-  }, [current]);
+  }, [current, p.index]);
   const lengths = useChapterLengths();
-  const rows = useMemo(() => chapterRows(names.length, current, open), [names, current, open]);
+  const grouped = !!p.fileName;
+  const rows = useMemo(() => (grouped ? fileRows(p.chapters.length, p.index, names.length, current, { files: openFiles, chapters: open })
+    : chapterRows(names.length, current, open)), [grouped, p.chapters, p.index, names, current, open, openFiles]);
 
   const { into } = useChapterSpan();
   return (
@@ -820,20 +824,33 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
       keyExtractor={(r) => r.key}
       ListHeaderComponent={<View style={{ paddingHorizontal: 20, paddingBottom: 14 }}><BookStrip /></View>}
       renderItem={({ item }) => {
-        if (item.kind === 'fold') {
+        if (item.kind === 'file') {
+          const here = item.index === p.index;
+          const body = (
+            <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 }}>
+              <Text numberOfLines={2} style={[bookFont(17), { flex: 1, color: item.index < p.index ? C.sub : C.text }]}>{p.fileNames[item.index]}</Text>
+              {item.index < p.index ? <Ionicons name="checkmark" size={16} color={C.sub} /> : null}
+              <Text style={[T.small, { color: C.sub, fontVariant: ['tabular-nums'] }]}>{fmtLength(lengths.files[item.index])}</Text>
+            </View>
+          );
+          return here ? body : <Tap onPress={() => { picked.current = true; onFile(item.index); }} scaleTo={0.99} accessibilityLabel={`Play ${p.fileNames[item.index]} from its start`}>{body}</Tap>;
+        }
+        if (item.kind === 'fold' || item.kind === 'files') {
+          const files = item.kind === 'files';
+          const unfolded = files ? openFiles : open;
           return (
-            <Tap onPress={() => setOpen((v) => !v)} scaleTo={0.99} accessibilityLabel={`${item.count} finished chapters`} accessibilityState={{ expanded: open }}
+            <Tap onPress={() => (files ? setOpenFiles : setOpen)((v) => !v)} scaleTo={0.99} accessibilityLabel={`${item.count} finished ${files ? 'before this' : 'chapters'}`} accessibilityState={{ expanded: unfolded }}
               style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
               <View style={{ width: 24, alignItems: 'center' }}><Ionicons name="checkmark" size={16} color={C.sub} /></View>
-              <Text style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{item.count} finished</Text>
-              <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={C.sub} />
+              <Text style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{item.count} {files ? 'before this' : 'finished'}</Text>
+              <Ionicons name={unfolded ? 'chevron-up' : 'chevron-down'} size={16} color={C.sub} />
             </Tap>
           );
         }
         const { index } = item;
         const cur = index === current;
         const done = index < current;
-        const length = lengths[index];
+        const length = lengths.chapters[index];
         const left = cur && length ? Math.max(0, length - into) : null;
         const time = cur ? (left != null ? `${fmtLength(left) || 'Under 1 min'} left` : '') : fmtLength(length);
         return (

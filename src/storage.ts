@@ -156,23 +156,26 @@ export const saveDownloads = (d: Downloads) => setJSON('downloads', d);
 export const bookFraction = (p?: Progress, sizes?: number[]) =>
   !p ? 0 : sizeWeightedFraction(sizes, p.chapterIndex, p.position, p.duration, p.chapterCount, p.finished);
 
-// ---- Embedded chapters found inside a single-file book (device-local; not synced, not in backups) ----
-// Keyed by info-hash + file id so each file is probed once. A `chapters: null` entry is the "none
-// found" marker: the file was read and had no usable chapters, so it need not be fetched again.
+// ---- Chapters inside a book's files (device-local; not synced, not in backups) ----
+// Keyed by info-hash + file id so each file is read once. `chapters: null` means the file has none of its own
+// and none were found online either; `looked` is when the online lookup last answered.
 // The version lets a future parser change invalidate everything at once.
 export const EMBEDDED_CACHE_VERSION = 1;
-type EmbeddedCache = Record<string, { v: number; chapters: EmbeddedChapter[] | null }>;
+export type FileChapters = { chapters: EmbeddedChapter[] | null; looked?: number };
+type EmbeddedCache = Record<string, FileChapters & { v: number }>;
 const embeddedKey = (hash: string, fileId: number) => `${hash.toLowerCase()}:${fileId}`;
 const loadEmbeddedCache = () => getJSON<EmbeddedCache>('embedded_chapters', {});
-/** The cached chapters for a file, or undefined when it has never been probed. */
-export async function loadEmbeddedChapters(hash: string, fileId: number): Promise<EmbeddedChapter[] | null | undefined> {
-  const e = (await loadEmbeddedCache())[embeddedKey(hash, fileId)];
-  return e && e.v === EMBEDDED_CACHE_VERSION ? e.chapters : undefined;
+/** What is known about a book's files, by file id. A file that is missing has never been read. */
+export async function loadFileChapters(hash: string): Promise<Map<number, FileChapters>> {
+  const start = embeddedKey(hash, 0).slice(0, -1);
+  return new Map(Object.entries(await loadEmbeddedCache())
+    .filter(([k, e]) => k.startsWith(start) && e?.v === EMBEDDED_CACHE_VERSION)
+    .map(([k, e]) => [Number(k.slice(start.length)), { chapters: e.chapters, looked: e.looked }]));
 }
-export async function saveEmbeddedChapters(hash: string, fileId: number, chapters: EmbeddedChapter[] | null) {
+export async function saveFileChapters(hash: string, fileId: number, found: FileChapters) {
   await serial(async () => {
     const all = await loadEmbeddedCache();
-    all[embeddedKey(hash, fileId)] = { v: EMBEDDED_CACHE_VERSION, chapters };
+    all[embeddedKey(hash, fileId)] = { v: EMBEDDED_CACHE_VERSION, ...found };
     await setJSON('embedded_chapters', all);
   });
 }

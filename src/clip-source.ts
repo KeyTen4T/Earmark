@@ -13,7 +13,7 @@ export const clipHash = (b: TBTorrent) => (b.hash || `id:${b.id}`).toLowerCase()
 
 type Now = {
   book: TBTorrent | null; meta: BookMeta; index: number; seekBase: number | null;
-  chapterName: string; displayTitle: string;
+  chapterName: string; fileName: string; displayTitle: string;
 };
 
 /** Saves the current moment at once; the words from a read-along follow when they have been found. */
@@ -33,7 +33,8 @@ export async function clipNow(p: Now, position: number): Promise<Clip | null> {
   if (seek && model) clip.exact = true;
   const author = displayAuthor(book.name, p.meta);
   if (author) clip.author = author;
-  if (p.chapterName) clip.chapter = p.chapterName;
+  const chapter = [p.fileName, p.chapterName].filter(Boolean).join(' · ');
+  if (chapter) clip.chapter = chapter;
   await addClip(clip);
   if (record) {
     void (async () => {

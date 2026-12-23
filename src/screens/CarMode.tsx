@@ -50,8 +50,8 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
   const titleSize = Math.max(26, Math.round(play * 0.14));
   const [c1] = paletteFor(p.book.name);
   const remaining = carRemaining(span.into, span.length);
-  const chapter = carChapterLine(p.chapterIndex, p.chapterCount, p.chapterName, p.displayTitle);
-  const lastChapter = p.chapterIndex >= p.chapterCount - 1;
+  const chapter = carChapterLine(p.chapterIndex, p.chapterCount, [p.fileName, p.chapterName].filter(Boolean).join(' · '), p.displayTitle);
+  const lastChapter = !p.hasNextChapter;
 
   const skipButton = (dir: 'back' | 'forward', seconds: number) => (
     <Tap onPress={() => p.skip(dir === 'back' ? -seconds : seconds)} haptic scaleTo={0.9}

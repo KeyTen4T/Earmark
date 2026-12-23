@@ -11,6 +11,20 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released, real chapters in series and long files** (23 Dec, branch `real-chapters`, asked for by the user: a Dune
+  series showed each book as one chapter). Run in a browser with a made-up three-book series and a read-along, at desktop
+  and phone sizes; not on a phone, a TV or the user's own Dune files.
+  - `embedded` in `PlayerContext` is now the chapters inside the loaded file, whichever file that is (it was one-file books
+    only). Progress, sync, Hardcover and the read-along still go by file and time, so none of them changed.
+  - Order: marks inside the file (`chapters/fetch.ts`, or `local.ts` for a downloaded one), then `chapters/lookup.ts`:
+    Audible's catalogue for the edition, Audnexus for its times. Title, author and length must agree (30 s, allowing for
+    Audible's cut-off opening and closing clips), else the plain list stays. Also asked when a file's own marks average
+    over 2 h. Kept in `embedded_chapters` with `looked`; asked again after a month. Neither service is official.
+  - Files under 15 MB in a set are not searched: they are chapters already.
+  - The chapter list shows files as headings with the current one's chapters open (`fileRows`). In a series the strip and
+    the time left are about the current book. Next and Previous cross between files.
+  - Known limit, as before for one-file books: a VBR MP3 can land off a chapter's start after a seek. The read-along
+    corrects for that with its seek map; the chapter list does not.
 - **Current release: 1.3.32** (23 Dec): the entry below. Installed on the Pixel 7 just before the release, where it opened
   without a crash. Never run on a real TV.
 - **1.3.32, stars on the Finished shelf and putting a book back** (23 Dec, asked for by the user). Run in a browser with made-up books; the sync between two devices is only covered by tests.

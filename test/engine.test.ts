@@ -432,3 +432,4 @@ import './listening-goal.test.ts';
 import './clip-memory.test.ts';
 // The chapter list: readable names, lengths, and finished chapters folded away.
 import './chapter-names.test.ts';
+import './chapter-lookup.test.ts';

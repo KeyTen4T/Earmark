@@ -6,7 +6,10 @@ import { TBTorrent, TBFile, chapterList, chapterTitle, getStreamUrl } from '../t
 import { tidyChapterNames } from '../chapter-names';
 import { chapterAt, chapterBounds, type EmbeddedChapter } from '../chapters/embedded';
 import { fetchEmbeddedChapters } from '../chapters/fetch';
-import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadEmbeddedChapters, saveEmbeddedChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
+import { readLocalChapters } from '../chapters/local';
+import { lookupChapters, wantsLookup } from '../chapters/lookup';
+import { fileTitle } from '../quiz';
+import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadFileChapters, saveFileChapters, type FileChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
 import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
 import { displayAuthor, displayTitle, parsedDetails } from '../book-name';
@@ -29,8 +32,8 @@ type PlayerState = {
   meta: BookMeta;
   chapters: TBFile[];
   /**
-   * Chapters found inside the single audio file, or null. Only set for a one-file book; the file
-   * itself stays `chapters[0]`, so progress, sync and recovery are untouched.
+   * Chapters inside the loaded file, or null when it is one chapter itself. The files stay `chapters`, so
+   * progress, sync, recovery and the read-along (which all go by file and time) are untouched.
    */
   embedded: EmbeddedChapter[] | null;
   index: number;
@@ -90,7 +93,7 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   seek: (seconds: number) => void;
   skip: (delta: number) => void;
   goChapter: (i: number) => void;
-  /** Moves to a chapter: an embedded one for a one-file book, otherwise the file at `i`. */
+  /** Moves to a chapter: one inside the loaded file when it has them, otherwise the file at `i`. */
   pickChapter: (i: number) => void;
   prevChapter: () => void;
   nextChapter: () => void;
@@ -116,9 +119,13 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   chapterName: string;
   /** Readable names of all chapters, for display (see src/chapter-names.ts). */
   chapterNames: string[];
+  /** Readable names of the files, and the loaded one's when it has chapters and is not the only file. */
+  fileNames: string[];
+  fileName: string;
+  hasNextChapter: boolean;
   /** Index of the embedded chapter playing now, or the file index when there are none. */
   chapterIndex: number;
-  /** Embedded chapter count for a one-file book, otherwise the audio file count. */
+  /** How many chapters the loaded file holds, otherwise the audio file count. */
   chapterCount: number;
   /** Index into `embedded` (same as `chapterIndex` when embedded chapters are present, -1 otherwise). */
   embeddedIndex: number;
@@ -145,6 +152,8 @@ const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked t
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
 /** Actions only a listener who is awake takes. */
 const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate'];
+const MIN_PROBE_BYTES = 15 * 1024 * 1024; // smaller files of a set are not searched for chapters (about 30 min)
+const LOOKUP_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
@@ -176,6 +185,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const heard = useRef(0);
   const volume = useRef(1);
   const sleptAt = useRef(0);
+  /** Chapters already found in the open book's files, so a file that starts shows its own at once. */
+  const known = useRef<{ hash: string; files: Map<number, FileChapters> }>({ hash: '', files: new Map() });
+  const probing = useRef(new Set<string>());
+  const asked = useRef(new Set<string>());
   const sleepChapter = useRef<number | null>(null); // the embedded chapter an "end of chapter" timer is waiting on
   const loadToken = useRef(0);
   // True from the start of a load until its source is handed to the player. Reports in between are still
@@ -637,6 +650,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         duration: status.duration ?? 0,
         playing: !!status.playing,
       });
+      lookupOnline();
 
       // Listening stats: record the plausible advance of this tick (refs only, no re-render).
       recordListen(pos, !!status.playing, Date.now());
@@ -746,7 +760,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (!recovering.current) lastGoodPosition.current = startAt;
     // A file loaded at 0 was never seeked (no Xing error to undo); a resume/recovery load is a seek.
     setSeekBase(startAt > 1 ? startAt : null); // same threshold as the seek applied once it loads
-    patch({ index: i, position: startAt, positionAt: Date.now(), seekPending: true, duration: 0, loading: true, error: '' });
+    sleepChapter.current = null; // it counted in the previous file's list
+    patch({ index: i, embedded: chaptersFor(c.book.hash, c.chapters[i].id)?.chapters ?? null, position: startAt, positionAt: Date.now(), seekPending: true, duration: 0, loading: true, error: '' });
     try {
       // A finished chapter plays from disk with no link and no network. Anything else streams.
       const local = opts?.forceStream ? null : localUriFor(c.book.hash, c.chapters[i].id);
@@ -759,6 +774,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       pending.current = { seek: startAt, play: autoplay && wantPlaying.current }; // the sleep timer may have run out meanwhile
       awaitingSource.current = false;
       p.replace({ uri: url });
+      if (!recovering.current) void probeChapters(c.book, c.chapters[i], url, !!local);
       const lock = (p as any).setActiveForLockScreen;
       if (typeof lock === 'function') {
         lock.call(p, true, {
@@ -827,30 +843,49 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     });
   }), []);
 
-  // ---- Embedded chapters in a single-file book. Probed after playback has started, never awaited,
-  // and applied only while that exact file is still loaded; a failure leaves everything as it was. ----
-  const probing = useRef('');
-  const applyEmbedded = (bookId: number, fileId: number, chapters: EmbeddedChapter[] | null) => {
+  // ---- Chapters inside the loaded file: its own, else an online list for the same recording. Looked for once
+  // the file is loading, never awaited, and applied only while that file is still the loaded one. ----
+  const chaptersFor = (hash: string | undefined, fileId: number | undefined) =>
+    (hash && fileId !== undefined && known.current.hash === hash.toLowerCase() ? known.current.files.get(fileId) : undefined);
+  const learnChapters = (book: TBTorrent, fileId: number, found: FileChapters) => {
+    if (known.current.hash === book.hash!.toLowerCase()) known.current.files.set(fileId, found);
+    void saveFileChapters(book.hash!, fileId, found).catch(() => {});
     const c = st.current;
-    if (c.book?.id !== bookId || c.chapters[c.index]?.id !== fileId) return;
-    patch({ embedded: chapters });
+    if (c.book?.id !== book.id || c.chapters[c.index]?.id !== fileId) return;
+    sleepChapter.current = null; // it counted in the old list
+    patch({ embedded: found.chapters });
   };
-  const probeEmbedded = async (book: TBTorrent, file: TBFile) => {
+  const probeChapters = async (book: TBTorrent, file: TBFile, url: string, local: boolean) => {
     if (!book.hash || !(file.size > 0)) return;
+    if (st.current.chapters.length > 1 && file.size < MIN_PROBE_BYTES) return; // a chapter by itself
     const key = `${book.hash.toLowerCase()}:${file.id}`;
-    if (probing.current === key) return;
-    probing.current = key;
-    try {
-      const cached = await loadEmbeddedChapters(book.hash, file.id);
-      if (cached !== undefined) { applyEmbedded(book.id, file.id, cached); return; }
-      if (st.current.book?.id !== book.id) return; // the user moved on while the cache was read
-      if (localChapter.current) return; // a downloaded file needs no link and must not be probed
-      const url = await getStreamUrl(token, book.id, file.id);
-      const found = await fetchEmbeddedChapters(url, file.size);
-      await saveEmbeddedChapters(book.hash, file.id, found);
-      applyEmbedded(book.id, file.id, found);
-    } catch { /* probing is best effort */ }
-    finally { if (probing.current === key) probing.current = ''; }
+    if (!chaptersFor(book.hash, file.id) && !probing.current.has(key)) {
+      probing.current.add(key);
+      try {
+        const chapters = local ? await readLocalChapters(url) : await fetchEmbeddedChapters(url, file.size);
+        learnChapters(book, file.id, { chapters });
+      } catch { /* best effort: the next load tries again */ }
+      finally { probing.current.delete(key); }
+    }
+    lookupOnline();
+  };
+  /** Needs the file's length, so the status reports call it too. Asks once per file, and again after a month. */
+  const lookupOnline = () => {
+    const c = st.current;
+    const file = c.chapters[c.index];
+    if (!c.book?.hash || !file || c.loading || pending.current || !(c.duration > 0)) return;
+    const own = chaptersFor(c.book.hash, file.id);
+    if (!own || !wantsLookup(own.chapters, c.duration)) return;
+    if (own.looked && Date.now() - own.looked < LOOKUP_AGAIN_MS) return;
+    const book = c.book;
+    const key = `${book.hash!.toLowerCase()}:${file.id}`;
+    if (asked.current.has(key)) return;
+    asked.current.add(key); // a failure is not repeated until the app starts again
+    const author = displayAuthor(book.name, c.meta);
+    const title = c.chapters.length === 1 ? displayTitle(book.name, c.meta) : fileTitle(chapterTitle(file), author);
+    void lookupChapters({ title, author, duration: c.duration })
+      .then((found) => learnChapters(book, file.id, { chapters: found ?? own.chapters, looked: Date.now() }))
+      .catch(() => {});
   };
 
   // Resuming after a long pause syncs first: another device may have moved the book on while this
@@ -967,16 +1002,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       }
       return;
     }
+    if (book.hash && known.current.hash !== book.hash.toLowerCase()) {
+      const files = await loadFileChapters(book.hash).catch(() => new Map<number, FileChapters>());
+      if (my !== openToken.current) return;
+      known.current = { hash: book.hash.toLowerCase(), files };
+    }
     pausedAt.current = null; // a different book starts fresh; no pause carries across
     player.current?.pause();
     st.current = { ...st.current, book, meta, chapters, embedded: null };
     patch({ book, meta, chapters, embedded: null });
     saveSettings({ lastBookId: book.id });
     await loadChapter(idx, start, opts.autoplay ?? true);
-    if (my !== openToken.current) return;
-    // A one-file book may carry its own chapters; look them up behind the scenes. `loadChapter`
-    // has set `localChapter`, so a downloaded file is skipped.
-    if (chapters.length === 1) void probeEmbedded(book, chapters[0]);
   };
 
   const toggle = () => {
@@ -1067,7 +1103,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
   const skip = (d: number) => seek(st.current.position + d);
 
-  const goChapter = (i: number) => {
+  const goChapter = (i: number, startAt = 0) => {
     const c = st.current;
     if (i < 0 || i >= c.chapters.length) return;
     cancelRecovery();
@@ -1076,7 +1112,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     persist(true);
     // Moving on during the closing credits finishes a book of a series too.
     if (c.book && i === c.index + 1 && c.duration > 0 && c.position / c.duration >= 0.97) void finishedSeriesFile(c.book, c.chapters[c.index].id).catch(() => {});
-    loadChapter(i, 0, true);
+    loadChapter(i, startAt, true);
   };
 
   // Tapping a row in the chapter list. An embedded row is a position inside the one file, so it
@@ -1093,18 +1129,26 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       const i = chapterAt(c.embedded, c.position);
       const b = chapterBounds(c.embedded, i, c.duration);
       if (i > 0 && c.position <= b.start + 5) seek(c.embedded[i - 1].start);
+      else if (i <= 0 && c.position <= 5) previousFile();
       else seek(b.start); // a few seconds in: restart this chapter, like the multi-file control
       return;
     }
     if (c.position > 5) seek(0);
-    else goChapter(c.index - 1);
+    else previousFile();
+  };
+  /** Back into the file before: its last chapter when they are known, else its start. */
+  const previousFile = () => {
+    const c = st.current;
+    const list = chaptersFor(c.book?.hash, c.chapters[c.index - 1]?.id)?.chapters;
+    if (c.index > 0) goChapter(c.index - 1, list?.[list.length - 1].start ?? 0);
+    else if (c.position > 0) seek(0);
   };
 
   const nextChapter = () => {
     const c = st.current;
     if (c.embedded && c.embedded.length) {
       const i = chapterAt(c.embedded, c.position);
-      if (i >= c.embedded.length - 1) return;
+      if (i >= c.embedded.length - 1) { goChapter(c.index + 1); return; }
       seek(c.embedded[i + 1].start);
       return;
     }
@@ -1223,6 +1267,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const chapterNames = useMemo(() => tidyChapterNames(s.embedded ? s.embedded.map((c) => c.title) : s.chapters.map(chapterTitle)), [s.embedded, s.chapters]);
   const chapterName = chapterNames[chapterIndex] ?? '';
   const chapterCount = chapterNames.length;
+  const fileNames = useMemo(() => tidyChapterNames(s.chapters.map(chapterTitle)), [s.chapters]);
+  const fileName = s.embedded && s.chapters.length > 1 ? fileNames[s.index] ?? '' : '';
+  const hasNextChapter = s.index < s.chapters.length - 1 || (!!s.embedded && embeddedIndex < s.embedded.length - 1);
 
   const value = useMemo<PlayerApi>(() => ({
     ...actions,
@@ -1231,9 +1278,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     skipBack: s.skipBack, skipForward: s.skipForward, seekStep: s.seekStep, surround: s.surround,
     rewindAfterPause: s.rewindAfterPause,
     displayTitle: s.book ? displayTitle(s.book.name, s.meta) : '',
-    chapterName, chapterNames, chapterIndex, chapterCount, embeddedIndex,
+    chapterName, chapterNames, chapterIndex, chapterCount, embeddedIndex, fileNames, fileName, hasNextChapter,
   }), [actions, s.book, s.meta, s.chapters, s.embedded, s.index, s.seekBase, s.local, s.rate, s.error,
-    s.sleep, s.fading, s.sleepFade, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount]);
+    s.sleep, s.fading, s.sleepFade, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount, fileNames, fileName, hasNextChapter]);
 
   const tick = useMemo<PlayerTick>(() => ({
     position: s.position, positionAt: s.positionAt, seekPending: s.seekPending,

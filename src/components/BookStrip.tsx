@@ -7,6 +7,8 @@ import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { remainingBookSeconds, sizeWeightedFraction } from '../book-math';
 import { embeddedLengths, secondsPerByte, stripWeights } from '../chapter-names';
 import { chapterBounds } from '../chapters/embedded';
+import { seriesBooks } from '../series-books';
+import { chapterTitle } from '../torbox';
 import { Bar, Tap } from './ui';
 
 /** The current chapter's stretch of its file (all of it, unless the file holds several) and the spot in it. */
@@ -18,8 +20,8 @@ export function useChapterSpan(): { start: number; length: number; into: number 
   return { start, length: end - start, into: Math.max(0, t.position - start) };
 }
 
-/** Each chapter's length in seconds; null until known. */
-export function useChapterLengths(): (number | null)[] {
+/** Each chapter's length in seconds, and each file's; null until known. */
+export function useChapterLengths(): { chapters: (number | null)[]; files: (number | null)[] } {
   const { embedded, chapters, index, book } = usePlayer();
   const { duration } = usePlayerTick();
   // The other files' lengths are estimated from this one's. The last known rate stays while the next loads.
@@ -27,9 +29,10 @@ export function useChapterLengths(): (number | null)[] {
   const measured = secondsPerByte(duration, chapters[index]?.size);
   if (rate.current.book !== book?.id || measured) rate.current = { book: book?.id, value: measured };
   const perByte = rate.current.value;
-  return useMemo(() => (embedded
-    ? embeddedLengths(embedded.map((c) => c.start), duration)
-    : chapters.map((c) => (perByte ? c.size * perByte : null))), [embedded, chapters, perByte, embedded ? duration : 0]);
+  return useMemo(() => {
+    const files = chapters.map((c) => (perByte ? c.size * perByte : null));
+    return { files, chapters: embedded ? embeddedLengths(embedded.map((c) => c.start), duration) : files };
+  }, [embedded, chapters, perByte, embedded ? duration : 0]);
 }
 
 const Piece = memo(function Piece({ weight, fill }: { weight: number; fill: number }) {
@@ -45,22 +48,28 @@ export function BookStrip({ place, onPress }: { place?: boolean; onPress?: () =>
   const p = usePlayer();
   const t = usePlayerTick();
   const { length, into } = useChapterSpan();
-  const { embedded, chapters } = p;
+  const { embedded } = p;
+  // In a download of several books the strip is about the one playing; parts of one book count together.
+  const alone = useMemo(() => !!embedded && !!seriesBooks(p.chapters.map((f) => ({ id: f.id, name: chapterTitle(f), size: f.size }))), [embedded, p.chapters]);
+  const chapters = useMemo(() => (alone ? p.chapters.slice(p.index, p.index + 1) : p.chapters), [alone, p.chapters, p.index]);
+  const file = alone ? 0 : p.index;
+  const inFile = !!embedded && chapters.length === 1; // the pieces are chapters inside the file
   // Relative sizes only, so the files' own sizes do and nothing moves when another file loads.
-  const weights = useMemo(() => stripWeights(embedded
-    ? embeddedLengths(embedded.map((c) => c.start), t.duration)
-    : chapters.map((c) => c.size)), [embedded, chapters, embedded ? t.duration : 0]);
+  const weights = useMemo(() => stripWeights(inFile
+    ? embeddedLengths(embedded!.map((c) => c.start), t.duration)
+    : chapters.map((c) => c.size)), [embedded, inFile, chapters, inFile ? t.duration : 0]);
   const sizes = chapters.map((c) => c.size);
-  const fraction = sizeWeightedFraction(sizes, p.index, t.position, t.duration, chapters.length);
-  const left = remainingBookSeconds(sizes, p.index, t.position, t.duration, chapters.length);
+  const fraction = sizeWeightedFraction(sizes, file, t.position, t.duration, chapters.length);
+  const left = remainingBookSeconds(sizes, file, t.position, t.duration, chapters.length);
   const leftText = left != null ? `About ${fmtApprox(left)} left` : ' ';
   const where = `${p.chapterIndex + 1} of ${p.chapterCount}`;
-  const inside = length > 0 ? Math.min(1, into / length) : 0;
+  const piece = inFile ? p.chapterIndex : file;
+  const inside = inFile || !embedded ? (length > 0 ? Math.min(1, into / length) : 0) : t.duration > 0 ? Math.min(1, t.position / t.duration) : 0;
   const body = (
     <>
       {weights ? (
         <View style={{ flexDirection: 'row', gap: 2 }}>
-          {weights.map((w, i) => <Piece key={i} weight={w} fill={i < p.chapterIndex ? 1 : i === p.chapterIndex ? inside : 0} />)}
+          {weights.map((w, i) => <Piece key={i} weight={w} fill={i < piece ? 1 : i === piece ? inside : 0} />)}
         </View>
       ) : <Bar value={fraction} />}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: 7 }}>
