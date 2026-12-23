@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'react-native';
-import { C, fmtTime, pct } from '../theme';
+import { Ionicons } from '@expo/vector-icons';
+import { C, R, accentWash, fmtTime, pct } from '../theme';
+import { Tap } from './ui';
 import { isTV } from '../layout';
 
 type Props = {
@@ -9,6 +11,8 @@ type Props = {
   /** Where the bar's stretch begins in the file; `position` and `duration` are within it, `onSeek` gets file time. */
   start?: number;
   label?: string; // shown between the two times
+  /** After a jump: the way back, shown in place of the label. `mark` is the old spot when it is on this bar. */
+  back?: { text: string; mark: number | null; onPress: () => void } | null;
 };
 
 /** Draggable seek bar. Shows a live preview time while dragging and seeks on release. */
@@ -25,7 +29,7 @@ const TV_COMMIT_MS = 800; // the seek happens once the remote has been still thi
  * nextFocusLeft/nextFocusRight: Right moves the focus to the next one, Left to the previous one, and
  * which way it went is the key that was pressed. Up and Down leave the bar as from any other control.
  */
-function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label }: Props) {
+function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label, back }: Props) {
   const refs = [useRef<View>(null), useRef<View>(null), useRef<View>(null)];
   const [tags, setTags] = useState<(number | null)[]>([null, null, null]);
   const [focused, setFocused] = useState(false);
@@ -83,6 +87,7 @@ function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label }: 
         <View style={{ height: focused ? 10 : 5, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
           <View style={{ width: pct(f), height: '100%', backgroundColor: C.accent }} />
         </View>
+        <Mark at={preview === null ? back?.mark : null} span={span} />
         <View style={{
           position: 'absolute', left: pct(f), marginLeft: focused ? -12 : -8, width: focused ? 24 : 16, height: focused ? 24 : 16, borderRadius: 12,
           backgroundColor: '#fff', borderWidth: focused ? 3 : 0, borderColor: C.accent, elevation: 4,
@@ -98,18 +103,34 @@ function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label }: 
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: preview !== null ? C.accent : focused ? C.text : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text>
-        {focused ? <Text style={{ color: C.sub, fontSize: 12 }}>◀ ▶ to seek</Text> : label ? <Label text={label} /> : null}
+        {back ? <Back back={back} /> : focused ? <Text style={{ color: C.sub, fontSize: 12 }}>◀ ▶ to seek</Text> : label ? <Label text={label} /> : null}
         <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text>
       </View>
     </View>
   );
 }
 
+/** The old spot, as a ring on the bar. */
+const Mark = ({ at, span }: { at: number | null | undefined; span: number }) => (at == null || !(span > 0) ? null : (
+  <View pointerEvents="none" style={{ position: 'absolute', left: pct(at / span), marginLeft: -7, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: C.text, backgroundColor: C.bg }} />
+));
+
+/** The negative margin keeps the row as low as the times alone, so nothing moves when this comes and goes. */
+const Back = ({ back }: { back: NonNullable<Props['back']> }) => (
+  <View style={{ flex: 1, alignItems: 'center', marginHorizontal: 10, marginVertical: -6 }}>
+    <Tap onPress={back.onPress} hitSlop={8} accessibilityLabel={back.text}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%', paddingHorizontal: 11, paddingVertical: 5, borderRadius: R.pill, backgroundColor: accentWash(0.14) }}>
+      <Ionicons name="return-up-back" size={14} color={C.accent} />
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: C.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{back.text}</Text>
+    </Tap>
+  </View>
+);
+
 const Label = ({ text }: { text: string }) => (
   <Text numberOfLines={1} style={{ flex: 1, textAlign: 'center', marginHorizontal: 10, color: C.text, fontSize: 12 }}>{text}</Text>
 );
 
-function TouchScrubber({ position, duration, onSeek, start = 0, label }: Props) {
+function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: Props) {
   const [width, setWidth] = useState(1);
   const [drag, setDrag] = useState<number | null>(null);
   const w = useRef(1);
@@ -142,14 +163,15 @@ function TouchScrubber({ position, duration, onSeek, start = 0, label }: Props) 
         <View pointerEvents="none" style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
           <View style={{ width: pct(f), height: '100%', backgroundColor: C.accent }} />
         </View>
+        <Mark at={back?.mark} span={span} />
         <View pointerEvents="none" style={{
           position: 'absolute', left: f * width - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff',
           transform: [{ scale: drag !== null ? 1.3 : 1 }], shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 4,
         }} />
       </View>
-      <View pointerEvents="none" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: drag !== null ? C.accent : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text>
-        {label ? <Label text={label} /> : null}
+        {back ? <Back back={back} /> : label ? <Label text={label} /> : null}
         <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text>
       </View>
     </View>

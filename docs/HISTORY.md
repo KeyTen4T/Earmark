@@ -12,6 +12,24 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.35** (23 Dec): the entry below.
+- **Not released, undo jump** (23 Dec, chosen by the user from mockups: "B", marker and pill). Run in a browser at both
+  widths with made-up books. Not on a phone or a TV (there the pill takes the place of the "to seek" hint).
+  - After a move of over a minute or to another chapter, "Back to …" stands between the times under the seek bar, in place
+    of the chapter name, and a ring marks the old spot when it is on the bar. Rules in `src/player/jump.ts` (pure).
+  - Moves less than a minute of listening apart are one search and keep the first spot. The offer ends after five minutes of
+    listening, or when playback reaches the spot. It is `jump` in the player state, noted where the actions are wrapped,
+    so the player's own seeks (rewind after a pause, recovery) don't count. Skips from the lock screen are not noticed.
+  - `undoJump` does not go through `goChapter`: that could mark a book of a series finished, and would start a paused book.
+  - After a clip the older bar offers the way back, and the pill stays away.
+- **Not released, the story so far** (23 Dec, chosen from mockups: "C", its own timeline). In the ⋯ menu. Run in a browser
+  against a fake Groq, a usage limit included; how good real summaries are is not known. Needs a read-along and an AI key.
+  - `src/story.ts` (pure): a chapter counts once all of it lies before the spot, less the read-along's margin. Two or three
+    lines each, quoted and checked like "Previously on…", but what was not checked is not kept, because these are saved
+    (`stories`, device-local, 20 books). Long chapters are read in parts of 14,000 characters, at most eight.
+  - "First met" is worked out from the text, not asked: the first mention of any of the person's names is in that chapter.
+  - Missing chapters are written while the sheet is open, the latest first, so a long book does not use up a free key
+    unasked. A 429 waits a minute, per request; `askJson`'s error now carries `status: 429`.
+  - After a jump the listener's place is where they came from: jumping ahead tells nothing new, going back hides nothing.
 - **1.3.35, finish dates and one book of a series** (23 Dec, asked for by the user). Run in a browser at both widths against
   a made-up Hardcover; the user says it works on their real one, from the Pixel 7. Not on a TV.
   - "Earlier" in "Mark as read" saved no date here, but Hardcover dates a book today when it becomes Read. `undateRead` in

@@ -148,7 +148,7 @@ async function getJson(fetcher: Fetcher, url: string, init: RequestInit, who: st
     if (res.status === 401 || /API key not valid/i.test(said)) throw new Error(`${who} says that API key isn’t valid. Make a new one and paste it under Settings → Recommendations.`);
     // Not the key's fault, or not surely: a model blocked in the account, or a network the service won't serve.
     if (res.status === 403) throw new Error(`${who} refused the request. ${said || 'A VPN or a blocked network can cause this.'}`);
-    if (res.status === 429) throw new Error(`${who} says you’ve hit its usage limit. Try again in a minute.`);
+    if (res.status === 429) throw Object.assign(new Error(`${who} says you’ve hit its usage limit. Try again in a minute.`), { status: 429 });
     throw Object.assign(new Error(json?.error?.message ?? `${who} error (HTTP ${res.status})`), { status: res.status });
   }
   return json;
