@@ -6,7 +6,7 @@ import { findCover } from './covers';
 import { earmarkEntryId, type ReadElsewhere } from './reading-history';
 import { addToShelf, finishedInSeries, seriesBooks, type SeriesBook } from './series-books';
 import { bookFinishedAt } from './shelf';
-import { addSeriesEntries, loadMeta, loadReadElsewhere, loadRemovedReadElsewhere, type BookMeta, type Progress } from './storage';
+import { addSeriesEntries, rateReadElsewhere, loadMeta, loadReadElsewhere, loadRemovedReadElsewhere, type BookMeta, type Progress } from './storage';
 
 export type BookSeries = { title: string; author?: string; books: (SeriesBook & { id: string })[] };
 
@@ -44,6 +44,16 @@ async function add(entries: ReadElsewhere[], live: boolean) {
     const list = await addSeriesEntries(todo.map((e) => ({ ...e, cover: covers.get(e.id) })), live);
     if (list) for (const fn of listeners) fn(list);
   } finally { fresh.forEach((e) => adding.delete(e.id)); }
+}
+
+/** Rates a book of a series. One that has just ended is still waiting for its cover, so it is given a while to appear. */
+export async function rateSeriesBook(id: string, rating: number | undefined): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const list = await rateReadElsewhere(id, rating);
+    if (list) { for (const fn of listeners) fn(list); return; }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  throw new Error('The book is not on the Finished shelf');
 }
 
 /** The player reached the end of a file: when that file is a whole book, it was finished now. */

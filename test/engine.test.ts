@@ -434,3 +434,4 @@ import './clip-memory.test.ts';
 import './chapter-names.test.ts';
 import './chapter-lookup.test.ts';
 import './ai-errors.test.ts';
+import './ending.test.ts';

@@ -20,6 +20,8 @@ import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
 import { PreviouslyBar, PreviouslySheet } from '../components/PreviouslySheet';
+import { FinishBar, SeriesEndingCard } from '../components/Ending';
+import { NEAR_END } from '../ending';
 import { BedtimeBar, BedtimeSheet, FadeBar } from '../components/BedtimeSheet';
 import { WhoSheet } from '../components/WhoSheet';
 import type { WhoSpot } from '../whos-this-source';
@@ -125,8 +127,9 @@ function useIdleChrome(active: boolean) {
   return { hidden, collapsed, opacity, poke, revealedAt };
 }
 
-export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMeta }: {
-  visible: boolean; openSheet?: PlayerBarSheet; onSheetOpened?: () => void; onClose: () => void; onMeta: (all: Record<string, BookMeta>) => void;
+export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMeta, ending }: {
+  /** The page of a finished book, shown over the player. */
+  ending?: React.ReactNode; visible: boolean; openSheet?: PlayerBarSheet; onSheetOpened?: () => void; onClose: () => void; onMeta: (all: Record<string, BookMeta>) => void;
 }) {
   const p = usePlayer();
   const t = usePlayerTick();
@@ -211,6 +214,13 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       toast(`${e.link.title} marked read on Hardcover. Link the next book?`, 'ok', open);
     });
   }, [visible, p.book?.id]);
+
+  const markFinished = async () => {
+    const near = t.duration > 0 && t.position / t.duration >= NEAR_END;
+    if (!near && !(await confirmAction('Mark as finished?', `${p.fileName || p.displayTitle} goes on the Finished shelf.`, 'Mark as finished'))) return;
+    setSheet(null);
+    p.finishBook();
+  };
 
   const rateFinishedBook = async (star: number) => {
     const cur = nextBook;
@@ -533,6 +543,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <BedtimeBar onOpen={() => setSheet('bedtime')} />
       <ReturnBar />
       <PreviouslyBar onOpen={() => setSheet('previously')} />
+      <SeriesEndingCard />
+      <FinishBar />
       <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep}
         label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
       {/* The chapter list has this strip on top, so it is not repeated while the list is beside it. */}
@@ -732,6 +744,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
+            <Button kind="ghost" icon="checkmark-circle-outline" label="Mark as finished" onPress={() => { void markFinished(); }} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
           </View>
@@ -746,6 +759,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
+        {carMode ? null : ending}
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />
       </View>
     </Modal>

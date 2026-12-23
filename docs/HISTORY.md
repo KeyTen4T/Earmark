@@ -11,6 +11,22 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Built, not released: book endings** (23 Dec, chosen by the user from mockups: "B, C mid-series"). Run in a browser with a
+  made-up three-book series, at desktop and phone sizes. Not on a phone or a TV, nor with a real Hardcover account.
+  - `src/ending.ts` (pure), `src/ending-source.ts` (the ending waiting to be seen, stored under `ending`, per device) and
+    `src/components/Ending.tsx`. `noteEnding` in `PlayerContext` starts it: a page when the download is over, a card in the
+    player when a series goes on to its next book. The page waits, also over a restart, until it is closed (14 days at most).
+  - The page's days of listening are left out for one book of a series, because the log is kept per download, and when
+    tracking missed over half of the book. Nothing starts by itself. Next is something by the same author under Want to
+    listen, else the first there.
+  - A rating goes to the book's entry on the Finished shelf, and to Hardcover only when the link covers just that book.
+- **Built, not released: finishing a book before its recording ends** (23 Dec, reported by the user: Dune never counted as
+  finished because a glossary followed). "Finished" used to need the last two seconds of the recording.
+  - `FinishBar` offers it while a chapter named glossary, appendix and the like plays, and when paused in the last 5% of a
+    book. The menu under the cover has "Mark as finished" at any time; in a series that is for the playing book only.
+  - Dune's own chapter list does not name its glossary, so there the offer comes on pausing, not by itself.
+  - Going on to the next book of a series finishes the one before from 90% on (was 97%).
+  - Playing a clip from a finished book no longer makes it unfinished, unless it is listened to for ten minutes from there.
 - **Current release: 1.3.33** (23 Dec): real chapters, and clearer errors from the AI services (entries below).
 - **1.3.33, AI service errors** (23 Dec). The user saw "Groq rejected that API key". That was said for a 401 and a 403
   alike; now only a 401 blames the key, and a 403 (a model blocked in the account, a blocked network) shows the service's

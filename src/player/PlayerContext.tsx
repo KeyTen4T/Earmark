@@ -13,9 +13,12 @@ import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, sa
 import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
 import { displayAuthor, displayTitle, parsedDetails } from '../book-name';
-import { syncProgress } from '../hardcover';
+import { syncProgress, getLink, syncFinished } from '../hardcover';
 import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
-import { finishedSeriesFile } from '../series-shelf';
+import { bookSeries, finishedSeriesFile } from '../series-shelf';
+import { MOVED_ON } from '../ending';
+import { setEnding } from '../ending-source';
+import { effectiveRange } from '../hardcover-math';
 import { listeningAdvance, addListening, addListeningHour, localDay, type ListeningHours, type ListenAnchor, type ListeningLog } from '../listening-log';
 import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
@@ -80,7 +83,7 @@ type PlayerTick = Pick<PlayerState, TickField>;
 /** The action functions: stable identities, so the stable context value never changes per tick. */
 type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goChapter' | 'pickChapter'
   | 'prevChapter' | 'nextChapter' | 'setRate' | 'setSleep' | 'setSkips' | 'setSeekStep' | 'setSurround' | 'stop'
-  | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
+  | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
 
 /**
  * Everything that is NOT a per-tick field, plus the actions and the chapter-derived values. The value
@@ -93,6 +96,8 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   seek: (seconds: number) => void;
   skip: (delta: number) => void;
   goChapter: (i: number) => void;
+  /** The listener says the book is over: the book of a series that is playing, or the whole download, which then closes. */
+  finishBook: () => void;
   /** Moves to a chapter: one inside the loaded file when it has them, otherwise the file at `i`. */
   pickChapter: (i: number) => void;
   prevChapter: () => void;
@@ -156,6 +161,9 @@ const MIN_PROBE_BYTES = 15 * 1024 * 1024; // smaller files of a set are not sear
 const LOOKUP_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
+/** Seconds listened around a chosen spot in a finished book before it counts as listening to it again. */
+const GLANCE = 600;
+
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
   const [s, setS] = useState<PlayerState>({
     book: null, meta: {}, chapters: [], embedded: null, index: 0, position: 0, positionAt: 0, seekPending: false,
@@ -178,6 +186,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // Whether the loaded book was already finished when it was opened, so persist() can tell a real
   // finish (or a re-listen from the start) from a status tick that merely reports the end.
   const finishedRef = useRef<{ id: number; done: boolean }>({ id: 0, done: false });
+  /** A finished book opened at a chosen spot, such as a clip: it stays finished unless the listener goes on from there. */
+  const glance = useRef<{ id: number; index: number; from: number } | null>(null);
+  /** The last file whose end was noted, so finishing by hand and then hearing it out counts once. */
+  const endedFile = useRef('');
   // ---- Bedtime. `night` remembers where the listener was while a sleep timer runs; `heard` counts the
   // book seconds played, which measures distance across files. Refs only, like the listening log. ----
   const sleepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -417,7 +429,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     return () => sub.remove();
   }, []);
 
-  const persist = useCallback((force = false) => {
+  /** `done` finishes the book wherever it is. */
+  const persist = useCallback((force = false, done = false) => {
     if (force) flushListen();
     const c = st.current;
     if (!c.book || !c.chapters.length) return;
@@ -425,9 +438,16 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (recovering.current && c.position <= 0) return;
     const now = Date.now();
     if (!force && now - lastSave.current < 5000) return;
+    const g = glance.current;
+    if (g && !done) {
+      if (g.id === c.book.id && g.index === c.index && Math.abs(c.position - g.from) < GLANCE) return;
+      glance.current = null;
+    }
     lastSave.current = now;
     const lastChapter = c.index === c.chapters.length - 1;
-    const finished = lastChapter && c.duration > 0 && c.position >= c.duration - 2;
+    const finished = done || (lastChapter && c.duration > 0 && c.position >= c.duration - 2);
+    const at = done ? c.chapters.length - 1 : c.index;
+    const here = at === c.index;
     // A real change of finished state stamps or clears the finish date on the book's metadata. It
     // only fires on the transition, so a book already finished on open keeps its stored date.
     const wasDone = finishedRef.current.id === c.book.id && finishedRef.current.done;
@@ -444,16 +464,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
     finishedRef.current = { id: c.book.id, done: finished };
     void saveProgress(c.book.id, {
-      fileId: c.chapters[c.index].id,
-      chapterIndex: c.index,
+      fileId: c.chapters[at].id,
+      chapterIndex: at,
       chapterCount: c.chapters.length,
-      position: c.position,
-      duration: c.duration,
+      position: done ? (here ? c.duration : 0) : c.position,
+      duration: here ? c.duration : 0,
       updated: now,
       finished,
     }).then(() => syncAfterProgress(force), () => {});
-    if (c.duration > 0) {
-      syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: c.index, position: c.position, duration: c.duration }, finished, force, c.book.hash);
+    if (done && (!here || c.duration <= 0)) void syncFinished(c.book.id, true, c.book.hash);
+    else if (c.duration > 0) {
+      syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: at, position: done ? c.duration : c.position, duration: c.duration }, finished, force, c.book.hash);
     }
   }, []);
 
@@ -682,7 +703,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         const c = st.current;
         pausedAt.current = null; // a finished chapter (or book) is an end, not a pause
         const hasNext = c.index < c.chapters.length - 1;
-        if (c.book) void finishedSeriesFile(c.book, c.chapters[c.index].id).catch(() => {});
+        noteEnding(!hasNext);
         if (!hasNext) {
           st.current = { ...c, position: status.duration ?? c.position, playing: false };
           wantPlaying.current = false;
@@ -963,6 +984,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const saved = (await loadProgress())[String(book.id)];
     if (my !== openToken.current) return;
     finishedRef.current = { id: book.id, done: !!saved?.finished };
+    glance.current = saved?.finished && opts.position !== undefined ? { id: book.id, index: opts.chapter ?? 0, from: opts.position } : null;
     if (opts.chapter === undefined) noteOpened(book.id, awayFrom(book.id, saved, Date.now()));
     let idx = opts.chapter ?? 0;
     let start = opts.position ?? 0;
@@ -1103,6 +1125,42 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
   const skip = (d: number) => seek(st.current.position + d);
 
+  /** The loaded file is over. A whole book of a series goes on the Finished shelf, and its ending is kept to be shown. */
+  const noteEnding = (last: boolean) => {
+    const c = st.current;
+    const file = c.chapters[c.index];
+    if (!c.book || !file) return;
+    const book = c.book;
+    const series = bookSeries(book, c.meta);
+    const entry = series?.books.find((b) => b.fileId === file.id);
+    if (entry) void finishedSeriesFile(book, file.id).catch(() => {});
+    if (!entry && !last) return; // a chapter or a part
+    const key = `${book.id}:${file.id}`;
+    if (!last && endedFile.current === key) return;
+    endedFile.current = key;
+    const bytes = c.chapters.reduce((n, f) => n + f.size, 0);
+    const length = entry || c.chapters.length === 1 ? c.duration : file.size > 0 ? (c.duration * bytes) / file.size : 0;
+    const base = {
+      kind: last ? 'book' as const : 'series' as const, bookId: book.id, hash: (book.hash || `id:${book.id}`).toLowerCase(), fileId: file.id, fileIndex: c.index,
+      title: entry?.title ?? displayTitle(book.name, c.meta), author: series?.author ?? displayAuthor(book.name, c.meta), cover: c.meta.cover,
+      entryId: entry?.id, length, at: Date.now(),
+    };
+    const index = c.index, count = c.chapters.length;
+    void getLink(book.id).catch(() => undefined).then((link) => {
+      const r = link && effectiveRange(link, count);
+      const mine = !!link && !!r && index >= r.fromIndex && index <= r.toIndex && (!entry || r.fromIndex === r.toIndex || count === 1);
+      setEnding({ ...base, hardcoverId: mine ? link.userBookId : undefined });
+    });
+  };
+
+  const finishBook = () => {
+    const c = st.current;
+    if (!c.book || !c.chapters.length) return;
+    const last = c.index === c.chapters.length - 1 || !bookSeries(c.book, c.meta)?.books.some((b) => b.fileId === c.chapters[c.index].id);
+    noteEnding(last);
+    if (last) stop(true);
+  };
+
   const goChapter = (i: number, startAt = 0) => {
     const c = st.current;
     if (i < 0 || i >= c.chapters.length) return;
@@ -1110,8 +1168,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     pausedAt.current = null; // a chapter jump is a chosen spot, not a resume
     chosenAt.current = Date.now();
     persist(true);
-    // Moving on during the closing credits finishes a book of a series too.
-    if (c.book && i === c.index + 1 && c.duration > 0 && c.position / c.duration >= 0.97) void finishedSeriesFile(c.book, c.chapters[c.index].id).catch(() => {});
+    // Moving on during the closing credits or a glossary finishes a book of a series too.
+    if (i === c.index + 1 && c.duration > 0 && c.position / c.duration >= MOVED_ON) noteEnding(false);
     loadChapter(i, startAt, true);
   };
 
@@ -1219,7 +1277,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     void loadChapter(c.index, c.position, playing);
   };
 
-  const stop = () => {
+  const stop = (done = false) => {
     wantPlaying.current = false;
     clearSleep();
     sleptAt.current = Date.now();
@@ -1227,7 +1285,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     cancelRecovery();
     pausedAt.current = null;
     loadStarted.current = false;
-    persist(true);
+    persist(true, done);
     player.current?.pause();
     const lock = (player.current as any)?.clearLockScreenControls;
     if (typeof lock === 'function') lock.call(player.current);
@@ -1243,7 +1301,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // identities are stable (the stable value must not change per tick) and a new `token` is still seen.
   const latest = useRef<PlayerActions>(null as unknown as PlayerActions);
   latest.current = {
-    open, toggle, seek, skip, goChapter, pickChapter, prevChapter, nextChapter, setRate, setSleep,
+    open, toggle, seek, skip, goChapter, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
     setSkips, setSeekStep, setSurround, setRewindAfterPause, setSleepFade, sleepMore, touch, stop, updateMeta,
     isPlaying: () => st.current.playing,
   };

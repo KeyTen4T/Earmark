@@ -4,6 +4,7 @@ import type { ScraperDef } from './scrapers/engine';
 import type { CatalogBook } from './catalog';
 import type { Downloads } from './downloads/state';
 import type { EmbeddedChapter } from './chapters/embedded';
+import { parseEnding, type Ending } from './ending';
 import type { ReadalongRecord } from './readalong/anchors';
 import { stripPartial } from './readalong/anchors';
 import type { PendingJobs } from './readalong/pending';
@@ -623,6 +624,21 @@ export async function addSeriesEntries(entries: ReadElsewhere[], live: boolean):
   });
 }
 
+/** Sets a shelf entry's rating; null when it is not on the shelf (yet). */
+export async function rateReadElsewhere(id: string, rating: number | undefined): Promise<ReadElsewhere[] | null> {
+  return serial(async () => {
+    const list = await loadReadElsewhere();
+    if (!list.some((e) => e.id === id)) return null;
+    const next = list.map((e) => (e.id === id ? { ...e, rating } : e));
+    const stamps = await loadStamps();
+    stamps.readElsewhere[id] = Date.now();
+    await setJSON('read_elsewhere', next);
+    await saveStamps(stamps);
+    emitLocalChange();
+    return next;
+  });
+}
+
 /** Takes one entry off the shelf and remembers its id, so a later import does not restore it. */
 export async function removeReadElsewhere(id: string) {
   await serial(async () => {
@@ -712,6 +728,12 @@ export async function dismissClipMemory(id: string) {
 }
 
 /** Where the sleep timer last stopped a book, and the spots before it. This device only. */
+/** A finished book whose page has not been closed yet. Device-local. */
+export const loadEnding = async () => parseEnding(await getJSON<unknown>('ending', null), Date.now());
+export async function saveEnding(e: Ending | null) {
+  await serial(() => setJSON('ending', e));
+}
+
 export const loadBedtime = async () => parseBedtime(await getJSON<unknown>('bedtime', null));
 export async function saveBedtime(b: Bedtime | null) {
   await serial(() => setJSON('bedtime', b));

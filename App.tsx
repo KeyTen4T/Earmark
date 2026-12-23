@@ -15,6 +15,8 @@ import { LibraryScreen } from './src/screens/LibraryScreen';
 import { DiscoverScreen } from './src/screens/DiscoverScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { PlayerScreen } from './src/screens/PlayerScreen';
+import { EndingPage, useEnding } from './src/components/Ending';
+import { restoreEnding } from './src/ending-source';
 import { TBTorrent, listBooks, isReady, isStuck } from './src/torbox';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
@@ -82,6 +84,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const player = usePlayer();
   const [tab, setTab] = useState<Tab>('library');
   const [playerOpen, setPlayerOpen] = useState(false);
+  const ending = useEnding();
   const [playerSheet, setPlayerSheet] = useState<PlayerBarSheet | undefined>();
 
   const [books, setBooks] = useState<TBTorrent[]>([]);
@@ -363,6 +366,19 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }), [books, meta, progress, metrics]);
 
   const { wide } = useLayout();
+  // The page of a finished book, over the player when that is open (a window can only be opened from the one on top).
+  const playerShown = playerOpen && !!player.book;
+  const endingPage = ending?.kind === 'book' && loaded ? (
+    <EndingPage key={ending.at} ending={ending} library={books} metaOf={(b) => meta[b.hash?.toLowerCase() ?? ''] ?? {}} onPlaying={openPlayer} onMeta={setMeta} onLibrary={() => { setPlayerOpen(false); setTab('library'); }}
+      onStart={(b) => { void player.open(b, meta[b.hash?.toLowerCase() ?? ''] ?? {}, { autoplay: true }); openPlayer(); }}
+      onSaved={(b) => { setPlayerOpen(false); openSaved(b); }} />
+  ) : null;
+  useEffect(() => { void restoreEnding().catch(() => {}); }, []);
+  useEffect(() => { // finishing changes the shelves; the player's saves need a moment to land
+    const id = setTimeout(() => { loadProgress().then(setProgress); loadMeta().then(setMeta); }, 800);
+    return () => clearTimeout(id);
+  }, [ending]);
+
   const [addRequest, setAddRequest] = useState(0); // bumped to ask the library to open its "add a book" sheet
   useEffect(applyDesktopStyles, []);
 
@@ -432,7 +448,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
         </View>
       )}
 
-      <PlayerScreen visible={playerOpen && !!player.book} openSheet={playerSheet} onSheetOpened={() => setPlayerSheet(undefined)}
+      {playerShown ? null : endingPage}
+      <PlayerScreen ending={endingPage} visible={playerShown} openSheet={playerSheet} onSheetOpened={() => setPlayerSheet(undefined)}
         onClose={() => { setPlayerOpen(false); setPlayerSheet(undefined); }} onMeta={setMeta} />
 
       <Sheet visible={!!whatsNew} onClose={() => setWhatsNew(null)} title={`What's new in ${whatsNew?.version ?? ''}`}>
