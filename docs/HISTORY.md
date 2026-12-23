@@ -13,7 +13,7 @@ in the private `KeyTen4T/Earmark-private`.
 
 - **Built, not released: chapters for more editions** (23 Dec, branch `finish-date-picker`, reported by the user: a full-cast Harry Potter
   set had no chapters). Their seven file names, with the editions' official lengths, all find chapters in the live
-  services; not yet tried in the app or with the real files.
+  services. The user says the chapters appear to work for their Harry Potter on the desktop.
   - `chapters/lookup.ts` asks Audible's British catalogue when the American one has no match, and leaves aside ", Book 1",
     "(Full-Cast Edition)" and "(Narrated by X)" when comparing titles. Author (if known) and length must still agree.
   - `LOOKUP_RULES` is kept with each answer: raise it when the lookup learns more, and empty answers are asked again.
