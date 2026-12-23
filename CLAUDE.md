@@ -9,14 +9,13 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.33** (versionCode 42): real chapters inside each book of a series, from the file's own marks or
+- **Current release: 1.3.34** (versionCode 43): a page when a book ends, a card between books of a series, and finishing a
+  book whose glossary is still to come (`src/ending.ts`). 1.3.33: real chapters inside each book of a series, from the file's own marks or
   looked up online (`src/chapters/lookup.ts`), and clearer AI service errors. 1.3.32: stars under the covers on the Finished shelf, and "Move to Want to listen"
   for a started book, with its place kept (`src/set-aside.ts`). 1.3.31, the same day: the Library as shelves (`src/library-shelves.ts`), a new chapter list with
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **Built, not released** (branch `book-ending`): a page when a book ends, a card between books of a series (`src/ending.ts`),
-  and finishing a book whose glossary is still to come.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -32,7 +31,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
-- The book ending page and card on a phone or a TV, and their rating reaching Hardcover.
+- The book ending page and card on a TV, and their rating reaching Hardcover.
 - Real chapters on a TV, and read from a downloaded book (`src/chapters/local.ts`).
 - The desktop updater's first real update (possible since 1.3.29).
 - Faster Gemini (1.3.30) with a real key: tested against a fake service only.
