@@ -7,16 +7,12 @@ This file loads on every call: keep it short. Per-release detail goes in `docs/H
 the feature you are changing instead of reading it whole. Read `tools/readalong/STATUS.md` only for
 read-along work.
 
-## Now (22 Dec 2026)
+## Now (23 Dec 2026)
 
-- **Current release: 1.3.30** (versionCode 39): a new look (blurred covers as backgrounds, Literata for book titles and
-  read-along text, warm colours, a roomier Continue listening card), books saved in Discover listed under Not started, the
-  screen staying on while a read-along plays, and faster Gemini. Start new work from `main`.
-- **Built, not released** (branch `chapter-list`): the new chapter list: tidy names (`src/chapter-names.ts`, display only), lengths instead of MB, book progress on top, finished chapters folded. Also the chapter bar and book strip (`src/components/BookStrip.tsx`): every seek bar covers the current chapter only. Both checked with a remote on an emulated TV.
-- **Built, not released** (branch `bedtime-mode`, on top of `chapter-list`): the sleep timer fades out, and afterwards the
-  player offers "Find my place" (`src/bedtime.ts`). Not tried on a real phone or a TV.
-- **Built, not released** (branch `library-shelves`, on top of `bedtime-mode`): the Library as shelves
-  (`src/library-shelves.ts`). Not tried on a real phone or a TV. Once it is, all three branches go out as 1.3.31.
+- **Current release: 1.3.31** (versionCode 40): the Library as shelves (`src/library-shelves.ts`), a new chapter list with
+  tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
+  book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
+  Start new work from `main`.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -26,10 +22,12 @@ completely free to run (no paid services; AI features use the user's own free ke
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one), and the timer's fade and
+  "Find my place" on a real phone with the screen locked.
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
-- The desktop updater's first real update: from 1.3.29 to 1.3.30.
+- The desktop updater's first real update (possible since 1.3.29).
 - Faster Gemini (1.3.30) with a real key: tested against a fake service only.
 - The new look on a real TV: checked in Electron and on an emulated TV with made-up books.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
