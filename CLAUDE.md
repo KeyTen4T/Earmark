@@ -14,11 +14,9 @@ read-along work.
 - **Unreleased: faster Gemini.** `askJson` (`src/recommend.ts`) now limits Gemini's thinking and checks with its light
   model. Tested against a fake service only: the user still has to try Who's who with a real Gemini key.
 - **Unreleased, branch `cover-colours`: a new look.** Blurred covers as backgrounds (`src/components/CoverBackdrop.tsx`),
-  book titles and read-along text in Literata, warm colours. The Library looks right on the Pixel 7. Not yet
-  seen in the new look: the player and read-along on the phone, anything on a TV or in Electron.
-  Also on the branch: a roomier Continue listening card (large cover and its own progress row on a phone), and the
-  screen stays on while a read-along plays; books saved in Discover are listed under Not started in the Library.
-  The card looks right on the Pixel 7; the other two are installed there but not tried yet.
+  book titles and read-along text in Literata, warm colours, a roomier Continue listening card, the screen stays on
+  while a read-along plays, and books saved in Discover are listed under Not started. The user tried the last two on the
+  Pixel 7 and says they work. The look was checked in Electron and on an emulated TV with made-up books, not on a real TV.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, shelves, less Library clutter, chapter marks, cleaner chapter list, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -95,6 +93,7 @@ files are registered in `test/engine.test.ts`.
 - **Electron**: never `--ozone-platform=headless`: it crashes, and the crash dumps bog the computer down. Run
   one copy at a time in a minimised `Xephyr`, under `prlimit --core=1`, with a throwaway `--user-data-dir` and
   `--remote-debugging-port=0`. Windows popping up on the user's screen bother them.
+- **TV**: an emulator can pose as one (22 Dec in the history, "Testing on a TV").
 - **Phone** (Pixel 7 over adb): wrap adb in `timeout`, check nothing is playing, then `adb install -r`. Start it
   with `am start -n app.earmark.audiobooks/.MainActivity`, without `-W`; it won't start while the phone is locked.
 

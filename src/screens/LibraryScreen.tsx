@@ -478,10 +478,11 @@ export function LibraryScreen(props: {
   ) : nothing ? null : (
     <>
       {hero && (
-        <FadeIn>
+        // The card's width is set here, not on the Tap: its button would otherwise be as wide as the page.
+        <FadeIn style={{ marginHorizontal: 20, marginBottom: 26, maxWidth: 640 }}>
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
           accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
-          style={{ marginHorizontal: 20, borderRadius: R.xl, overflow: 'hidden', marginBottom: 26, maxWidth: 640 }}>
+          style={{ borderRadius: R.xl, overflow: 'hidden' }}>
           <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
             fallback={<LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
           {/* On a phone the cover is large and the progress has a row of its own. A desktop window and a TV are
@@ -797,6 +798,11 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
   onMenu: (b: TBTorrent) => void;
 }) {
   const dl = metric.download;
+  const dots = (
+    <Tap onPress={(e) => { e.stopPropagation(); onMenu(book); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${metric.title}`} style={{ padding: 4, marginVertical: -4 }}>
+      <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
+    </Tap>
+  );
   return (
     <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 8 }}>
       <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={metric.label} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
@@ -816,12 +822,16 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 2, marginTop: 10 }}>
           <Text numberOfLines={2} style={[T.title, bookFont(14), { flex: 1 }]}>{metric.title}</Text>
-          <Tap onPress={(e) => { e.stopPropagation(); onMenu(book); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${metric.title}`} style={{ padding: 4, marginVertical: -4 }}>
-            <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
-          </Tap>
+          {tv ? null : dots}
         </View>
         <AudioBadges name={book.name} style={{ marginTop: 6 }} />
-        {metric.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{metric.author}</Text> : null}
+        {/* A TV's covers are small: beside the title the dots left it so little room that long words broke. */}
+        {tv ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+            <Text numberOfLines={1} style={[T.small, { flex: 1 }]}>{metric.author}</Text>
+            {dots}
+          </View>
+        ) : metric.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{metric.author}</Text> : null}
         {metric.hasProgress && !metric.finished ? <View style={{ marginTop: 8 }}><Bar value={metric.fraction} height={3} /></View> : null}
         {metric.leftSeconds != null ? <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>About {fmtApprox(metric.leftSeconds)} left</Text> : null}
       </Tap>
