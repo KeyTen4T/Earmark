@@ -9,16 +9,15 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.35** (versionCode 44): "Earlier" no longer dates a book today on Hardcover, and each book of a
-  series can be marked finished from the chapter list. 1.3.34: a page when a book ends, a card between books of a series, and finishing a
+- **Current release: 1.3.36** (versionCode 45): "Back to …" after a jump (`src/player/jump.ts`), The story so far
+  (`src/story.ts`), and picking or changing a finish date (`src/calendar.ts`). 1.3.35: "Earlier" no longer dates a book
+  today on Hardcover, and each book of a series can be marked finished from the chapter list. 1.3.34: a page when a book ends, a card between books of a series, and finishing a
   book whose glossary is still to come (`src/ending.ts`). 1.3.33: real chapters inside each book of a series, from the file's own marks or
   looked up online (`src/chapters/lookup.ts`), and clearer AI service errors. 1.3.32: stars under the covers on the Finished shelf, and "Move to Want to listen"
   for a started book, with its place kept (`src/set-aside.ts`). 1.3.31, the same day: the Library as shelves (`src/library-shelves.ts`), a new chapter list with
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **Built, not released** (branch `undo-and-story`): "Back to …" after a jump (`src/player/jump.ts`) and The story so far
-  (`src/story.ts`).
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -28,7 +27,7 @@ completely free to run (no paid services; AI features use the user's own free ke
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- The story so far with a real key and book, and undo jump on a phone or a TV.
+- The story so far and undo jump on a TV. Picking a finish date on a phone, a TV or a real Hardcover account.
 - A book put back under Want to listen syncing between two real devices (1.3.32).
 - The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one), and the timer's fade and
   "Find my place" on a real phone with the screen locked.

@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, loadProgress, saveProgress, saveReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, loadProgress, saveProgress, saveReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -30,7 +30,9 @@ import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownl
 import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
-import { syncRating, syncFinished } from '../hardcover';
+import { syncRating, syncFinished, getLink } from '../hardcover';
+import { hasRange } from '../hardcover-math';
+import { MarkReadSheet, type FinishDateEdit, type MarkReadBook } from '../components/MarkReadSheet';
 import { bookSeries } from '../series-shelf';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
 import { SHELF_NAMES, sortShelves, torboxLine, type ShelfKey } from '../library-shelves';
@@ -259,6 +261,23 @@ export function LibraryScreen(props: {
     await saveReadElsewhere(updated);
     props.onReadElsewhere(updated);
   };
+  // Changing when a finished book was finished. A library book reaches Hardcover only through its link.
+  const [dateFor, setDateFor] = useState<{ book: MarkReadBook; edit: FinishDateEdit } | null>(null);
+  const dateBook = async (b: TBTorrent) => {
+    const link = await getLink(b.id).catch(() => undefined);
+    setDateFor({
+      book: { title: titleOf(b), author: authorOf(b), cover: m(b).cover },
+      edit: { finishedAt: bookFinishedAt(m(b), progress[b.id]), hardcoverId: link && !hasRange(link) ? link.bookId : null, save: async (at) => props.onMeta(await saveMeta(b.hash, { finishedAt: at })) },
+    });
+  };
+  const dateGone = (g: { hash: string; meta: BookMeta }) => setDateFor({
+    book: { title: g.meta.title ?? 'Untitled', author: g.meta.author, cover: g.meta.cover },
+    edit: { finishedAt: bookFinishedAt(g.meta), hardcoverId: null, save: async (at) => props.onMeta(await saveMeta(g.hash, { finishedAt: at })) },
+  });
+  const dateElsewhere = (e: ReadElsewhere) => setDateFor({
+    book: { title: e.title, author: e.author, cover: e.cover },
+    edit: { finishedAt: entryFinishedAt(e), save: async (at) => props.onReadElsewhere(await addReadElsewhere({ ...e, finishedAt: at })) },
+  });
   const saveShelfCover = async (cover: string) => {
     const x = shelfCoverFor;
     if (!x) return;
@@ -781,10 +800,11 @@ export function LibraryScreen(props: {
                 onPress={() => { const b = menu; setMenu(null); void putBack(b); }} />
             )}
             {isReady(menu) && player.book?.id !== menu.id && (
-              progress[menu.id]?.finished ? (
+              progress[menu.id]?.finished ? (<>
+                {menu.hash ? <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const b = menu; setMenu(null); void dateBook(b); }} /> : null}
                 <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
                   onPress={() => { const b = menu; setMenu(null); void setFinished(b, false); }} />
-              ) : (
+              </>) : (
                 <Button kind="ghost" icon="checkmark-done-outline" label="Mark as finished"
                   onPress={() => { const b = menu; setMenu(null); void setFinished(b, true); }} />
               )
@@ -832,6 +852,7 @@ export function LibraryScreen(props: {
             <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : 'Read elsewhere · not in your TorBox library, so there is nothing to play.'}</Text>
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
+            <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
           </View>
         )}
@@ -845,11 +866,13 @@ export function LibraryScreen(props: {
               <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
             ) : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
+            <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu)} />
           </View>
         )}
       </Sheet>
 
+      {dateFor && <MarkReadSheet visible book={dateFor.book} edit={dateFor.edit} onClose={() => setDateFor(null)} />}
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
       {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
       {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}

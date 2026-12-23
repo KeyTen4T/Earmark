@@ -6,7 +6,7 @@ import { mapHardcoverHistory, type ReadElsewhere } from './reading-history';
 import { serial } from './write-queue';
 import { fetchWithTimeout } from './fetch-timeout';
 import { hardcoverErrorMessage, linksNeedingCatchUp, pickMatchingEdition } from './hardcover-api';
-import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange, undatedReads } from './hardcover-math';
+import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange, undatedReads, readToDate } from './hardcover-math';
 import { emitLocalChange } from './sync/events';
 import { loadStamps, saveStamps } from './storage';
 import { shouldApplyRemoteStamp } from './remote-progress';
@@ -527,37 +527,49 @@ export async function setUserBookRating(userBookId: number, rating: number | nul
   if (r.update_user_book?.error) throw new Error(r.update_user_book.error);
 }
 
-type ReadDates = { id: number; finished_at: string | null };
+type ReadDates = { id: number; started_at?: string | null; finished_at: string | null };
 async function readDates(userBookId: number): Promise<ReadDates[]> {
   const d = await gql<{ user_book_reads?: ReadDates[] }>(
-    `query RD($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub } }) { id finished_at } }`, { ub: userBookId });
+    `query RD($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub } }, order_by: { id: desc }) { id started_at finished_at } }`, { ub: userBookId });
   return d.user_book_reads ?? [];
+}
+async function insertRead(userBookId: number, date: string) {
+  const r = await gql<{ insert_user_book_read?: { error?: string | null } | null }>(
+    `mutation IR($ub: Int!, $o: DatesReadInput!) { insert_user_book_read(user_book_id: $ub, user_book_read: $o) { error } }`, { ub: userBookId, o: { finished_at: date } });
+  if (r.insert_user_book_read?.error) throw new Error(r.insert_user_book_read.error);
+}
+async function deleteRead(id: number) {
+  const r = await gql<{ delete_user_book_read?: { error?: string | null } | null }>(
+    `mutation DR($id: Int!) { delete_user_book_read(id: $id) { error } }`, { id });
+  if (r.delete_user_book_read?.error) throw new Error(r.delete_user_book_read.error);
 }
 
 /**
- * Hardcover dates a book today when it becomes Read. For one read at some earlier, unknown time that date is wrong, so
- * it is taken off again: the read Hardcover just made is deleted, and one that was open before only loses its end.
- * `before` is what was there first; reads with a date of their own are never touched.
+ * Hardcover dates a book today when it becomes Read. For one read earlier that is wrong, so the day given replaces it;
+ * without one, the read Hardcover just made is deleted, and one that was open before only loses its end. `before` is
+ * what was there first; reads with a date of their own are never touched.
  */
-async function undateRead(userBookId: number, before: ReadDates[]): Promise<void> {
+async function redateRead(userBookId: number, before: ReadDates[], date?: string): Promise<void> {
   for (let i = 0; i < 4; i++) {
-    const fresh = undatedReads(before, await readDates(userBookId));
-    for (const id of fresh.reopen) await updateReadProgress(id, { finished_at: null });
+    const after = await readDates(userBookId);
+    const fresh = undatedReads(before, after);
+    for (const id of fresh.reopen) await updateReadProgress(id, { finished_at: date ?? null });
     for (const id of fresh.remove) {
-      const r = await gql<{ delete_user_book_read?: { error?: string | null } | null }>(
-        `mutation DR($id: Int!) { delete_user_book_read(id: $id) { error } }`, { id });
-      if (r.delete_user_book_read?.error) throw new Error(r.delete_user_book_read.error);
+      if (!date) { await deleteRead(id); continue; }
+      const started = after.find((r) => r.id === id)?.started_at;
+      await updateReadProgress(id, { finished_at: date, ...(started && started.slice(0, 10) > date ? { started_at: null } : {}) });
     }
     if (fresh.reopen.length || fresh.remove.length) return;
     await new Promise((done) => setTimeout(done, 700)); // Hardcover may add the read a moment later
   }
+  if (date) await insertRead(userBookId, date);
 }
 
-/**
- * Marks a Hardcover book Read for the signed-in user, inserting a user_book when none exists. `today` false leaves it
- * without a finish date.
- */
-export async function markHardcoverBookRead(bookId: number, rating?: number | null, today = true): Promise<void> {
+/** When a book was read: today, on a day (YYYY-MM-DD), or at some unknown time. `edit` corrects the day `was`. */
+export type ReadWhen = 'today' | { date?: string; edit?: boolean; was?: string };
+
+/** Marks a Hardcover book Read for the signed-in user, inserting a user_book when none exists. */
+export async function markHardcoverBookRead(bookId: number, rating?: number | null, when: ReadWhen = 'today'): Promise<void> {
   const me = await cachedMe();
   if (!me) throw new Error('Could not load your Hardcover account');
   const existing = await gql<{ user_books: { id: number; status_id: number }[] }>(
@@ -568,9 +580,13 @@ export async function markHardcoverBookRead(bookId: number, rating?: number | nu
   if (ub) {
     userBookId = ub.id;
     if (ub.status_id !== STATUS.READ) {
-      const before = today ? [] : await readDates(userBookId);
+      const before = when === 'today' ? [] : await readDates(userBookId);
       await setBookStatus(userBookId, STATUS.READ);
-      if (!today) await undateRead(userBookId, before);
+      if (when !== 'today') await redateRead(userBookId, before, when.date);
+    } else if (when !== 'today' && when.date) {
+      const to = readToDate(await readDates(userBookId), when.date, { edit: !!when.edit, was: when.was });
+      if (to === 'insert') await insertRead(userBookId, when.date);
+      else if (to) await updateReadProgress(to.update, { finished_at: when.date });
     }
   } else {
     const ins = await gql<{ insert_user_book?: { error?: string | null; user_book?: { id: number } | null } }>(
@@ -580,7 +596,7 @@ export async function markHardcoverBookRead(bookId: number, rating?: number | nu
     const id = ins.insert_user_book?.user_book?.id;
     if (!id) throw new Error('Hardcover did not return the new user book');
     userBookId = id;
-    if (!today) await undateRead(userBookId, []);
+    if (when !== 'today') await redateRead(userBookId, [], when.date);
   }
   if (rating != null) await setUserBookRating(userBookId, rating);
 }
