@@ -11,7 +11,9 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.29** (22 Dec): Who's this again?, the weekly goal and old clips (entries below).
+- **Current release: 1.3.30** (22 Dec): a new look, saved books under Not started, the screen staying on in a
+  read-along and faster Gemini (entries below). Never run on a real TV; Gemini not tried with a real key.
+- **1.3.29** (22 Dec): Who's this again?, the weekly goal and old clips (entries below).
 - **1.3.29, weekly goal and old clips** (22 Dec). Both run in a browser against a fake library; the user says the
   goal works on the Pixel 7. Not on a TV, and the goal's sync only in tests.
   - Weekly goal: `src/listening-goal.ts` (pure), `components/ListeningGoal.tsx`. Whole hours, Monday to Sunday,
@@ -23,7 +25,7 @@ in the private `KeyTen4T/Earmark-private`.
   - Old clips: `src/clip-memory.ts` (pure), `components/ClipMemoryCard.tsx`, on the Library for one day. A clip must
     be 30 days old, one comes back at most every 7 days, and each rests 120 days. Which one was shown is kept per
     device (`clip_memory`), so two devices can show different clips.
-- **Unreleased: the new look checked on desktop and TV** (22 Dec, branch `cover-colours`). Electron and an emulated TV,
+- **1.3.30, the new look checked on desktop and TV** (22 Dec). Electron and an emulated TV,
   made-up books: Library, saved books, player, read-along, player bar, Settings; on the TV also Discover and Listening
   stats. Two fixes: the Continue listening card's button was as wide as the page (its focus outline showed as two
   amber lines), and on a TV the menu dots moved from the title to the author's row, as long words broke mid-word.
@@ -35,30 +37,30 @@ in the private `KeyTen4T/Earmark-private`.
     `lib/arm64-v8a` files into the app's `lib/arm64` folder, or it stops at launch.
   - Made-up data: `expo export:embed` with an entry file that replaces `fetch` and fills the storage, put into a copy of
     the APK and signed again with the debug key. Covers must be `file://` or `https://`: the lock screen refuses `data:`.
-- **Unreleased: saved books under Not started** (22 Dec, branch `cover-colours`, asked for by the user). The Library's
+- **1.3.30, saved books under Not started** (22 Dec, asked for by the user). The Library's
   Not started chip ends with a "Want to listen" section (`src/saved-books.ts`), leaving out books already in the
   library, finished or read elsewhere. Nothing can play yet, so a tap opens the book's details in Discover, and
   closing them returns to the Library.
-- **Unreleased: Continue listening card and read-along screen** (22 Dec, branch `cover-colours`). The user chose the
+- **1.3.30, Continue listening card and read-along screen** (22 Dec). The user chose the
   bigger cover from a mockup: long titles and the time left were cut off. On a phone the title gets three lines and
   the progress its own row, time left first; desktop and TV keep the short card. The label is gone.
   Asked for by the user: `PlayerScreen` keeps the screen on while read-along text shows and the book plays, through
   `expo-keep-awake` as car mode does, under its own tag.
-- **Unreleased: bookish look** (22 Dec, branch `cover-colours`). The user chose "serif and warm" from a mockup. Two
+- **1.3.30, bookish look** (22 Dec). The user chose "serif and warm" from a mockup. Two
   weights of Literata (SIL Open Font License, `assets/fonts/`) load in `App.tsx` before anything is drawn, because
   Android does not redraw text when a font arrives later. Each weight is its own family. The background colour is also
   in `app.json` and `desktop/main.js`; the generated `android/` colours were edited to match and come from
   `app.json` on the next prebuild. The year in review keeps its own card colours.
-- **Unreleased: covers that stayed hidden** (22 Dec). On the Pixel 7 the Continue listening cover was sometimes left
+- **1.3.30, covers that stayed hidden** (22 Dec). On the Pixel 7 the Continue listening cover was sometimes left
   as the placeholder. Likely cause: an effect reset the fade after a cached picture had already loaded. Each picture
   now has its own fade (`FadeInImage`, keyed by uri). Not yet confirmed on the phone.
-- **Unreleased: colour from covers** (22 Dec, branch `cover-colours`). Backgrounds used a gradient picked from the
+- **1.3.30, colour from covers** (22 Dec). Backgrounds used a gradient picked from the
   title, which rarely suited the cover. The user chose the blurred cover from a mockup of three strengths; buttons
   stay amber. `CoverBackdrop`: a 64-unit copy is blurred once and stretched to the parent's shape (cheap, and a wide
   card shows all the colours), under a dark gradient set per place: lightest in the player, darkest behind
   read-along text. The levels were set against a nearly white cover. Without a cover the old gradient stays; the
   mini player stays plain. Android halves `blurRadius`, so it gets a larger number than the web.
-- **Unreleased: faster Gemini** (22 Dec). Requests carried no thinking level, so Gemini used its default (medium or
+- **1.3.30, faster Gemini** (22 Dec). Requests carried no thinking level, so Gemini used its default (medium or
   high on the Flash models), and checks had no light model. Now `thinkingConfig.thinkingLevel` is LOW or MEDIUM, as
   for Groq: every Gemini 3+ chat model takes both, not all take MINIMAL. A 400 is retried once without the level and
   the model remembered. Checks use `gemini-flash-lite-latest`, else the newest numbered flash-lite. No temperature is

@@ -9,14 +9,9 @@ read-along work.
 
 ## Now (22 Dec 2026)
 
-- **Current release: 1.3.29** (versionCode 38): "Who's this again?", a weekly listening goal and old clips coming
-  back. The user tried the first two on the Pixel 7 and says they work. Start new work from `main`.
-- **Unreleased: faster Gemini.** `askJson` (`src/recommend.ts`) now limits Gemini's thinking and checks with its light
-  model. Tested against a fake service only: the user still has to try Who's who with a real Gemini key.
-- **Unreleased, branch `cover-colours`: a new look.** Blurred covers as backgrounds (`src/components/CoverBackdrop.tsx`),
-  book titles and read-along text in Literata, warm colours, a roomier Continue listening card, the screen stays on
-  while a read-along plays, and books saved in Discover are listed under Not started. The user tried the last two on the
-  Pixel 7 and says they work. The look was checked in Electron and on an emulated TV with made-up books, not on a real TV.
+- **Current release: 1.3.30** (versionCode 39): a new look (blurred covers as backgrounds, Literata for book titles and
+  read-along text, warm colours, a roomier Continue listening card), books saved in Discover listed under Not started, the
+  screen staying on while a read-along plays, and faster Gemini. Start new work from `main`.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, shelves, less Library clutter, chapter marks, cleaner chapter list, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -29,7 +24,9 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
-- The desktop updater's first real update: 1.3.29 was installed by hand, so it will be the one after.
+- The desktop updater's first real update: from 1.3.29 to 1.3.30.
+- Faster Gemini (1.3.30) with a real key: tested against a fake service only.
+- The new look on a real TV: checked in Electron and on an emulated TV with made-up books.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
 - The read-along server is not known to have the 1.1.0 update (builds that start at the listener's spot);
