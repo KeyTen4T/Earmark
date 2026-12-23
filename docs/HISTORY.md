@@ -11,16 +11,16 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Built, not released: finish dates and one book of a series** (23 Dec, branch `finish-dates`, asked for by the user). Run in
-  a browser at both widths against a made-up Hardcover; the calls follow its published schema and are not known to have
-  been tried for real.
+- **Current release: 1.3.35** (23 Dec): the entry below.
+- **1.3.35, finish dates and one book of a series** (23 Dec, asked for by the user). Run in a browser at both widths against
+  a made-up Hardcover; the user says it works on their real one, from the Pixel 7. Not on a TV.
   - "Earlier" in "Mark as read" saved no date here, but Hardcover dates a book today when it becomes Read. `undateRead` in
     `hardcover.ts` takes that date off again: it deletes the read Hardcover just made, or clears the end of one that was
     open. Reads that had a date are left alone, and so is a book that was Read already.
   - In a series, each book in the chapter list has a button that opens the same sheet for that book, without moving the
     listener's place. The tick there now means "on the Finished shelf", not "before the current book".
   - The sheet shows its errors itself, because a toast is hidden behind the player.
-- **Current release: 1.3.34** (23 Dec): book endings, and finishing a book before its recording ends (entries below). The user
+- **1.3.34** (23 Dec): book endings, and finishing a book before its recording ends (entries below). The user
   says it works on the Pixel 7.
 - **1.3.34, book endings** (23 Dec, chosen by the user from mockups: "B, C mid-series"). Run in a browser with a
   made-up three-book series, at desktop and phone sizes. Not on a TV, nor known to have been tried with a real Hardcover rating.

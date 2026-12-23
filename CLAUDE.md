@@ -9,15 +9,14 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.34** (versionCode 43): a page when a book ends, a card between books of a series, and finishing a
+- **Current release: 1.3.35** (versionCode 44): "Earlier" no longer dates a book today on Hardcover, and each book of a
+  series can be marked finished from the chapter list. 1.3.34: a page when a book ends, a card between books of a series, and finishing a
   book whose glossary is still to come (`src/ending.ts`). 1.3.33: real chapters inside each book of a series, from the file's own marks or
   looked up online (`src/chapters/lookup.ts`), and clearer AI service errors. 1.3.32: stars under the covers on the Finished shelf, and "Move to Want to listen"
   for a started book, with its place kept (`src/set-aside.ts`). 1.3.31, the same day: the Library as shelves (`src/library-shelves.ts`), a new chapter list with
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **Built, not released** (branch `finish-dates`): "Earlier" no longer dates a book today on Hardcover, and each book of a
-  series can be marked finished from the chapter list.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
