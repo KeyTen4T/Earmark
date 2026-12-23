@@ -11,24 +11,25 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Built, not released: chapters for more editions** (23 Dec, branch `finish-date-picker`, reported by the user: a full-cast Harry Potter
+- **Current release: 1.3.37** (23 Dec): the three entries below. Tried by the user on the desktop only, not on a phone or a TV.
+- **1.3.37, chapters for more editions** (23 Dec, reported by the user: a full-cast Harry Potter
   set had no chapters). Their seven file names, with the editions' official lengths, all find chapters in the live
   services. The user says the chapters appear to work for their Harry Potter on the desktop.
   - `chapters/lookup.ts` asks Audible's British catalogue when the American one has no match, and leaves aside ", Book 1",
     "(Full-Cast Edition)" and "(Narrated by X)" when comparing titles. Author (if known) and length must still agree.
   - `LOOKUP_RULES` is kept with each answer: raise it when the lookup learns more, and empty answers are asked again.
   - `parseBookName` took "Half-Blood Prince" for a book by "Blood Prince": a name after a bare hyphen now needs initials.
-- **Built, not released: a clearer chapter list** (23 Dec, branch `finish-date-picker`, reported by the user with pictures). The fold
+- **1.3.37, a clearer chapter list** (23 Dec, reported by the user with pictures). The fold
   said "14 finished" while they were in chapter Thirteen (two opening sections count too); it now says "Finished up to
   Twelve". No place in the list beside names that carry their own number ("16 Fourteen"), nor the year before every
   title of a series. Only the look: `src/chapter-names.ts`.
   - `fileTitle` read "1969 - Dune Messiah" as a book called "1969"; with the author known the year is now left out. A book
     already on the Finished shelf under its year stays there under it.
-- **Built, not released: the story stops at your spot** (23 Dec, branch `finish-date-picker`, reported by the user: chapter 14 of
+- **1.3.37, the story stops at your spot** (23 Dec, reported by the user: chapter 14 of
   Dune Messiah was told while they were in 13). Found by reading the code, not reproduced. A chapter told before was shown even when
   the spot was before it, and after a jump back the later spot counted. Now only chapters behind the spot show (`storyPlace` in
   `src/story.ts`); later ones stay saved and show again once finished.
-- **Current release: 1.3.36** (23 Dec): the three entries below.
+- **1.3.36** (23 Dec): the three entries below.
 - **1.3.36, picking the finish date** (23 Dec, asked for by the user). Run in a
   browser at both widths against a made-up Hardcover; not on a phone, a TV or a real account. A book
   of a series and a library book (without a Hardcover link) were changed that way; one gone from TorBox was not tried.

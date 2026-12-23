@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.36** (versionCode 45): "Back to …" after a jump (`src/player/jump.ts`), The story so far
+- **Current release: 1.3.37** (versionCode 46): chapters for British and full-cast editions, a clearer chapter list, and
+  the story stops at the listener's spot. 1.3.36: "Back to …" after a jump (`src/player/jump.ts`), The story so far
   (`src/story.ts`), and picking or changing a finish date (`src/calendar.ts`). 1.3.35: "Earlier" no longer dates a book
   today on Hardcover, and each book of a series can be marked finished from the chapter list. 1.3.34: a page when a book ends, a card between books of a series, and finishing a
   book whose glossary is still to come (`src/ending.ts`). 1.3.33: real chapters inside each book of a series, from the file's own marks or
@@ -18,8 +19,6 @@ read-along work.
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **Built, not released** (branch `finish-date-picker`): chapters for British and full-cast editions, and
-  "The story so far" stops at the listener's spot.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -37,6 +36,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
+- 1.3.37 on a phone: its fixes were tried on the desktop only.
 - Real chapters on a TV, and read from a downloaded book (`src/chapters/local.ts`).
 - The desktop updater's first real update (possible since 1.3.29).
 - Faster Gemini (1.3.30) with a real key: tested against a fake service only.
