@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tidyChapterNames as tidy, chapterNumber, fmtLength, secondsPerByte, embeddedLengths, chapterRows, stripWeights } from '../src/chapter-names';
+import { tidyChapterNames as tidy, chapterNumbers, fmtLength, secondsPerByte, embeddedLengths, chapterRows, stripWeights } from '../src/chapter-names';
 
 test('chapter-names: drops track numbers and the book title', () => {
   assert.deepEqual(tidy(['01 - Prologue', '02 - Chapter 2', '03 - The Salt Gate']), ['Prologue', 'Chapter 2', 'The Salt Gate']);
@@ -27,8 +27,15 @@ test('chapter-names: leaves alone what may be part of the name', () => {
 });
 
 test('chapter-names: a number only beside names without one', () => {
-  assert.equal(chapterNumber('Chapter 5', 4), '');
-  assert.equal(chapterNumber('The Salt Gate', 6), '7');
+  assert.deepEqual(chapterNumbers(['The Salt Gate', 'Dusk', 'Five Little Pigs', 'Chapter 4']), ['1', '2', '3', '']);
+  // Most have their own, so the others get none: the place in the list would not agree with it.
+  assert.deepEqual(chapterNumbers(['Prologue', 'One', 'Twelve', 'Twenty-one', 'Epilogue']), ['', '', '', '', '']);
+  assert.deepEqual(chapterNumbers(['Prologue', 'Chapter One', 'Two: The Gate']), ['', '', '']);
+});
+
+test('chapter-names: the year before each title of a series goes', () => {
+  assert.deepEqual(tidy(['1965 - Dune', '1969 - Dune Messiah']), ['Dune', 'Dune Messiah']);
+  assert.deepEqual(tidy(['1965 - Dune', 'Dune Messiah']), ['1965 - Dune', 'Dune Messiah']);
 });
 
 test('chapter-names: lengths', () => {

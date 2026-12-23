@@ -18,6 +18,10 @@ in the private `KeyTen4T/Earmark-private`.
     "(Full-Cast Edition)" and "(Narrated by X)" when comparing titles. Author (if known) and length must still agree.
   - `LOOKUP_RULES` is kept with each answer: raise it when the lookup learns more, and empty answers are asked again.
   - `parseBookName` took "Half-Blood Prince" for a book by "Blood Prince": a name after a bare hyphen now needs initials.
+- **Built, not released: a clearer chapter list** (23 Dec, branch `finish-date-picker`, reported by the user with pictures). The fold
+  said "14 finished" while they were in chapter Thirteen (two opening sections count too); it now says "Finished up to
+  Twelve". No place in the list beside names that carry their own number ("16 Fourteen"), nor the year before every
+  title of a series. Only the look: `src/chapter-names.ts`.
 - **Built, not released: the story stops at your spot** (23 Dec, branch `finish-date-picker`, reported by the user: chapter 14 of
   Dune Messiah was told while they were in 13). Found by reading the code, not reproduced. A chapter told before was shown even when
   the spot was before it, and after a jump back the later spot counted. Now only chapters behind the spot show (`storyPlace` in

@@ -9,7 +9,7 @@ import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
-import { chapterNumber, chapterRows, fileRows, fmtLength } from '../chapter-names';
+import { chapterNumbers, chapterRows, fileRows, fmtLength } from '../chapter-names';
 import { chapterAt } from '../chapters/embedded';
 import { BookStrip, useChapterLengths, useChapterSpan } from '../components/BookStrip';
 import { chapterTitle, type TBFile } from '../torbox';
@@ -871,6 +871,7 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
     findCover(title, series.author).then((cover) => { if (cover) setMarking((m) => (m?.title === title ? { ...m, cover } : m)); }, () => {});
   };
   const lengths = useChapterLengths();
+  const numbers = useMemo(() => chapterNumbers(names), [names]);
   const grouped = !!p.fileName;
   const rows = useMemo(() => (grouped ? fileRows(p.chapters.length, p.index, names.length, current, { files: openFiles, chapters: open })
     : chapterRows(names.length, current, open)), [grouped, p.chapters, p.index, names, current, open, openFiles]);
@@ -912,10 +913,11 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
           const files = item.kind === 'files';
           const unfolded = files ? openFiles : open;
           return (
-            <Tap onPress={() => (files ? setOpenFiles : setOpen)((v) => !v)} scaleTo={0.99} accessibilityLabel={`${item.count} finished ${files ? 'before this' : 'chapters'}`} accessibilityState={{ expanded: unfolded }}
+            <Tap onPress={() => (files ? setOpenFiles : setOpen)((v) => !v)} scaleTo={0.99} accessibilityLabel={files ? `${item.count} finished before this` : `Finished up to ${names[item.count - 1]}`} accessibilityState={{ expanded: unfolded }}
               style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
               <View style={{ width: 24, alignItems: 'center' }}><Ionicons name="checkmark" size={16} color={C.sub} /></View>
-              <Text style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{item.count} {files ? 'before this' : 'finished'}</Text>
+              {/* Not a count: "14 finished" reads as chapter 14. */}
+              <Text numberOfLines={1} style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{files ? `${item.count} before this` : `Finished up to ${names[item.count - 1]}`}</Text>
               <Ionicons name={unfolded ? 'chevron-up' : 'chevron-down'} size={16} color={C.sub} />
             </Tap>
           );
@@ -933,7 +935,7 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
               <View style={{ width: 24, alignItems: 'center' }}>
                 {cur ? <Ionicons name={t.playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
                   done ? <Ionicons name="checkmark" size={16} color={C.faint} /> :
-                    <Text numberOfLines={1} style={{ color: C.faint, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{chapterNumber(names[index], index)}</Text>}
+                    <Text numberOfLines={1} style={{ color: C.faint, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{numbers[index]}</Text>}
               </View>
               <Text numberOfLines={1} style={{ flex: 1, color: cur ? C.accent : done ? C.sub : C.text, fontWeight: cur ? '700' : '500', fontSize: 15 }}>{names[index]}</Text>
               <Text style={[T.small, { color: cur ? C.text : C.sub, fontVariant: ['tabular-nums'] }]}>{time}</Text>

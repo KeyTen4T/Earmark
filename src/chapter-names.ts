@@ -22,6 +22,9 @@ function sharedStart(names: string[]): number {
   return words && !new RegExp(`\\b(?:${LABEL})\\.?\\s*$`, 'i').test(words) && names.every((x) => /^\d{1,3}(?!\d)/.test(x.slice(words.length))) ? words.length : 0;
 }
 
+/** "1965 - Dune", "1969 - Dune Messiah": the year a book came out, before its title. */
+const YEAR_LEAD = /^(?:1[89]|20)\d\d\s+[-–—]\s+(?=\S)/;
+
 const rising = (keys: number[]) => keys.every((k, i) => i === 0 || k > keys[i - 1]);
 
 /**
@@ -31,6 +34,7 @@ const rising = (keys: number[]) => keys.every((k, i) => i === 0 || k > keys[i - 
 export function tidyChapterNames(raw: string[]): string[] {
   const names = raw.map((n) => n.replace(/\s+/g, ' ').trim());
   if (names.length < 2) return names;
+  if (names.every((n) => YEAR_LEAD.test(n))) return names.map((n) => n.replace(YEAR_LEAD, ''));
   const start = sharedStart(names);
   let out = names.map((n) => n.slice(start));
   if (out.some((n) => !n)) out = names;
@@ -47,8 +51,20 @@ export function tidyChapterNames(raw: string[]): string[] {
   return out.map((n) => n.replace(label, (_m, word: string, num: string) => `${word === word.toUpperCase() && word.length < 3 ? word : word[0].toUpperCase() + word.slice(1).toLowerCase()} ${num}`));
 }
 
-/** The number shown beside a name, unless the name already carries one. */
-export const chapterNumber = (name: string, index: number): string => (/\d/.test(name) ? '' : String(index + 1));
+const UNIT = 'one|two|three|four|five|six|seven|eight|nine';
+const WORD_NUMBER = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:${UNIT}))?|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${UNIT})`;
+/** "5", "Five", "Chapter Five", "Five: The Gate"; not "Five Little Pigs". */
+const NUMBERED = new RegExp(`\\d|^(?:${LABEL})\\s+${WORD_NUMBER}\\b|^${WORD_NUMBER}\\s*(?:$|[:.–—]|-\\s)`, 'i');
+
+/**
+ * The number shown beside each name. None when most names carry their own: after a prologue the place in the list
+ * is another number, and "16 Fourteen" confuses.
+ */
+export function chapterNumbers(names: string[]): string[] {
+  const own = names.map((n) => NUMBERED.test(n));
+  const most = own.filter(Boolean).length * 2 >= names.length;
+  return names.map((_, i) => (most || own[i] ? '' : String(i + 1)));
+}
 
 /** "25 min", "1 h 5 min"; empty when the length is not known. */
 export function fmtLength(seconds: number | null | undefined): string {
