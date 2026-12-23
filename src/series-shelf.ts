@@ -46,11 +46,14 @@ async function add(entries: ReadElsewhere[], live: boolean) {
   } finally { fresh.forEach((e) => adding.delete(e.id)); }
 }
 
+/** The shelf changed in the player: shows it to the Library too. */
+export const shareSeriesShelf = (list: ReadElsewhere[]) => { for (const fn of listeners) fn(list); };
+
 /** Rates a book of a series. One that has just ended is still waiting for its cover, so it is given a while to appear. */
 export async function rateSeriesBook(id: string, rating: number | undefined): Promise<void> {
   for (let i = 0; i < 20; i++) {
     const list = await rateReadElsewhere(id, rating);
-    if (list) { for (const fn of listeners) fn(list); return; }
+    if (list) { shareSeriesShelf(list); return; }
     await new Promise((done) => setTimeout(done, 500));
   }
   throw new Error('The book is not on the Finished shelf');

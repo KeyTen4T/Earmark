@@ -25,6 +25,11 @@ import { NEAR_END } from '../ending';
 import { BedtimeBar, BedtimeSheet, FadeBar } from '../components/BedtimeSheet';
 import { WhoSheet } from '../components/WhoSheet';
 import type { WhoSpot } from '../whos-this-source';
+import { findCover } from '../covers';
+import { MarkReadSheet } from '../components/MarkReadSheet';
+import { bookSeries, onSeriesShelf, shareSeriesShelf } from '../series-shelf';
+import type { ReadElsewhere } from '../reading-history';
+import { sameBook } from '../year-review';
 import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
@@ -32,7 +37,7 @@ import { ReadalongView } from '../components/ReadalongView';
 import { readalongTime, readalongSeekTarget } from '../player/seekbase';
 import { seekAllowed, CHROME_IDLE_MS, CHROME_HIDE_MS, CHROME_SHOW_MS } from '../player/idle-chrome';
 import type { SeekModel } from '../readalong/mp3seek';
-import { loadReadalongEffective } from '../storage';
+import { loadReadalongEffective, loadReadElsewhere } from '../storage';
 import type { BookMeta } from '../storage';
 import type { ReadalongRecord } from '../readalong/anchors';
 import { readalongBridge } from '../readalong/desktop';
@@ -802,6 +807,27 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
 }
 
 /** The chapters: how far into the book, the finished ones folded into one row, then the current one and the rest. */
+/** In a series download, the shelf entry of each book and whether it is there already. */
+function useSeriesShelf() {
+  const p = usePlayer();
+  const series = useMemo(() => (p.book ? bookSeries(p.book, p.meta) : null), [p.book, p.meta]);
+  const [shelf, setShelf] = useState<ReadElsewhere[]>([]);
+  useEffect(() => {
+    if (!series) return;
+    let live = true;
+    const load = () => { loadReadElsewhere().then((l) => { if (live) setShelf(l); }, () => {}); };
+    load();
+    const off = onSeriesShelf((l) => { if (live) setShelf(l); });
+    return () => { live = false; off(); };
+  }, [series]);
+  return {
+    author: series?.author,
+    /** The book in the file at `i`, or null when that file is not surely a whole book. */
+    bookAt: (i: number) => series?.books.find((b) => b.fileId === p.chapters[i]?.id) ?? null,
+    done: (b: { id: string; title: string }) => shelf.some((e) => e.id === b.id || sameBook(e, { title: b.title, author: series?.author })),
+  };
+}
+
 function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: number) => void; onFile: (i: number) => void; scrollToken?: number; style?: any }) {
   const p = usePlayer();
   const t = usePlayerTick();
@@ -824,6 +850,12 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
     if (picked.current && !open) ref.current?.scrollToOffset({ offset: 0, animated: false });
     picked.current = false;
   }, [current, p.index]);
+  const series = useSeriesShelf();
+  const [marking, setMarking] = useState<{ title: string; author?: string; cover?: string } | null>(null);
+  const mark = (title: string) => {
+    setMarking({ title, author: series.author });
+    findCover(title, series.author).then((cover) => { if (cover) setMarking((m) => (m?.title === title ? { ...m, cover } : m)); }, () => {});
+  };
   const lengths = useChapterLengths();
   const grouped = !!p.fileName;
   const rows = useMemo(() => (grouped ? fileRows(p.chapters.length, p.index, names.length, current, { files: openFiles, chapters: open })
@@ -831,6 +863,7 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
 
   const { into } = useChapterSpan();
   return (
+    <>
     <FlatList
       ref={ref}
       style={style}
@@ -840,14 +873,26 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
       renderItem={({ item }) => {
         if (item.kind === 'file') {
           const here = item.index === p.index;
+          const entry = series.bookAt(item.index);
+          const finished = entry ? series.done(entry) : item.index < p.index;
           const body = (
-            <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 }}>
+            <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: entry && !finished ? 4 : 20 }}>
               <Text numberOfLines={2} style={[bookFont(17), { flex: 1, color: item.index < p.index ? C.sub : C.text }]}>{p.fileNames[item.index]}</Text>
-              {item.index < p.index ? <Ionicons name="checkmark" size={16} color={C.sub} /> : null}
+              {finished ? <Ionicons name="checkmark" size={16} color={C.sub} /> : null}
               <Text style={[T.small, { color: C.sub, fontVariant: ['tabular-nums'] }]}>{fmtLength(lengths.files[item.index])}</Text>
             </View>
           );
-          return here ? body : <Tap onPress={() => { picked.current = true; onFile(item.index); }} scaleTo={0.99} accessibilityLabel={`Play ${p.fileNames[item.index]} from its start`}>{body}</Tap>;
+          const row = here ? body : <Tap onPress={() => { picked.current = true; onFile(item.index); }} scaleTo={0.99} accessibilityLabel={`Play ${p.fileNames[item.index]} from its start`}>{body}</Tap>;
+          if (!entry || finished) return row;
+          return (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>{row}</View>
+              <Tap onPress={() => mark(entry.title)} accessibilityLabel={`Already finished ${entry.title}?`}
+                style={{ width: 48, height: 48, marginRight: 6, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="checkmark-circle-outline" size={22} color={C.sub} />
+              </Tap>
+            </View>
+          );
         }
         if (item.kind === 'fold' || item.kind === 'files') {
           const files = item.kind === 'files';
@@ -884,6 +929,8 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
         );
       }}
     />
+    <MarkReadSheet visible={!!marking} book={marking} onClose={() => setMarking(null)} onSaved={shareSeriesShelf} />
+    </>
   );
 }
 

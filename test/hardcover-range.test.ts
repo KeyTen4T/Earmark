@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rangeProgress, listenedSeconds, reachedRangeEnd, nextRange, rangeSummary } from '../src/hardcover-math';
+import { rangeProgress, listenedSeconds, reachedRangeEnd, nextRange, rangeSummary, undatedReads } from '../src/hardcover-math';
 import { hcLinkFields, parseDoc, emptyDoc } from '../src/sync/merge';
 
 test('rangeProgress: before, in and after a file range', () => {
@@ -78,4 +78,11 @@ test('hcLinkFields keeps valid fromIndex/toIndex and drops bad values', () => {
   assert.equal(parsed.hcLinks.a.value?.toIndex, 3);
   assert.equal(parsed.hcLinks.b.value?.fromIndex, undefined);
   assert.equal(parsed.hcLinks.b.value?.toIndex, undefined);
+});
+
+test('only the finish date Hardcover filled in by itself is taken off', () => {
+  const before = [{ id: 1, finished_at: '2020-05-01' }, { id: 2, finished_at: null }];
+  assert.deepEqual(undatedReads(before, [{ id: 1, finished_at: '2020-05-01' }, { id: 2, finished_at: '2026-12-23' }]), { remove: [], reopen: [2] });
+  assert.deepEqual(undatedReads(before, [...before, { id: 3, finished_at: '2026-12-23' }]), { remove: [3], reopen: [] });
+  assert.deepEqual(undatedReads([], [{ id: 4, finished_at: null }]), { remove: [], reopen: [] });
 });

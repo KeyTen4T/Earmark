@@ -16,6 +16,8 @@ read-along work.
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
+- **Built, not released** (branch `finish-dates`): "Earlier" no longer dates a book today on Hardcover, and each book of a
+  series can be marked finished from the chapter list.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and

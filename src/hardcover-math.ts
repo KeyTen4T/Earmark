@@ -107,3 +107,10 @@ export function rangeSummary(range: HcRange | undefined, count: number): string 
 export function listenedSeconds(fileSizes: number[], index: number, position: number, duration: number, editionSeconds?: number) {
   return Math.round(rangeProgress(fileSizes, index, position, duration, undefined, editionSeconds).seconds);
 }
+
+/** Which reads Hardcover dated by itself when a book was marked Read: ones it made, and ones that were open before. */
+export function undatedReads(before: { id: number; finished_at: string | null }[], after: { id: number; finished_at: string | null }[]): { remove: number[]; reopen: number[] } {
+  const was = new Map(before.map((r) => [r.id, r.finished_at]));
+  const dated = after.filter((r) => r.finished_at);
+  return { remove: dated.filter((r) => !was.has(r.id)).map((r) => r.id), reopen: dated.filter((r) => was.get(r.id) === null).map((r) => r.id) };
+}

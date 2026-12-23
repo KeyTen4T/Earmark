@@ -6,7 +6,7 @@ import { mapHardcoverHistory, type ReadElsewhere } from './reading-history';
 import { serial } from './write-queue';
 import { fetchWithTimeout } from './fetch-timeout';
 import { hardcoverErrorMessage, linksNeedingCatchUp, pickMatchingEdition } from './hardcover-api';
-import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange } from './hardcover-math';
+import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange, undatedReads } from './hardcover-math';
 import { emitLocalChange } from './sync/events';
 import { loadStamps, saveStamps } from './storage';
 import { shouldApplyRemoteStamp } from './remote-progress';
@@ -527,8 +527,37 @@ export async function setUserBookRating(userBookId: number, rating: number | nul
   if (r.update_user_book?.error) throw new Error(r.update_user_book.error);
 }
 
-/** Marks a Hardcover book Read for the signed-in user, inserting a user_book when none exists. */
-export async function markHardcoverBookRead(bookId: number, rating?: number | null): Promise<void> {
+type ReadDates = { id: number; finished_at: string | null };
+async function readDates(userBookId: number): Promise<ReadDates[]> {
+  const d = await gql<{ user_book_reads?: ReadDates[] }>(
+    `query RD($ub: Int!) { user_book_reads(where: { user_book_id: { _eq: $ub } }) { id finished_at } }`, { ub: userBookId });
+  return d.user_book_reads ?? [];
+}
+
+/**
+ * Hardcover dates a book today when it becomes Read. For one read at some earlier, unknown time that date is wrong, so
+ * it is taken off again: the read Hardcover just made is deleted, and one that was open before only loses its end.
+ * `before` is what was there first; reads with a date of their own are never touched.
+ */
+async function undateRead(userBookId: number, before: ReadDates[]): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    const fresh = undatedReads(before, await readDates(userBookId));
+    for (const id of fresh.reopen) await updateReadProgress(id, { finished_at: null });
+    for (const id of fresh.remove) {
+      const r = await gql<{ delete_user_book_read?: { error?: string | null } | null }>(
+        `mutation DR($id: Int!) { delete_user_book_read(id: $id) { error } }`, { id });
+      if (r.delete_user_book_read?.error) throw new Error(r.delete_user_book_read.error);
+    }
+    if (fresh.reopen.length || fresh.remove.length) return;
+    await new Promise((done) => setTimeout(done, 700)); // Hardcover may add the read a moment later
+  }
+}
+
+/**
+ * Marks a Hardcover book Read for the signed-in user, inserting a user_book when none exists. `today` false leaves it
+ * without a finish date.
+ */
+export async function markHardcoverBookRead(bookId: number, rating?: number | null, today = true): Promise<void> {
   const me = await cachedMe();
   if (!me) throw new Error('Could not load your Hardcover account');
   const existing = await gql<{ user_books: { id: number; status_id: number }[] }>(
@@ -538,7 +567,11 @@ export async function markHardcoverBookRead(bookId: number, rating?: number | nu
   let userBookId: number;
   if (ub) {
     userBookId = ub.id;
-    if (ub.status_id !== STATUS.READ) await setBookStatus(userBookId, STATUS.READ);
+    if (ub.status_id !== STATUS.READ) {
+      const before = today ? [] : await readDates(userBookId);
+      await setBookStatus(userBookId, STATUS.READ);
+      if (!today) await undateRead(userBookId, before);
+    }
   } else {
     const ins = await gql<{ insert_user_book?: { error?: string | null; user_book?: { id: number } | null } }>(
       `mutation I($o: UserBookCreateInput!) { insert_user_book(object: $o) { error user_book { id } } }`,
@@ -547,6 +580,7 @@ export async function markHardcoverBookRead(bookId: number, rating?: number | nu
     const id = ins.insert_user_book?.user_book?.id;
     if (!id) throw new Error('Hardcover did not return the new user book');
     userBookId = id;
+    if (!today) await undateRead(userBookId, []);
   }
   if (rating != null) await setUserBookRating(userBookId, rating);
 }

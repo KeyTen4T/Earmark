@@ -23,15 +23,17 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
   const [rating, setRating] = useState<number | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<HcBook[] | null>(null);
+  const [problem, setProblem] = useState(''); // shown here, because a toast is hidden behind the player
 
   useEffect(() => {
     if (!visible) return;
-    setToday(true); setRating(undefined); setResults(null); setBusy(false);
+    setToday(true); setRating(undefined); setResults(null); setBusy(false); setProblem('');
   }, [visible, book?.title, book?.author]);
 
   const save = async () => {
     if (!book || busy) return;
     setBusy(true);
+    setProblem('');
     let saved = false;
     try {
       const entry: ReadElsewhere = {
@@ -52,12 +54,11 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
       const hits = await searchBooks([book.title, book.author].filter(Boolean).join(' ').trim());
       const match = pickMatchingBook(book.title, book.author, hits);
       if (!match) { setResults(hits); return; }
-      await markHardcoverBookRead(match.id, rating ?? null);
+      await markHardcoverBookRead(match.id, rating ?? null, today);
       toast('Marked as read on Hardcover');
       onClose();
     } catch (e: any) {
-      toast(e?.message ?? 'Could not finish marking as read', 'err');
-      if (saved && results === null) onClose();
+      setProblem(saved ? `Saved in Earmark, but not on Hardcover: ${e?.message ?? 'it could not be reached'}` : e?.message ?? 'Could not save it');
     } finally {
       setBusy(false);
     }
@@ -67,11 +68,11 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
     if (busy) return;
     setBusy(true);
     try {
-      await markHardcoverBookRead(hit.id, rating ?? null);
+      await markHardcoverBookRead(hit.id, rating ?? null, today);
       toast('Marked as read on Hardcover');
       onClose();
     } catch (e: any) {
-      toast(e?.message ?? 'Could not mark as read on Hardcover', 'err');
+      setProblem(e?.message ?? 'Could not mark as read on Hardcover');
     } finally {
       setBusy(false);
     }
@@ -95,6 +96,7 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
               {book.author ? <Text style={T.body}>{book.author}</Text> : null}
             </View>
           </View>
+          {problem ? <Text accessibilityLiveRegion="polite" style={{ color: C.danger, fontSize: 13, lineHeight: 18 }}>{problem}</Text> : null}
           {results === null ? (
             <>
               <View style={{ gap: 8 }}>
@@ -107,7 +109,7 @@ export function MarkReadSheet({ visible, book, onClose, onSaved }: {
                     <Text style={{ color: !today ? '#D8CEFF' : C.text, fontWeight: '700' }}>Earlier</Text>
                   </Tap>
                 </View>
-                {!today ? <Text style={T.small}>Earlier books go on the shelf without a finish date.</Text> : null}
+                {!today ? <Text style={T.small}>No finish date is saved, here or on Hardcover.</Text> : null}
               </View>
               <View style={{ gap: 4 }}>
                 <Text style={[T.small, { color: C.sub, fontWeight: '700' }]}>Rating (optional)</Text>
