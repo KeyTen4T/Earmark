@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tidyChapterNames as tidy, chapterNumber, fmtLength, secondsPerByte, embeddedLengths, chapterRows } from '../src/chapter-names';
+import { tidyChapterNames as tidy, chapterNumber, fmtLength, secondsPerByte, embeddedLengths, chapterRows, stripWeights } from '../src/chapter-names';
 
 test('chapter-names: drops track numbers and the book title', () => {
   assert.deepEqual(tidy(['01 - Prologue', '02 - Chapter 2', '03 - The Salt Gate']), ['Prologue', 'Chapter 2', 'The Salt Gate']);
@@ -52,4 +52,13 @@ test('chapter-names: finished chapters fold', () => {
   assert.deepEqual(keys(3, 1, false), ['c0', 'c1', 'c2']);
   assert.deepEqual(keys(2, 0, false), ['c0', 'c1']);
   assert.deepEqual(keys(2, -1, false), ['c0', 'c1']);
+});
+
+test('chapter-names: pieces of the book strip', () => {
+  assert.deepEqual(stripWeights([10, 30, 20]), [0.5, 1.5, 1]);
+  assert.deepEqual(stripWeights([10, 30, null]), [0.5, 1.5, 1]);
+  assert.deepEqual(stripWeights([0, 0]), [1, 1]);
+  assert.equal(stripWeights([10]), null);
+  assert.equal(stripWeights(Array(41).fill(5)), null);
+  assert.equal(stripWeights(Array(40).fill(5))?.length, 40);
 });

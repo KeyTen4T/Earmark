@@ -79,3 +79,14 @@ export function chapterRows(count: number, current: number, open: boolean): Chap
   for (let i = fold && !open ? done : 0; i < count; i++) rows.push({ kind: 'chapter', key: `c${i}`, index: i });
   return rows;
 }
+
+/** More pieces than this would blur together on a phone, so the strip becomes one plain bar. */
+export const MAX_PIECES = 40;
+
+/** How wide each chapter's piece of the book strip is; null when a plain bar is better. */
+export function stripWeights(lengths: (number | null | undefined)[]): number[] | null {
+  if (lengths.length < 2 || lengths.length > MAX_PIECES) return null;
+  const known = lengths.filter((n): n is number => !!n && n > 0);
+  const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+  return lengths.map((n) => (n && n > 0 ? n : mean) / mean); // one of unknown length is drawn as average
+}

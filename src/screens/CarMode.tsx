@@ -10,6 +10,7 @@ import { Tap, Bar, SkipIcon } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { useEscape } from '../escape';
 import { useClipButton } from '../components/ClipsSheet';
+import { useChapterSpan } from '../components/BookStrip';
 import { carProgress, carRemaining, carChapterLine } from '../player/car-mode';
 
 // A tag so the screen-awake lock can be released exactly, even if another component asks for one too.
@@ -25,6 +26,7 @@ const KEEP_AWAKE_TAG = 'earmark-car-mode';
 export function CarMode({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const p = usePlayer();
   const t = usePlayerTick();
+  const span = useChapterSpan();
   const { height } = useWindowDimensions();
   // Inside a nested Android Modal the insets can be wrong, so reserve at least a three-button nav
   // bar the way the player does, keeping the bottom row clear.
@@ -47,7 +49,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
   const skipH = Math.max(64, Math.min(96, Math.round(skip * 0.5)));
   const titleSize = Math.max(26, Math.round(play * 0.14));
   const [c1] = paletteFor(p.book.name);
-  const remaining = carRemaining(t.position, t.duration);
+  const remaining = carRemaining(span.into, span.length);
   const chapter = carChapterLine(p.chapterIndex, p.chapterCount, p.chapterName, p.displayTitle);
   const lastChapter = p.chapterIndex >= p.chapterCount - 1;
 
@@ -111,9 +113,9 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
             </View>
 
             <View>
-              <Bar value={carProgress(t.position, t.duration)} height={5} />
+              <Bar value={carProgress(span.into, span.length)} height={5} />
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-                <Text style={{ color: C.text, fontSize: 22, fontWeight: '700', lineHeight: 26, fontVariant: ['tabular-nums'] }}>{fmtTime(t.position)}</Text>
+                <Text style={{ color: C.text, fontSize: 22, fontWeight: '700', lineHeight: 26, fontVariant: ['tabular-nums'] }}>{fmtTime(span.into)}</Text>
                 <Text style={{ color: C.sub, fontSize: 22, fontWeight: '700', lineHeight: 26, fontVariant: ['tabular-nums'] }}>-{fmtTime(remaining)}</Text>
               </View>
             </View>

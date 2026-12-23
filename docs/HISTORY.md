@@ -11,6 +11,14 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released, chapter bar and book strip** (22 Dec, branch `chapter-list`). Seen in a browser, phone and desktop
+  sizes, with a book of separate files and a one-file book with 12 chapters; dragging tried in the one-file book.
+  Not on a TV, where the remote's seeking (`TVScrubber`) changed too.
+  - `Scrubber` draws one stretch of the file (`start`, `duration`) and seeks in file time. A drag or nudge keeps the
+    stretch it began in, because playback may cross into the next chapter meanwhile. `useChapterSpan` gives the stretch
+    to the player, the player bar and car mode.
+  - `BookStrip` replaces the "left in book" line and tops the chapter list. Over 40 chapters it is a plain bar. It
+    only opens the list, and is hidden while the phone shows read-along text or the list is beside it.
 - **Not released, chapter list** (22 Dec, branch `chapter-list`). Seen in a browser at phone and desktop sizes with
   made-up books; not on a phone or TV, nor with a real book's file names or chapters inside one file.
   - `src/chapter-names.ts` (pure): `tidyChapterNames` drops a shared book title and a leading number only when every

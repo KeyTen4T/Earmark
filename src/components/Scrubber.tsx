@@ -3,7 +3,13 @@ import { View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'rea
 import { C, fmtTime, pct } from '../theme';
 import { isTV } from '../layout';
 
-type Props = { position: number; duration: number; onSeek: (s: number) => void; step?: number }; // step: seconds per remote press (TV)
+type Props = {
+  position: number; duration: number; onSeek: (s: number) => void;
+  step?: number; // seconds per remote press (TV)
+  /** Where the bar's stretch begins in the file; `position` and `duration` are within it, `onSeek` gets file time. */
+  start?: number;
+  label?: string; // shown between the two times
+};
 
 /** Draggable seek bar. Shows a live preview time while dragging and seeks on release. */
 export function Scrubber(props: Props) {
@@ -19,7 +25,7 @@ const TV_COMMIT_MS = 800; // the seek happens once the remote has been still thi
  * nextFocusLeft/nextFocusRight: Right moves the focus to the next one, Left to the previous one, and
  * which way it went is the key that was pressed. Up and Down leave the bar as from any other control.
  */
-function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
+function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label }: Props) {
   const refs = [useRef<View>(null), useRef<View>(null), useRef<View>(null)];
   const [tags, setTags] = useState<(number | null)[]>([null, null, null]);
   const [focused, setFocused] = useState(false);
@@ -28,8 +34,10 @@ function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
   const at = useRef<number | null>(null); // which of the three has the focus; null when the bar has none
   const commit = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const live = useRef({ position, duration, onSeek, step });
-  live.current = { position, duration, onSeek, step };
+  const live = useRef({ position, duration, onSeek, step, start });
+  live.current = { position, duration, onSeek, step, start };
+  // The stretch being nudged in. Playback may cross into the next chapter before the seek happens.
+  const held = useRef<{ start: number; duration: number } | null>(null);
 
   useEffect(() => { setTags(refs.map((r) => findNodeHandle(r.current))); }, []);
   useEffect(() => () => { if (commit.current) clearTimeout(commit.current); if (leave.current) clearTimeout(leave.current); }, []);
@@ -37,14 +45,17 @@ function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
   const flush = () => {
     if (commit.current) clearTimeout(commit.current);
     commit.current = null;
-    if (target.current !== null) live.current.onSeek(target.current);
+    if (target.current !== null) live.current.onSeek((held.current?.start ?? live.current.start) + target.current);
     target.current = null;
+    held.current = null;
     setPreview(null);
   };
 
   const nudge = (dir: -1 | 1) => {
-    const { position: pos, duration: dur, step: seconds } = live.current;
-    if (!(dur > 0)) return;
+    const { position: pos, step: seconds } = live.current;
+    held.current ??= { start: live.current.start, duration: live.current.duration };
+    const dur = held.current.duration;
+    if (!(dur > 0)) { held.current = null; return; }
     target.current = Math.max(0, Math.min(dur - 1, (target.current ?? pos) + dir * seconds));
     setPreview(target.current);
     if (commit.current) clearTimeout(commit.current);
@@ -64,7 +75,8 @@ function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
   };
 
   const shown = preview ?? position;
-  const f = duration > 0 ? Math.max(0, Math.min(1, shown / duration)) : 0;
+  const span = (preview !== null && held.current?.duration) || duration;
+  const f = span > 0 ? Math.max(0, Math.min(1, shown / span)) : 0;
   return (
     <View>
       <View style={{ height: 32, justifyContent: 'center' }}>
@@ -78,7 +90,7 @@ function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
         {refs.map((r, i) => (
           <View key={i} ref={r} focusable accessible={i === 0} importantForAccessibility={i === 0 ? 'yes' : 'no'}
             accessibilityRole="adjustable" accessibilityLabel="Position, left and right to seek"
-            accessibilityValue={{ min: 0, max: Math.round(duration || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
+            accessibilityValue={{ min: 0, max: Math.round(span || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
             {...({ nextFocusRight: tags[(i + 1) % 3] ?? undefined, nextFocusLeft: tags[(i + 2) % 3] ?? undefined } as object) /* Android view props the View typings omit */}
             onFocus={() => onFocus(i)} onBlur={onBlur}
             style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
@@ -86,40 +98,46 @@ function TVScrubber({ position, duration, onSeek, step = 5 }: Props) {
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: preview !== null ? C.accent : focused ? C.text : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text>
-        {focused ? <Text style={{ color: C.sub, fontSize: 12 }}>◀ ▶ to seek</Text> : null}
-        <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, duration - shown))}</Text>
+        {focused ? <Text style={{ color: C.sub, fontSize: 12 }}>◀ ▶ to seek</Text> : label ? <Label text={label} /> : null}
+        <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text>
       </View>
     </View>
   );
 }
 
-function TouchScrubber({ position, duration, onSeek }: Props) {
+const Label = ({ text }: { text: string }) => (
+  <Text numberOfLines={1} style={{ flex: 1, textAlign: 'center', marginHorizontal: 10, color: C.text, fontSize: 12 }}>{text}</Text>
+);
+
+function TouchScrubber({ position, duration, onSeek, start = 0, label }: Props) {
   const [width, setWidth] = useState(1);
   const [drag, setDrag] = useState<number | null>(null);
   const w = useRef(1);
-  const d = useRef(0);
+  const d = useRef({ start, duration });
+  const held = useRef({ start, duration }); // the stretch the drag began in: playback may cross into the next chapter
   const startX = useRef(0);
   w.current = width;
-  d.current = duration;
+  d.current = { start, duration };
 
   const frac = (x: number) => Math.max(0, Math.min(1, x / w.current));
   const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => d.current > 0,
-    onMoveShouldSetPanResponder: () => d.current > 0,
-    onPanResponderGrant: (e) => { startX.current = e.nativeEvent.locationX; setDrag(frac(startX.current)); },
+    onStartShouldSetPanResponder: () => d.current.duration > 0,
+    onMoveShouldSetPanResponder: () => d.current.duration > 0,
+    onPanResponderGrant: (e) => { held.current = d.current; startX.current = e.nativeEvent.locationX; setDrag(frac(startX.current)); },
     onPanResponderMove: (_e, g) => setDrag(frac(startX.current + g.dx)),
-    onPanResponderRelease: (_e, g) => { const f = frac(startX.current + g.dx); setDrag(null); onSeekRef.current(f * d.current); },
+    onPanResponderRelease: (_e, g) => { const f = frac(startX.current + g.dx); setDrag(null); onSeekRef.current(held.current.start + f * held.current.duration); },
     onPanResponderTerminate: () => setDrag(null),
   })).current;
   const onSeekRef = useRef(onSeek);
   onSeekRef.current = onSeek;
 
   const f = drag ?? (duration > 0 ? position / duration : 0);
-  const shown = drag !== null ? drag * duration : position;
+  const span = drag !== null ? held.current.duration : duration;
+  const shown = drag !== null ? drag * span : position;
   return (
     <View>
       <View {...pan.panHandlers} focusable={false} accessible={!isTV} accessibilityRole="adjustable" accessibilityLabel="Position"
-        accessibilityValue={{ min: 0, max: Math.round(duration || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
+        accessibilityValue={{ min: 0, max: Math.round(span || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
         onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ height: 32, justifyContent: 'center' }}>
         <View pointerEvents="none" style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
           <View style={{ width: pct(f), height: '100%', backgroundColor: C.accent }} />
@@ -131,7 +149,8 @@ function TouchScrubber({ position, duration, onSeek }: Props) {
       </View>
       <View pointerEvents="none" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: drag !== null ? C.accent : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text>
-        <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, duration - shown))}</Text>
+        {label ? <Label text={label} /> : null}
+        <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text>
       </View>
     </View>
   );

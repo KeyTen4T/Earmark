@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, pct, bookFont, accentWash, bgWash } from '../theme';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
+import { useChapterSpan } from './BookStrip';
 import { CoverBackdrop } from './CoverBackdrop';
 import { SIDEBAR_WIDTH, isTV } from '../layout';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -150,6 +151,7 @@ export function Sidebar({ tab, onChange, onAdd }: { tab: Tab; onChange: (t: Tab)
 export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void }) {
   const p = usePlayer();
   const t = usePlayerTick();
+  const span = useChapterSpan();
   if (!p.book) return null;
   const small = isTV;
   const cover = small ? 44 : 58;
@@ -187,13 +189,13 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>{transport}</View>
             <View style={{ flex: 1, minWidth: 120 }}>
-              <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
+              <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />
             </View>
           </View>
         ) : (
           <View style={{ flex: 1, maxWidth: 720, alignSelf: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: -4 }}>{transport}</View>
-            <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
+            <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />
           </View>
         )}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>

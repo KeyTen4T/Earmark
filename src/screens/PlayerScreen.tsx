@@ -4,13 +4,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, fmtApprox, bookFont, accentWash } from '../theme';
+import { C, R, T, paletteFor, fmtTime, bookFont, accentWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, confirmAction } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
-import { remainingBookSeconds, sizeWeightedFraction } from '../book-math';
-import { chapterNumber, chapterRows, embeddedLengths, fmtLength, secondsPerByte } from '../chapter-names';
+import { chapterNumber, chapterRows, fmtLength } from '../chapter-names';
+import { BookStrip, useChapterLengths, useChapterSpan } from '../components/BookStrip';
 import { chapterTitle, type TBFile } from '../torbox';
 import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
 import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcover-math';
@@ -128,6 +128,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 }) {
   const p = usePlayer();
   const t = usePlayerTick();
+  const span = useChapterSpan();
   const { height } = useWindowDimensions();
   const [paneRest, setPaneRest] = useState(0); // height of the two-pane player's title and controls, measured
   // Inside an Android Modal neither the app-level insets nor SafeAreaView reliably report the
@@ -409,8 +410,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // out, so the whole player fits on short phone screens.
   const art = Math.max(120, Math.min(width - 64, artBox ? artBox - 16 : height * 0.4, 380));
   const sleepLabel = !p.sleep ? 'Sleep' : p.sleep.kind === 'chapter' ? 'End ch.' : fmtTime((p.sleep.endsAt - Date.now()) / 1000);
-  // Whole-book time left, estimated from the current file's duration and the file-size ratio.
-  const bookLeft = remainingBookSeconds(p.chapters.map((f) => f.size), p.index, t.position, t.duration, p.chapters.length);
 
   const twoPane = panes.twoPane;
   // The left pane stays a comfortable fixed width; the cover is scaled to fit it rather than filling it.
@@ -526,13 +525,10 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
       <ReturnBar />
       <PreviouslyBar onOpen={() => setSheet('previously')} />
-      <Scrubber position={t.position} duration={t.duration} onSeek={p.seek} step={p.seekStep} />
-      {dense && !t.recovering ? null : (
-        <Text numberOfLines={1} style={[T.small, { color: C.sub, textAlign: 'center', marginTop: 6 }]}>{t.recovering ? 'Reconnecting…' : p.chapterName}{!t.recovering && p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}</Text>
-      )}
-      {bookLeft != null && !compact ? (
-        <Text numberOfLines={1} style={[T.small, { color: C.sub, textAlign: 'center', marginTop: 2 }]}>About {fmtApprox(bookLeft)} left in book</Text>
-      ) : null}
+      <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep}
+        label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
+      {/* The chapter list has this strip on top, so it is not repeated while the list is beside it. */}
+      {compact || (panes.twoPane && !showingText) ? null : <View style={{ marginTop: 6, marginBottom: -8 }}><BookStrip place onPress={() => setSheet('chapters')} /></View>}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: dense ? 4 : compact ? 10 : 18, marginBottom: dense ? 8 : compact ? 14 : 26 }}>
         <IconButton label="Previous chapter" name="play-skip-back" size={compact ? 22 : 26} onPress={p.prevChapter} />
@@ -779,7 +775,7 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
   const t = usePlayerTick();
   const ref = useRef<FlatList>(null);
   const [open, setOpen] = useState(false); // the finished chapters unfolded
-  const { embedded, chapters, chapterNames: names, chapterIndex: current } = p;
+  const { chapterNames: names, chapterIndex: current } = p;
   // The desktop bar's chapters button bumps `scrollToken` to bring the current chapter back into view
   // (the pane may already be open and scrolled away). With the fold closed it is always near the top.
   useEffect(() => {
@@ -787,36 +783,17 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
     setOpen(false);
     ref.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToken]);
-  // The other files' lengths are estimated from this one's. The last known rate stays while the next loads.
-  const rate = useRef<{ book?: number; value: number | null }>({ value: null });
-  const measured = secondsPerByte(t.duration, chapters[p.index]?.size);
-  if (rate.current.book !== p.book?.id || measured) rate.current = { book: p.book?.id, value: measured };
-  const perByte = rate.current.value;
-  const lengths = useMemo(() => (embedded
-    ? embeddedLengths(embedded.map((c) => c.start), t.duration)
-    : chapters.map((c) => (perByte ? c.size * perByte : null))), [embedded, chapters, perByte, embedded ? t.duration : 0]);
+  const lengths = useChapterLengths();
   const rows = useMemo(() => chapterRows(names.length, current, open), [names, current, open]);
 
-  const sizes = chapters.map((c) => c.size);
-  const fraction = sizeWeightedFraction(sizes, p.index, t.position, t.duration, chapters.length);
-  const bookLeft = remainingBookSeconds(sizes, p.index, t.position, t.duration, chapters.length);
-  const into = Math.max(0, t.position - (embedded ? embedded[current]?.start ?? 0 : 0));
-  const header = (
-    <View style={{ paddingHorizontal: 20, paddingBottom: 14, gap: 7 }}>
-      <Bar value={fraction} />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-        <Text numberOfLines={1} style={[T.small, { color: C.text, fontWeight: '700' }]}>{bookLeft != null ? `About ${fmtApprox(bookLeft)} left` : ' '}</Text>
-        <Text style={[T.small, { color: C.sub, fontVariant: ['tabular-nums'] }]}>{Math.round(fraction * 100)}%</Text>
-      </View>
-    </View>
-  );
+  const { into } = useChapterSpan();
   return (
     <FlatList
       ref={ref}
       style={style}
       data={rows}
       keyExtractor={(r) => r.key}
-      ListHeaderComponent={header}
+      ListHeaderComponent={<View style={{ paddingHorizontal: 20, paddingBottom: 14 }}><BookStrip /></View>}
       renderItem={({ item }) => {
         if (item.kind === 'fold') {
           return (
