@@ -12,6 +12,8 @@ import './scrapers-merge.test.ts';
 import './sync.test.ts';
 // Stream recovery and book maths are pure too; give them their own files as well.
 import './recovery.test.ts';
+import './jump.test.ts';
+import './story.test.ts';
 import './book-math.test.ts';
 import './downloads.test.ts';
 // Position extrapolation for the read-along highlight is pure.

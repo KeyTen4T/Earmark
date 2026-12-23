@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { withChapter, type ChapterStory, type SavedStories } from './story';
 import { getSecret, setSecret, deleteSecret } from './secure';
 import type { ScraperDef } from './scrapers/engine';
 import type { CatalogBook } from './catalog';
@@ -548,6 +549,11 @@ type QuizEbooks = Record<string, { hash: string; fileId: number }>;
 export const loadQuizEbooks = () => getJSON<QuizEbooks>('quiz_ebooks', {});
 export const saveQuizEbook = (key: string, ebook: QuizEbooks[string]) =>
   serial(async () => setJSON('quiz_ebooks', { ...(await loadQuizEbooks()), [key]: ebook }));
+
+// ---- "The story so far", chapter by chapter, so a chapter is only ever written once. Device-local. ----
+export const loadStories = () => getJSON<SavedStories>('stories', {});
+export const saveChapterStory = (hash: string, text: string, key: string, story: ChapterStory) =>
+  serial(async () => setJSON('stories', withChapter(await loadStories(), hash, text, key, story, Date.now())));
 
 // ---- The AI card of the year in review, kept so reopening it costs nothing. Device-local. ----
 type SavedInside = Record<string, { key: string; inside: Inside | null }>;

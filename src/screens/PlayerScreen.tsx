@@ -10,6 +10,7 @@ import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIco
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { chapterNumber, chapterRows, fileRows, fmtLength } from '../chapter-names';
+import { chapterAt } from '../chapters/embedded';
 import { BookStrip, useChapterLengths, useChapterSpan } from '../components/BookStrip';
 import { chapterTitle, type TBFile } from '../torbox';
 import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
@@ -23,6 +24,7 @@ import { PreviouslyBar, PreviouslySheet } from '../components/PreviouslySheet';
 import { FinishBar, SeriesEndingCard } from '../components/Ending';
 import { NEAR_END } from '../ending';
 import { BedtimeBar, BedtimeSheet, FadeBar } from '../components/BedtimeSheet';
+import { StorySheet } from '../components/StorySheet';
 import { WhoSheet } from '../components/WhoSheet';
 import type { WhoSpot } from '../whos-this-source';
 import { findCover } from '../covers';
@@ -30,7 +32,7 @@ import { MarkReadSheet } from '../components/MarkReadSheet';
 import { bookSeries, onSeriesShelf, shareSeriesShelf } from '../series-shelf';
 import type { ReadElsewhere } from '../reading-history';
 import { sameBook } from '../year-review';
-import { ClipsSheet, ReturnBar, useClipButton } from '../components/ClipsSheet';
+import { ClipsSheet, ReturnBar, useClipButton, useReturnSpot } from '../components/ClipsSheet';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
@@ -139,6 +141,16 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const p = usePlayer();
   const t = usePlayerTick();
   const span = useChapterSpan();
+  // The way back after a jump. After a clip the bar above the controls offers it already.
+  const clipReturn = useReturnSpot();
+  const jump = p.jump?.offer && !clipReturn ? p.jump : null;
+  const back = useMemo(() => {
+    if (!jump) return null;
+    const into = jump.position - span.start;
+    const here = jump.index === p.index && into >= 0 && (into < span.length || !p.embedded);
+    const place = here ? fmtTime(into) : jump.index === p.index && p.embedded ? p.chapterNames[chapterAt(p.embedded, jump.position)] : p.fileNames[jump.index];
+    return { text: `Back to ${place || fmtTime(jump.position)}`, mark: here ? into : null, onPress: p.undoJump };
+  }, [jump, p.index, p.embedded, span.start, span.length]);
   const { height } = useWindowDimensions();
   const [paneRest, setPaneRest] = useState(0); // height of the two-pane player's title and controls, measured
   // Inside an Android Modal neither the app-level insets nor SafeAreaView reliably report the
@@ -148,7 +160,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'who' | 'bedtime'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'story' | 'who' | 'bedtime'>(null);
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
@@ -550,7 +562,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <PreviouslyBar onOpen={() => setSheet('previously')} />
       <SeriesEndingCard />
       <FinishBar />
-      <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep}
+      <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} back={back}
         label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
       {/* The chapter list has this strip on top, so it is not repeated while the list is beside it. */}
       {compact || (panes.twoPane && !showingText) ? null : <View style={{ marginTop: 6, marginBottom: -8 }}><BookStrip place onPress={() => setSheet('chapters')} /></View>}
@@ -745,14 +757,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt} />
 
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle} book>
-          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+          <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
+            <Button kind="ghost" icon="git-commit-outline" label="The story so far" onPress={() => setSheet('story')} />
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
             <Button kind="ghost" icon="checkmark-circle-outline" label="Mark as finished" onPress={() => { void markFinished(); }} />
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
-          </View>
+          </ScrollView>
         </Sheet>
         {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
@@ -760,6 +773,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
+        {sheet === 'story' && <StorySheet onClose={() => setSheet(null)} onJump={() => setSheet(null)} />}
         <BedtimeSheet visible={sheet === 'bedtime'} onClose={() => setSheet(null)} />
         {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />

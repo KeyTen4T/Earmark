@@ -11,23 +11,41 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Built, not released: picking the finish date** (23 Dec, branch `finish-date-picker`, asked for by the user). Run in a
-  browser at both widths against a made-up Hardcover; not on a phone, a TV or a real account. Only a book of a series was
-  changed that way: the same button on a library book and on one gone from TorBox was not tried.
-  - `DayPicker` (rules in `src/calendar.ts`) under "Earlier" in "Mark as read"; no day picked still means no date. Days are
-    kept as local noon, so a nearby time zone or a clock change doesn't move them.
-  - "Change finish date" in the menu of every finished book opens the same sheet (`edit` in `MarkReadSheet`).
-  - On Hardcover the date goes on the read it made for the finish, or on the one `readToDate` picks: the read with the old
-    date, one without a date, or the only one there; else a new read is added. A library book is changed there only through
-    a link to the whole download, and one gone from TorBox not at all.
-- **Built, not released: chapters for more editions** (23 Dec, same branch, reported by the user: a full-cast Harry Potter
+- **Built, not released: chapters for more editions** (23 Dec, branch `finish-date-picker`, reported by the user: a full-cast Harry Potter
   set had no chapters). Their seven file names, with the editions' official lengths, all find chapters in the live
   services; not yet tried in the app or with the real files.
   - `chapters/lookup.ts` asks Audible's British catalogue when the American one has no match, and leaves aside ", Book 1",
     "(Full-Cast Edition)" and "(Narrated by X)" when comparing titles. Author (if known) and length must still agree.
   - `LOOKUP_RULES` is kept with each answer: raise it when the lookup learns more, and empty answers are asked again.
   - `parseBookName` took "Half-Blood Prince" for a book by "Blood Prince": a name after a bare hyphen now needs initials.
-- **Current release: 1.3.35** (23 Dec): the entry below.
+- **Current release: 1.3.36** (23 Dec): the three entries below.
+- **1.3.36, picking the finish date** (23 Dec, asked for by the user). Run in a
+  browser at both widths against a made-up Hardcover; not on a phone, a TV or a real account. A book
+  of a series and a library book (without a Hardcover link) were changed that way; one gone from TorBox was not tried.
+  - `DayPicker` (rules in `src/calendar.ts`) under "Earlier" in "Mark as read"; no day picked still means no date. Days are
+    kept as local noon, so a nearby time zone or a clock change doesn't move them.
+  - "Change finish date" in the menu of every finished book opens the same sheet (`edit` in `MarkReadSheet`).
+  - On Hardcover the date goes on the read it made for the finish, or on the one `readToDate` picks: the read with the old
+    date, one without a date, or the only one there; else a new read is added. A library book is changed there only through
+    a link to the whole download, and one gone from TorBox not at all.
+- **1.3.36, undo jump** (23 Dec, chosen by the user from mockups: "B", marker and pill). Run in a browser at both
+  widths with made-up books; the user says it works on the Pixel 7. Not on a TV (there the pill takes the place of the "to seek" hint).
+  - After a move of over a minute or to another chapter, "Back to …" stands between the times under the seek bar, in place
+    of the chapter name, and a ring marks the old spot when it is on the bar. Rules in `src/player/jump.ts` (pure).
+  - Moves less than a minute of listening apart are one search and keep the first spot. The offer ends after five minutes of
+    listening, or when playback reaches the spot. It is `jump` in the player state, noted where the actions are wrapped,
+    so the player's own seeks (rewind after a pause, recovery) don't count. Skips from the lock screen are not noticed.
+  - `undoJump` does not go through `goChapter`: that could mark a book of a series finished, and would start a paused book.
+  - After a clip the older bar offers the way back, and the pill stays away.
+- **1.3.36, the story so far** (23 Dec, chosen from mockups: "C", its own timeline). In the ⋯ menu. Run in a browser
+  against a fake Groq, a usage limit included; the user says it works on the Pixel 7. Not on a TV. Needs a read-along and an AI key.
+  - `src/story.ts` (pure): a chapter counts once all of it lies before the spot, less the read-along's margin. Two or three
+    lines each, quoted and checked like "Previously on…", but what was not checked is not kept, because these are saved
+    (`stories`, device-local, 20 books). Long chapters are read in parts of 14,000 characters, at most eight.
+  - "First met" is worked out from the text, not asked: the first mention of any of the person's names is in that chapter.
+  - Missing chapters are written while the sheet is open, the latest first, so a long book does not use up a free key
+    unasked. A 429 waits a minute, per request; `askJson`'s error now carries `status: 429`.
+  - After a jump the listener's place is where they came from: jumping ahead tells nothing new, going back hides nothing.
 - **1.3.35, finish dates and one book of a series** (23 Dec, asked for by the user). Run in a browser at both widths against
   a made-up Hardcover; the user says it works on their real one, from the Pixel 7. Not on a TV.
   - "Earlier" in "Mark as read" saved no date here, but Hardcover dates a book today when it becomes Read. `undateRead` in

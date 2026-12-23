@@ -23,6 +23,7 @@ import { listeningAdvance, addListening, addListeningHour, localDay, type Listen
 import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
+import { jumpOver, noteJump, type Jump } from './jump';
 import { rewindFor, rewindPosition } from './rewind';
 import { MORE_MINUTES, endNight, fadeVolume, isFading, sampleNight, sleepLeft, startNight, touchNight, type Moment, type Night, type Sleep } from '../bedtime';
 import { setBedtime } from '../bedtime-source';
@@ -72,6 +73,8 @@ type PlayerState = {
   surround: SurroundSetting;
   /** Whether playback jumps back a little when it resumes after a pause. */
   rewindAfterPause: boolean;
+  /** Where the listener was before the last jump (src/player/jump.ts). */
+  jump: Jump | null;
 };
 
 /** A field a playback status tick can move; these are the ones held back while backgrounded. */
@@ -83,7 +86,7 @@ type PlayerTick = Pick<PlayerState, TickField>;
 /** The action functions: stable identities, so the stable context value never changes per tick. */
 type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goChapter' | 'pickChapter'
   | 'prevChapter' | 'nextChapter' | 'setRate' | 'setSleep' | 'setSkips' | 'setSeekStep' | 'setSurround' | 'stop'
-  | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
+  | 'undoJump' | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
 
 /**
  * Everything that is NOT a per-tick field, plus the actions and the chapter-derived values. The value
@@ -95,7 +98,10 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   toggle: () => void;
   seek: (seconds: number) => void;
   skip: (delta: number) => void;
-  goChapter: (i: number) => void;
+  /** To the file at `i`, or a spot in it. */
+  goChapter: (i: number, startAt?: number) => void;
+  /** Back to where the listener was before jumping. */
+  undoJump: () => void;
   /** The listener says the book is over: the book of a series that is playing, or the whole download, which then closes. */
   finishBook: () => void;
   /** Moves to a chapter: one inside the loaded file when it has them, otherwise the file at `i`. */
@@ -156,7 +162,9 @@ const CHECK_INTERVAL_MS = 3_000; // how often the stall watchdog runs
 const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked to play
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
 /** Actions only a listener who is awake takes. */
-const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate'];
+const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate', 'undoJump'];
+/** Actions that move around the book, so may need a way back. */
+const MOVES: readonly string[] = ['seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter'];
 const MIN_PROBE_BYTES = 15 * 1024 * 1024; // smaller files of a set are not searched for chapters (about 30 min)
 const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before playing
 
@@ -168,7 +176,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     book: null, meta: {}, chapters: [], embedded: null, index: 0, position: 0, positionAt: 0, seekPending: false,
     seekBase: null,
     duration: 0, playing: false, loading: false,
-    recovering: false, local: false, rate: 1, error: '', sleep: null, fading: false, sleepFade: true, skipBack: 15, skipForward: 30, seekStep: 5, surround: 'auto', rewindAfterPause: true,
+    recovering: false, local: false, rate: 1, error: '', sleep: null, fading: false, sleepFade: true, skipBack: 15, skipForward: 30, seekStep: 5, surround: 'auto', rewindAfterPause: true, jump: null,
   });
   const st = useRef(s);
   // Whether React is currently drawing. While the app is backgrounded the refs keep advancing but
@@ -498,6 +506,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const r = listeningAdvance(listenAnchor.current, book?.id ?? 0, position, playing && !!book, st.current.rate, now);
     listenAnchor.current = r.anchor;
     heard.current += r.book;
+    const j = st.current.jump;
+    if (j && r.book && jumpOver(j, { index: st.current.index, position }, heard.current)) patch({ jump: null });
     if (night.current && r.book) night.current = sampleNight(night.current, moment());
     if (!book || !listenDevice.current || !r.book) return;
     addListening(listenPending.current, listenDevice.current, localDay(now), String(book.id), r.book, r.wall);
@@ -848,6 +858,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // The target carries its own rewind, measured from the other device's save; this device's
       // older pause must not add a second one when play is pressed.
       pausedAt.current = null;
+      patch({ jump: null });
       loadChapter(target.fileIndex, target.position, false);
     });
   }), []);
@@ -947,6 +958,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
     if (target) {
       pausedAt.current = null; // the target already carries its rewind
+      patch({ jump: null });
       void loadChapter(target.fileIndex, target.position, true);
       return 'adopted';
     }
@@ -1012,6 +1024,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         });
         if (target) {
           pausedAt.current = null; // the target already carries its rewind
+          patch({ jump: null });
           await loadChapter(target.fileIndex, target.position, true);
           if (my !== openToken.current) return;
           return;
@@ -1031,7 +1044,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     pausedAt.current = null; // a different book starts fresh; no pause carries across
     player.current?.pause();
     st.current = { ...st.current, book, meta, chapters, embedded: null };
-    patch({ book, meta, chapters, embedded: null });
+    patch({ book, meta, chapters, embedded: null, jump: null });
     saveSettings({ lastBookId: book.id });
     await loadChapter(idx, start, opts.autoplay ?? true);
   };
@@ -1172,6 +1185,22 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     loadChapter(i, startAt, true);
   };
 
+  const undoJump = () => {
+    const c = st.current;
+    const j = c.jump;
+    if (!c.book || !j?.offer || j.bookId !== c.book.id) return;
+    patch({ jump: null });
+    if (j.index === c.index) seek(j.position);
+    else {
+      // Not goChapter: going back to the next file is not moving on from this one, and a paused book stays paused.
+      cancelRecovery();
+      pausedAt.current = null;
+      chosenAt.current = Date.now();
+      void loadChapter(j.index, j.position, wantPlaying.current);
+    }
+    persist(true); // while paused no report would save it soon
+  };
+
   // Tapping a row in the chapter list. An embedded row is a position inside the one file, so it
   // goes through `seek` and the read-along's seek-base tracking like the scrubber does.
   const pickChapter = (i: number) => {
@@ -1289,7 +1318,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const lock = (player.current as any)?.clearLockScreenControls;
     if (typeof lock === 'function') lock.call(player.current);
     setSeekBase(null);
-    patch({ book: null, chapters: [], embedded: null, playing: false, recovering: false, local: false });
+    patch({ book: null, chapters: [], embedded: null, jump: null, playing: false, recovering: false, local: false });
   };
 
   const updateMeta = (bookId: number, m: BookMeta) => {
@@ -1300,7 +1329,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // identities are stable (the stable value must not change per tick) and a new `token` is still seen.
   const latest = useRef<PlayerActions>(null as unknown as PlayerActions);
   latest.current = {
-    open, toggle, seek, skip, goChapter, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
+    open, toggle, seek, skip, goChapter, undoJump, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
     setSkips, setSeekStep, setSurround, setRewindAfterPause, setSleepFade, sleepMore, touch, stop, updateMeta,
     isPlaying: () => st.current.playing,
   };
@@ -1308,7 +1337,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(latest.current) as (keyof PlayerActions)[]) {
       out[k] = (...args: unknown[]) => {
+        const { book, index, position } = st.current;
         const r = (latest.current[k] as (...a: unknown[]) => unknown)(...args);
+        if (book && MOVES.includes(k)) {
+          const c = st.current;
+          const jump = noteJump(c.jump, book.id, { index, position }, { index: c.index, position: c.position }, heard.current);
+          if (jump !== c.jump) patch({ jump });
+        }
         if (TOUCHES.includes(k)) latest.current.touch(); // after it, so a jump counts from where it landed
         return r;
       };
@@ -1333,11 +1368,11 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     book: s.book, meta: s.meta, chapters: s.chapters, embedded: s.embedded, index: s.index,
     seekBase: s.seekBase, local: s.local, rate: s.rate, error: s.error, sleep: s.sleep, fading: s.fading, sleepFade: s.sleepFade,
     skipBack: s.skipBack, skipForward: s.skipForward, seekStep: s.seekStep, surround: s.surround,
-    rewindAfterPause: s.rewindAfterPause,
+    rewindAfterPause: s.rewindAfterPause, jump: s.jump,
     displayTitle: s.book ? displayTitle(s.book.name, s.meta) : '',
     chapterName, chapterNames, chapterIndex, chapterCount, embeddedIndex, fileNames, fileName, hasNextChapter,
   }), [actions, s.book, s.meta, s.chapters, s.embedded, s.index, s.seekBase, s.local, s.rate, s.error,
-    s.sleep, s.fading, s.sleepFade, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount, fileNames, fileName, hasNextChapter]);
+    s.sleep, s.fading, s.sleepFade, s.skipBack, s.skipForward, s.seekStep, s.surround, s.rewindAfterPause, s.jump, embeddedIndex, chapterName, chapterNames, chapterIndex, chapterCount, fileNames, fileName, hasNextChapter]);
 
   const tick = useMemo<PlayerTick>(() => ({
     position: s.position, positionAt: s.positionAt, seekPending: s.seekPending,

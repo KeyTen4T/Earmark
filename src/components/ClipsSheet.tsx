@@ -41,14 +41,20 @@ export function useClipButton() {
   return { saved, failed, save, reset };
 }
 
-/** "Go back to where you were", shown in the player after a clip was played. */
-export function ReturnBar() {
+/** Where the listener was before playing a clip, while there is a way back to offer. */
+export function useReturnSpot() {
   const p = usePlayer();
   const t = usePlayerTick();
   const [spot, setSpot] = useState(getReturnSpot());
   useEffect(() => onReturnSpot(() => setSpot(getReturnSpot())), []);
-  const show = showReturn(spot, { bookId: p.book?.id, index: p.index, position: t.position });
-  if (!show || !spot || !p.book) return null;
+  return showReturn(spot, { bookId: p.book?.id, index: p.index, position: t.position }) ? spot : null;
+}
+
+/** "Go back to where you were", shown in the player after a clip was played. */
+export function ReturnBar() {
+  const p = usePlayer();
+  const spot = useReturnSpot();
+  if (!spot || !p.book) return null;
   const file = p.chapters[spot.index];
   const where = [p.chapters.length > 1 && file ? tidyChapterNames(p.chapters.map(chapterTitle))[p.chapters.indexOf(file)] ?? '' : '', fmtTime(spot.position)].filter(Boolean).join(' · ');
   return (
