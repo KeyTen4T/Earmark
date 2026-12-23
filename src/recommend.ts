@@ -144,7 +144,10 @@ async function getJson(fetcher: Fetcher, url: string, init: RequestInit, who: st
   try { res = await fetchWithTimeout(url, init, 60_000, fetcher); } catch { throw new Error(`Could not reach ${who}. Check your connection.`); }
   const json: any = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403 || /API key not valid/i.test(json?.error?.message ?? '')) throw new Error(`${who} rejected that API key.`);
+    const said = typeof json?.error?.message === 'string' ? json.error.message.trim() : '';
+    if (res.status === 401 || /API key not valid/i.test(said)) throw new Error(`${who} says that API key isn’t valid. Make a new one and paste it under Settings → Recommendations.`);
+    // Not the key's fault, or not surely: a model blocked in the account, or a network the service won't serve.
+    if (res.status === 403) throw new Error(`${who} refused the request. ${said || 'A VPN or a blocked network can cause this.'}`);
     if (res.status === 429) throw new Error(`${who} says you’ve hit its usage limit. Try again in a minute.`);
     throw Object.assign(new Error(json?.error?.message ?? `${who} error (HTTP ${res.status})`), { status: res.status });
   }
