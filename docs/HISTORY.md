@@ -13,14 +13,19 @@ in the private `KeyTen4T/Earmark-private`.
 
 - **Not released, chapter bar and book strip** (22 Dec, branch `chapter-list`). Seen in a browser, phone and desktop
   sizes, with a book of separate files and a one-file book with 12 chapters; dragging tried in the one-file book.
-  Not on a TV, where the remote's seeking (`TVScrubber`) changed too.
+  On an emulated TV (23 Dec, made-up books, not a real one) the remote's seeking (`TVScrubber`) was right: it stops at
+  the chapter's edges, and a nudge that playback overtakes into the next chapter still lands where it showed.
   - `Scrubber` draws one stretch of the file (`start`, `duration`) and seeks in file time. A drag or nudge keeps the
     stretch it began in, because playback may cross into the next chapter meanwhile. `useChapterSpan` gives the stretch
     to the player, the player bar and car mode.
   - `BookStrip` replaces the "left in book" line and tops the chapter list. Over 40 chapters it is a plain bar. It
     only opens the list, and is hidden while the phone shows read-along text or the list is beside it.
-- **Not released, chapter list** (22 Dec, branch `chapter-list`). Seen in a browser at phone and desktop sizes with
-  made-up books; not on a phone or TV, nor with a real book's file names or chapters inside one file.
+- **Not released, saved books under All** (23 Dec, asked for by the user): the "Want to listen" section ends All as well
+  as Not started. Seen in a browser.
+- **Not released, chapter list** (22 Dec, branch `chapter-list`). Seen in a browser at phone and desktop sizes and on an
+  emulated TV with made-up books, one with its chapters inside one file; not with a real book's file names.
+  - Found on the TV: picking a later chapter folded the ones above it and left the list scrolled past it. A pick now
+    returns the list to the top; playback moving on does not.
   - `src/chapter-names.ts` (pure): `tidyChapterNames` drops a shared book title and a leading number only when every
     name has one and they count upwards. For display only (list, player, notification, car mode, clips); the quiz,
     read-along and Hardcover code still read the raw `chapterTitle`.

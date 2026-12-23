@@ -783,6 +783,13 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
     setOpen(false);
     ref.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToken]);
+  // Picking a later chapter folds the ones before it away, which would leave the list scrolled past the one
+  // picked. Only a pick does this: playback moving on must not pull the list from under the reader.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current && !open) ref.current?.scrollToOffset({ offset: 0, animated: false });
+    picked.current = false;
+  }, [current]);
   const lengths = useChapterLengths();
   const rows = useMemo(() => chapterRows(names.length, current, open), [names, current, open]);
 
@@ -812,7 +819,7 @@ function ChapterList({ onPick, scrollToken = 0, style }: { onPick: (i: number) =
         const left = cur && length ? Math.max(0, length - into) : null;
         const time = cur ? (left != null ? `${fmtLength(left) || 'Under 1 min'} left` : '') : fmtLength(length);
         return (
-          <Tap onPress={() => onPick(index)} scaleTo={0.99} accessibilityLabel={[names[index], cur ? 'current' : done ? 'finished' : '', time].filter(Boolean).join(', ')} accessibilityState={{ selected: cur }}
+          <Tap onPress={() => { picked.current = !cur; onPick(index); }} scaleTo={0.99} accessibilityLabel={[names[index], cur ? 'current' : done ? 'finished' : '', time].filter(Boolean).join(', ')} accessibilityState={{ selected: cur }}
             style={{ paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
             <View style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ width: 24, alignItems: 'center' }}>

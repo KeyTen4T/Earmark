@@ -315,9 +315,9 @@ export function LibraryScreen(props: {
   const series = useMemo(() => new Map(props.books.map((b) => [b.id, bookSeries(b, meta[b.hash?.toLowerCase() ?? ''])])), [props.books, meta]);
   /** Shelf entry id -> the download in the library that has this book. */
   const seriesOf = useMemo(() => new Map([...series.values()].flatMap((s) => (s?.books ?? []).map((b) => [b.id, s!.title] as const))), [series]);
-  // Saved books are only listed under Not started. One that is part of a series already here counts as here.
+  // Saved books are listed under All and Not started. One that is part of a series already here counts as here.
   const savedShown = useMemo(() => {
-    if (filter !== 'new') return [];
+    if (filter !== 'new' && filter !== 'all') return [];
     const inSeries = [...series.values()].flatMap((s) => (s?.books ?? []).map((b) => ({ title: b.title, author: s!.author })));
     return savedNotStarted(saved, [...props.known, ...inSeries], q);
   }, [filter, saved, props.known, series, q]);

@@ -1,4 +1,4 @@
-// The "Want to listen" books the Library lists under Not started. Free of React Native and storage imports so
+// The "Want to listen" books the Library lists under All and Not started. Free of React Native and storage imports so
 // the Node test runner can exercise it (test/library-rows.test.ts).
 
 import type { CatalogBook } from './catalog';

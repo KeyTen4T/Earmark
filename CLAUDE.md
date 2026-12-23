@@ -12,7 +12,7 @@ read-along work.
 - **Current release: 1.3.30** (versionCode 39): a new look (blurred covers as backgrounds, Literata for book titles and
   read-along text, warm colours, a roomier Continue listening card), books saved in Discover listed under Not started, the
   screen staying on while a read-along plays, and faster Gemini. Start new work from `main`.
-- **Built, not released** (branch `chapter-list`): the new chapter list: tidy names (`src/chapter-names.ts`, display only), lengths instead of MB, book progress on top, finished chapters folded. Also the chapter bar and book strip (`src/components/BookStrip.tsx`): every seek bar covers the current chapter only. Neither tried on a TV.
+- **Built, not released** (branch `chapter-list`): the new chapter list: tidy names (`src/chapter-names.ts`, display only), lengths instead of MB, book progress on top, finished chapters folded. Also the chapter bar and book strip (`src/components/BookStrip.tsx`): every seek bar covers the current chapter only. Both checked with a remote on an emulated TV. Saved books are listed under All too.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, shelves, less Library clutter, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
