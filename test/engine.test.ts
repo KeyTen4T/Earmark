@@ -76,6 +76,7 @@ import './android-tv-plugin.test.ts';
 import './titles.test.ts';
 // The virtualised Library grid: row building and the per-book card metrics are pure.
 import './library-rows.test.ts';
+import './library-shelves.test.ts';
 // Hardcover error mapping and the one-time finished catch-up selection are pure.
 import './hardcover-api.test.ts';
 // Hardcover range progress, near-end finish detection and synced range fields.

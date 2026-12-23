@@ -268,14 +268,16 @@ export const Button = React.forwardRef<View, {
   );
 });
 
-export function IconButton({ name, label, onPress, size = 22, color = C.text, bg, style, disabled }: {
+export function IconButton({ name, label, onPress, size = 22, color = C.text, bg, style, disabled, tvFocus }: {
   name: IconName; label: string; onPress?: () => void; size?: number; color?: string; bg?: string; style?: StyleProp<ViewStyle>; disabled?: boolean;
+  /** On a TV, takes the remote's focus when it appears. */
+  tvFocus?: boolean;
 }) {
   const box = size + 20;
   // A small icon still needs a fingertip-sized target: grow the slop until the box reaches 44px.
   const hitSlop = Math.max(8, Math.ceil((44 - box) / 2));
   return (
-    <Tap accessibilityLabel={label} onPress={onPress} haptic disabled={disabled} hitSlop={hitSlop} scaleTo={0.88} hoverStyle={{ backgroundColor: C.hover }}
+    <Tap {...(isTV && tvFocus ? { hasTVPreferredFocus: true } as any : null)} accessibilityLabel={label} onPress={onPress} haptic disabled={disabled} hitSlop={hitSlop} scaleTo={0.88} hoverStyle={{ backgroundColor: C.hover }}
       style={[{ width: box, height: box, borderRadius: box / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: bg }, style]}>
       <Ionicons name={name} size={size} color={color} />
     </Tap>

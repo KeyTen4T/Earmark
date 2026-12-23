@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { View, Text, RefreshControl, Animated, Platform, StyleSheet } from 'react-native';
+import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
-import { Tap, Cover, Bar, Chip, ChipRow, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere, loadWishlist } from '../storage';
 import { remainingBookSeconds } from '../book-math';
@@ -33,14 +33,20 @@ import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate,
 import { syncRating, syncFinished } from '../hardcover';
 import { bookSeries } from '../series-shelf';
 import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
+import { SHELF_NAMES, sortShelves, torboxLine, type ShelfKey } from '../library-shelves';
+import { useEscape } from '../escape';
 import type { ReadElsewhere } from '../reading-history';
-import { StatsChip } from '../components/ListeningGoal';
+import { StatsButton } from '../components/ListeningGoal';
 import { ListeningStatsSheet } from './ListeningStats';
 import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
 import { Stars } from '../components/Stars';
 
-type Filter = 'all' | 'listening' | 'new' | 'done';
+/** A shelf opened to fill the screen, or the books hidden from the library. Null is the page with all the shelves. */
+type OpenShelf = ShelfKey | 'hidden' | null;
+
+/** Covers in a shelf that scrolls sideways; the tile after them opens the rest. */
+const SHELF_MAX = 15;
 
 // On a TV the card's focus ring is a 3px border drawn inside it; without inner padding it lies on
 // top of the title's first letters ("arry Potter"). The cover shrinks by the same amount so the cell
@@ -55,12 +61,20 @@ type FinishedItem =
   | { kind: 'gone'; hash: string; meta: BookMeta; finishedAt?: number }
   | { kind: 'elsewhere'; entry: ReadElsewhere; finishedAt?: number };
 
-/** One row of the virtualised list: a heading, a row of grid cards, a row of saved books, or one finished-shelf row. */
+/** A book in a grid: one in TorBox, or one saved in Discover that is still to be added. */
+type GridItem =
+  | { kind: 'ready'; id: string; book: TBTorrent }
+  | { kind: 'saved'; id: string; book: CatalogBook };
+
+/** One row of the virtualised list: a shelf of covers, a heading, a row of grid cards, or one finished book. */
 type Row =
+  | { kind: 'shelf'; key: string; shelf: ShelfKey; count: number; items: (GridItem | FinishedItem)[] }
   | { kind: 'heading'; key: string; label: string }
-  | { kind: 'cards'; key: string; books: TBTorrent[] }
-  | { kind: 'saved'; key: string; books: CatalogBook[] }
+  | { kind: 'cards'; key: string; books: GridItem[] }
   | { kind: 'item'; key: string; index: number; item: FinishedItem };
+
+const finishedKey = (item: FinishedItem) =>
+  item.kind === 'book' ? `b${item.book.id}` : item.kind === 'gone' ? `g${item.hash}` : item.entry.id;
 
 const rowKey = (row: { key: string }) => row.key;
 
@@ -93,9 +107,21 @@ export function LibraryScreen(props: {
   // indicators and menu entries below stay hidden.
   const [downloads, setDownloads] = useState<Downloads>(() => getDownloads());
   useEffect(() => subscribeDownloads(setDownloads), []);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [open, setOpen] = useState<OpenShelf>(null);
+  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const { y, onScroll } = useScrollY();
+  // Opening or leaving a shelf starts a fresh list at the top, and the title bar has to hear about it.
+  // Coming back, a remote lands on the shelf it left.
+  const lastOpen = useRef<OpenShelf>(null);
+  const goTo = useCallback((next: OpenShelf) => { if (next) lastOpen.current = next; y.setValue(0); setQuery(''); setSearching(false); setOpen(next); }, [y]);
+  const goHome = useCallback(() => goTo(null), [goTo]);
+  useEscape(goHome, open !== null);
+  useEffect(() => {
+    if (open === null) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { goHome(); return true; });
+    return () => sub.remove();
+  }, [open, goHome]);
   const [addOpen, setAddOpen] = useState(false);
   useEffect(() => { if (props.addRequest) setAddOpen(true); }, [props.addRequest]);
   const [menu, setMenu] = useState<TBTorrent | null>(null);
@@ -107,7 +133,8 @@ export function LibraryScreen(props: {
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
   const [quizFor, setQuizFor] = useState<TBTorrent | null>(null);
   const [shelfQuizFor, setShelfQuizFor] = useState<ShelfBook | null>(null);
-  const [showStuck, setShowStuck] = useState(false);
+  const [showTorbox, setShowTorbox] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [clipsOpen, setClipsOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState<number | null>(null);
@@ -115,9 +142,8 @@ export function LibraryScreen(props: {
   const [removing, setRemoving] = useState<number[]>([]);
   const books = useMemo(() => props.books.filter((b) => !removing.includes(b.id)), [props.books, removing]);
 
-  // Books moved out of the main library. They stay in TorBox and sit in the Hidden section below.
+  // Books moved out of the main library. They stay in TorBox and are listed under Hidden books in the page's menu.
   const [hiddenHashes, setHiddenHashes] = useState<string[]>([]);
-  const [showHidden, setShowHidden] = useState(false);
   useEffect(() => { loadHiddenBooks().then(setHiddenHashes); }, []);
   // A sync from another device may have hidden or unhidden books.
   useEffect(() => onSyncApplied(() => { loadHiddenBooks().then(setHiddenHashes); }), []);
@@ -295,18 +321,11 @@ export function LibraryScreen(props: {
   const heroChapter = heroProgress && heroProgress.chapterCount > 1 ? `Chapter ${heroProgress.chapterIndex + 1} of ${heroProgress.chapterCount}` : '';
   const heroTime = !heroProgress ? 'Not started' : heroLeft != null ? `About ${fmtApprox(heroLeft)} left` : '';
 
-  const filtered = useMemo(() => ready.filter((b) => {
-    const p = progress[b.id];
-    if (filter === 'listening') return p && !p.finished;
-    if (filter === 'new') return !p;
-    if (filter === 'done') return p?.finished;
-    return true;
-  }), [ready, progress, filter]);
-  // The search narrows whatever the chip already selected; titles, authors and narrators all match.
+  // The search narrows an open shelf, or every shelf at once; titles, authors and narrators all match.
   const q = query.trim();
-  const shown = useMemo(
-    () => (q ? filtered.filter((b) => matchesLibrarySearch(b.name, meta[b.hash?.toLowerCase()], q)) : filtered),
-    [filtered, meta, q],
+  const shelves = useMemo(
+    () => sortShelves(q ? ready.filter((b) => matchesLibrarySearch(b.name, meta[b.hash?.toLowerCase()], q)) : ready, progress),
+    [ready, progress, meta, q],
   );
   const goneFinished = useMemo(
     () => finishedGoneBooks(meta, props.books.map((b) => b.hash ?? ''), hiddenHashes),
@@ -315,19 +334,17 @@ export function LibraryScreen(props: {
   const series = useMemo(() => new Map(props.books.map((b) => [b.id, bookSeries(b, meta[b.hash?.toLowerCase() ?? ''])])), [props.books, meta]);
   /** Shelf entry id -> the download in the library that has this book. */
   const seriesOf = useMemo(() => new Map([...series.values()].flatMap((s) => (s?.books ?? []).map((b) => [b.id, s!.title] as const))), [series]);
-  // Saved books are listed under All and Not started. One that is part of a series already here counts as here.
+  // Saved books share a shelf with the ones not begun. One that is part of a series already here counts as here.
   const savedShown = useMemo(() => {
-    if (filter !== 'new' && filter !== 'all') return [];
     const inSeries = [...series.values()].flatMap((s) => (s?.books ?? []).map((b) => ({ title: b.title, author: s!.author })));
     return savedNotStarted(saved, [...props.known, ...inSeries], q);
-  }, [filter, saved, props.known, series, q]);
-  // The Finished chip shows the shelf: finished library books, gone-from-TorBox books whose metadata
+  }, [saved, props.known, series, q]);
+  // The Finished shelf: finished library books, gone-from-TorBox books whose metadata
   // remains, and "read elsewhere" entries together, in the same year groups.
   const finishedGroups = useMemo(() => {
-    if (filter !== 'done') return [];
-    // A series whose books are all here would only repeat them; it stays under All.
+    // A series whose books are all here would only repeat them; it is left out.
     const onShelf = new Set(props.readElsewhere.map((e) => e.id));
-    const bookItems: FinishedItem[] = shown.filter((b) => !series.get(b.id)?.books.every((x) => onShelf.has(x.id))).map((book) => ({
+    const bookItems: FinishedItem[] = shelves.done.filter((b) => !series.get(b.id)?.books.every((x) => onShelf.has(x.id))).map((book) => ({
       kind: 'book', book, finishedAt: bookFinishedAt(meta[book.hash?.toLowerCase() ?? ''], progress[book.id]),
     }));
     const ql = q.toLowerCase();
@@ -338,7 +355,7 @@ export function LibraryScreen(props: {
       .filter((e) => !q || `${e.title} ${e.author ?? ''}`.toLowerCase().includes(q.toLowerCase()))
       .map((entry) => ({ kind: 'elsewhere', entry, finishedAt: entryFinishedAt(entry) }));
     return shelfGroups([...bookItems, ...goneItems, ...entryItems]);
-  }, [filter, shown, meta, progress, props.readElsewhere, q, goneFinished, series]);
+  }, [shelves, meta, progress, props.readElsewhere, q, goneFinished, series]);
   const finishedCount = finishedGroups.reduce((n, g) => n + g.books.length, 0);
 
   // Two covers across on a phone; on desktop as many ~190px covers as fit. Measure the list itself
@@ -352,6 +369,11 @@ export function LibraryScreen(props: {
   const coverTarget = isTV ? (player.book ? 112 : 132) : 190;
   const cols = wide ? Math.max(2, Math.floor((avail - 40 + gap) / (coverTarget + gap))) : 2;
   const col = Math.floor((avail - 20 * 2 - gap * (cols - 1)) / cols);
+  // A shelf's covers: on a phone two and a half across, so it is plain that the row scrolls. A desktop window has no
+  // easy way to scroll sideways, so there a shelf is one row of as many as fit and its name opens the rest.
+  const fits = wide && !isTV;
+  const shelfCols = Math.max(3, Math.floor((avail - 40 + gap) / (150 + gap)));
+  const tile = isTV ? coverTarget : fits ? Math.floor((avail - 40 - gap * (shelfCols - 1)) / shelfCols) : Math.round((contentWidth - 20 - gap * 2) / 2.55);
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night listening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
@@ -360,7 +382,7 @@ export function LibraryScreen(props: {
   const menuBytes = menu ? chapterList(menu).reduce((n, f) => n + f.size, 0) : 0;
 
   // The per-book numbers, computed once per change of the underlying data rather than per render, so
-  // an unrelated state change (a sheet opening, a filter chip) does not redo this work.
+  // an unrelated state change (a sheet opening, say) does not redo this work.
   const nowPlayingId = player.book?.id;
   const metrics = useMemo(() => {
     const map = new Map<number, BookMetrics>();
@@ -378,36 +400,88 @@ export function LibraryScreen(props: {
   }, [onOpen, player, meta]);
   const menuBook = useCallback((b: TBTorrent) => setMenu(b), []);
 
-  // One flat array of rows: heading rows and rows of N cards for the grid, or heading + item rows for
-  // the finished shelf. A single FlatList with numColumns={1} then renders whatever the filter needs.
+  // One flat array of rows: the shelves, an open shelf as a grid or a list by year, or what a search found on each
+  // shelf. A single FlatList with numColumns={1} then renders whatever the page needs.
+  const heroId = hero?.id;
   const rows = useMemo<Row[]>(() => {
-    if (filter === 'done') {
-      return finishedRows(finishedGroups, (item) =>
-        item.kind === 'book' ? `b${item.book.id}` : item.kind === 'gone' ? `g${item.hash}` : item.entry.id,
-      ) as Row[];
+    const books = (l: TBTorrent[]): GridItem[] => l.map((book) => ({ kind: 'ready', id: String(book.id), book }));
+    const grid: Record<'listening' | 'new', GridItem[]> = {
+      listening: books(shelves.listening),
+      new: [...books(shelves.new), ...savedShown.map((book): GridItem => ({ kind: 'saved', id: `saved-${book.id}`, book }))],
+    };
+    const finished = finishedGroups.flatMap((g) => g.books);
+    if (open === 'hidden') return [];
+    if (open === 'done') return finishedRows(finishedGroups, finishedKey) as Row[];
+    if (open) return cardRows(grid[open], cols) as Row[];
+    if (q) {
+      const found = (['listening', 'new'] as const).flatMap((k): Row[] => (grid[k].length
+        ? [{ kind: 'heading', key: k, label: SHELF_NAMES[k] }, ...(cardRows(grid[k], cols) as Row[])] : []));
+      return finished.length
+        ? [...found, { kind: 'heading', key: 'done', label: SHELF_NAMES.done }, ...finished.map((item, index): Row => ({ kind: 'item', key: finishedKey(item), index, item }))]
+        : found;
     }
-    const cards = cardRows(shown, cols) as Row[];
-    if (!savedShown.length) return cards;
-    return [...cards, { kind: 'heading', key: 'saved', label: 'Want to listen' },
-      ...cardRows(savedShown, cols).map((r) => ({ ...r, kind: 'saved', key: `saved-${r.key}` }) as Row)];
-  }, [filter, finishedGroups, shown, cols, savedShown]);
+    // The book on the Continue listening card is not repeated under it, but it counts: the open shelf lists it.
+    const shelf = (key: ShelfKey, all: (GridItem | FinishedItem)[]): Row[] => {
+      const items = all.filter((x) => x.kind !== 'ready' || x.book.id !== heroId);
+      return items.length ? [{ kind: 'shelf', key: `shelf-${key}`, shelf: key, count: all.length, items: items.slice(0, fits ? shelfCols : SHELF_MAX) }] : [];
+    };
+    return [...shelf('listening', grid.listening), ...shelf('new', grid.new), ...shelf('done', finished)];
+  }, [open, q, finishedGroups, shelves, savedShown, cols, heroId, fits, shelfCols]);
 
-  // The filter is part of each row's key, so a filter change remounts the rows (their entrance plays
-  // again) and leaves the header alone: the search field and a TV remote's focus on a chip survive.
-  const keyOf = useCallback((row: Row) => `${filter}:${rowKey(row)}`, [filter]);
+  const renderTile = (x: GridItem | FinishedItem) => {
+    if (x.kind === 'saved') {
+      return <ShelfCover key={x.id} title={x.book.title} uri={x.book.cover} size={tile} saved
+        label={[x.book.title, x.book.author, 'saved, not in TorBox yet'].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
+    }
+    if (x.kind === 'gone') {
+      const show = () => setGoneMenu({ hash: x.hash, meta: x.meta });
+      return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
+        label={[x.meta.title ?? 'Untitled', x.meta.author, 'finished, not in TorBox'].filter(Boolean).join(', ')} onPress={show} onMenu={show} />;
+    }
+    if (x.kind === 'elsewhere') {
+      const show = () => setElsewhereMenu(x.entry);
+      return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
+        label={[x.entry.title, x.entry.author, 'finished'].filter(Boolean).join(', ')} onPress={show} onMenu={show} />;
+    }
+    const metric = metrics.get(x.book.id);
+    if (!metric) return null;
+    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={metric.label} download={metric.download}
+      fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} onPress={() => openBook(x.book)} onMenu={() => setMenu(x.book)} />;
+  };
 
   const renderRow = ({ item: row }: { item: Row }) => {
-    if (row.kind === 'heading') {
+    if (row.kind === 'shelf') {
+      const name = SHELF_NAMES[row.shelf];
       return (
-        <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined, marginTop: row.key === 'saved' ? 20 : 6 }}>
-          <Text style={[T.label, { marginBottom: 10 }]}>{row.label}</Text>
+        <View style={{ marginBottom: 22 }}>
+          <Tap {...(isTV && lastOpen.current === row.shelf ? { hasTVPreferredFocus: true } as any : null)} onPress={() => goTo(row.shelf)} scaleTo={0.99} accessibilityLabel={`${name}, ${row.count} ${row.count === 1 ? 'book' : 'books'}`} accessibilityHint="Opens the whole shelf"
+            hoverStyle={{ backgroundColor: C.hover }}
+            style={{ alignSelf: 'flex-start', marginLeft: 12, marginBottom: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: R.sm, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={T.h2}>{name}</Text>
+            <Text style={T.body}>{row.count}</Text>
+            <Ionicons name="chevron-forward" size={16} color={C.faint} />
+          </Tap>
+          {fits ? (
+            <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap }}>{row.items.map(renderTile)}</View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap }}>
+              {row.items.map(renderTile)}
+              {row.items.length === SHELF_MAX && row.count > SHELF_MAX ? (
+                <Tap onPress={() => goTo(row.shelf)} accessibilityLabel={`All ${row.count} books in ${name}`}
+                  style={{ width: tile, height: tile, borderRadius: R.md, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <Ionicons name="arrow-forward" size={22} color={C.accent} />
+                  <Text style={T.title}>All {row.count}</Text>
+                </Tap>
+              ) : null}
+            </ScrollView>
+          )}
         </View>
       );
     }
-    if (row.kind === 'saved') {
+    if (row.kind === 'heading') {
       return (
-        <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap }}>
-          {row.books.map((b, i) => <SavedCard key={b.id} book={b} col={col} index={i} tv={isTV} onPress={props.onOpenSaved} />)}
+        <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined, marginTop: 6 }}>
+          <Text style={[T.label, { marginBottom: 10 }]}>{row.label}</Text>
         </View>
       );
     }
@@ -438,10 +512,11 @@ export function LibraryScreen(props: {
     }
     return (
       <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap }}>
-        {row.books.map((b, i) => {
-          const metric = metrics.get(b.id);
+        {row.books.map((x, i) => {
+          if (x.kind === 'saved') return <SavedCard key={x.id} book={x.book} col={col} index={i} tv={isTV} onPress={props.onOpenSaved} />;
+          const metric = metrics.get(x.book.id);
           return metric ? (
-            <LibraryCard key={b.id} book={b} metric={metric} col={col} index={i} tv={isTV} onPress={openBook} onMenu={menuBook} />
+            <LibraryCard key={x.id} book={x.book} metric={metric} col={col} index={i} tv={isTV} onPress={openBook} onMenu={menuBook} />
           ) : null;
         })}
       </View>
@@ -449,7 +524,7 @@ export function LibraryScreen(props: {
   };
 
   const loaded = props.loaded;
-  const nothing = books.length === 0 && props.readElsewhere.length === 0 && goneFinished.length === 0;
+  const nothing = books.length === 0 && props.readElsewhere.length === 0 && goneFinished.length === 0 && savedShown.length === 0 && !q;
 
   const heroBar = hero && (
     <View style={{ gap: 7 }}>
@@ -468,16 +543,52 @@ export function LibraryScreen(props: {
     </Tap>
   );
 
-  const header = !loaded ? (
+  const searchBox = (searching || query) && !nothing && open !== 'hidden' ? (
+    <View style={{ paddingHorizontal: 20, marginBottom: 18, maxWidth: 720 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, height: 54 }}>
+        <Ionicons name="search" size={20} color={C.faint} />
+        <Input value={query} onChangeText={setQuery} autoFocus={!isTV} returnKeyType="search" accessibilityLabel={open ? `Search ${SHELF_NAMES[open]}` : 'Search your library'}
+          placeholder={open ? `Search ${SHELF_NAMES[open]}` : 'Title, author or narrator'} placeholderTextColor={C.faint}
+          style={{ flex: 1, color: C.text, fontSize: 16, marginLeft: 10 }} />
+      </View>
+    </View>
+  ) : null;
+  const searchButton = (
+    <IconButton label={searching ? 'Close search' : 'Search'} name={searching ? 'close' : 'search'} bg={C.elevated}
+      onPress={() => { setQuery(''); setSearching((v) => !v); }} />
+  );
+
+  const torbox = torboxLine(downloading.map((b) => ({ title: titleOf(b), progress: b.progress })), stuck.length);
+
+  const header = open ? (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 20, marginBottom: 18 }}>
+        <IconButton label="Back to the library" name="arrow-back" onPress={goHome} tvFocus />
+        <Text numberOfLines={1} style={[T.hero, { flex: 1, fontSize: 26 }]}>{open === 'hidden' ? 'Hidden books' : SHELF_NAMES[open]}</Text>
+        {open === 'hidden' ? null : searchButton}
+      </View>
+      {searchBox}
+    </>
+  ) : !loaded ? (
     <View style={{ paddingHorizontal: 20 }}>
       <Skeleton height={wide ? 148 : 230} radius={R.xl} style={{ marginBottom: 26 }} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={col} height={col} style={{ marginBottom: 8 }} />)}
       </View>
     </View>
-  ) : nothing ? null : (
+  ) : (
     <>
-      {hero && (
+      <HeroHeader y={y} label={greet} title="Library" style={{ paddingHorizontal: 20, marginBottom: 18 }}
+        right={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {nothing ? null : searchButton}
+            {/* The sidebar has its own. */}
+            {wide ? null : <IconButton label="Add a book" name="add" bg={C.elevated} onPress={() => setAddOpen(true)} />}
+            <IconButton label="More" name="ellipsis-horizontal" bg={C.elevated} onPress={() => setMoreOpen(true)} />
+          </View>
+        } />
+      {searchBox}
+      {hero && !q && (
         // The card's width is set here, not on the Tap: its button would otherwise be as wide as the page.
         <FadeIn style={{ marginHorizontal: 20, marginBottom: 26, maxWidth: 640 }}>
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
@@ -510,16 +621,21 @@ export function LibraryScreen(props: {
         </FadeIn>
       )}
 
-      <ClipMemoryCard books={books} metaOf={m} onPlay={onOpen} />
+      {q ? null : <ClipMemoryCard books={books} metaOf={m} onPlay={onOpen} />}
 
-      {downloading.length > 0 && (
+      {torbox && !q ? (
         <View style={{ marginBottom: 22, maxWidth: wide ? 720 : undefined }}>
-          <Text style={[T.label, { paddingHorizontal: 20, marginBottom: 10 }]}>Preparing in TorBox</Text>
-          {downloading.map((b) => {
+          <Tap onPress={() => setShowTorbox((v) => !v)} scaleTo={0.99} accessibilityState={{ expanded: showTorbox }}
+            style={{ marginHorizontal: 20, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+            <Ionicons name={downloading.length ? 'cloud-download-outline' : 'alert-circle-outline'} size={18} color={C.sub} />
+            <Text numberOfLines={1} style={[T.body, { flex: 1 }]}>{torbox}</Text>
+            <Ionicons name={showTorbox ? 'chevron-up' : 'chevron-down'} size={16} color={C.faint} />
+          </Tap>
+          {showTorbox && downloading.map((b) => {
             const st = prepStatus(b, Date.now());
             return (
               <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} accessibilityLabel={`${titleOf(b)}, ${st.text}`}
-                style={{ marginHorizontal: 20, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
                 <View style={{ flex: 1, gap: 6 }}>
                   <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
@@ -534,17 +650,7 @@ export function LibraryScreen(props: {
               </Tap>
             );
           })}
-        </View>
-      )}
-
-      {stuck.length > 0 && (
-        <View style={{ marginBottom: 22, maxWidth: wide ? 720 : undefined }}>
-          <Tap onPress={() => setShowStuck((v) => !v)} scaleTo={0.99} style={{ marginHorizontal: 20, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-            <Ionicons name="alert-circle-outline" size={18} color={C.sub} />
-            <Text style={[T.body, { flex: 1 }]}>{stuck.length} unavailable in TorBox</Text>
-            <Ionicons name={showStuck ? 'chevron-up' : 'chevron-down'} size={16} color={C.faint} />
-          </Tap>
-          {showStuck && stuck.map((b) => (
+          {showTorbox && stuck.map((b) => (
             <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center', opacity: 0.75 }}>
               <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
               <View style={{ flex: 1, gap: 3 }}>
@@ -554,53 +660,24 @@ export function LibraryScreen(props: {
             </Tap>
           ))}
         </View>
-      )}
-
-      {shelf.length > 8 && (
-        <View style={{ paddingHorizontal: 20, marginBottom: 14, maxWidth: 720 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, height: 54 }}>
-            <Ionicons name="search" size={20} color={C.faint} />
-            <Input value={query} onChangeText={setQuery} returnKeyType="search" accessibilityLabel="Search your library"
-              placeholder="Search your library" placeholderTextColor={C.faint}
-              style={{ flex: 1, color: C.text, fontSize: 16, marginLeft: 10 }} />
-            {query ? (
-              <Tap onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
-            ) : null}
-          </View>
-        </View>
-      )}
-
-      <ChipRow style={{ marginBottom: 18 }}>
-        {([['all', 'All'], ['listening', 'In progress'], ['new', 'Not started'], ['done', 'Finished']] as [Filter, string][]).map(([k, l]) => (
-          <Chip key={k} label={l} active={filter === k} onPress={() => setFilter(k)} />
-        ))}
-        {reviewSeason(Date.now()) ? <Chip label={`Your ${reviewYear(Date.now())}`} icon="sparkles" accessibilityLabel={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} /> : null}
-        <Chip label="Clips" icon="bookmarks-outline" onPress={() => setClipsOpen(true)} />
-        <StatsChip onPress={() => setStatsOpen(true)} />
-      </ChipRow>
+      ) : null}
     </>
   );
 
-  const empty = !loaded ? null : nothing ? (
+  const empty = !loaded ? null : nothing && !open ? (
     <Empty icon="headset-outline" title="Nothing on the shelf yet"
       body="Find a book in Discover, or add a magnet link with the + button. Anything with audio files in your TorBox shows up here."
       action={<Button label="Discover books" icon="search" onPress={props.goDiscover} />} />
-  ) : filter === 'done' ? (
-    finishedCount === 0 ? (
-      <Text style={[T.body, { textAlign: 'center', marginTop: 30 }]}>{q ? `Nothing matches “${q}”.` : 'No finished books yet.'}</Text>
-    ) : null
-  ) : shown.length === 0 ? (
-    <Text style={[T.body, { textAlign: 'center', marginTop: 30, paddingHorizontal: 32 }]}>{q ? `Nothing matches “${q}”.` : filter === 'new' ? 'Books you haven’t begun, and ones you save in Discover, show up here.' : 'Nothing here yet.'}</Text>
+  ) : q ? (
+    <Text style={[T.body, { textAlign: 'center', marginTop: 30, paddingHorizontal: 32 }]}>Nothing matches “{q}”.</Text>
+  ) : open && open !== 'hidden' ? (
+    <Text style={[T.body, { textAlign: 'center', marginTop: 30, paddingHorizontal: 32 }]}>Nothing on this shelf at the moment.</Text>
   ) : null;
 
-  const footer = loaded && !nothing && hiddenBooks.length > 0 ? (
-    <View style={{ marginTop: 28, maxWidth: wide ? 720 : undefined }}>
-      <Tap onPress={() => setShowHidden((v) => !v)} scaleTo={0.99} style={{ marginHorizontal: 20, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-        <Ionicons name="eye-off-outline" size={18} color={C.sub} />
-        <Text style={[T.body, { flex: 1 }]}>Hidden · {hiddenBooks.length}</Text>
-        <Ionicons name={showHidden ? 'chevron-up' : 'chevron-down'} size={16} color={C.faint} />
-      </Tap>
-      {showHidden && hiddenBooks.map((b) => (
+  const footer = open === 'hidden' ? (
+    <View style={{ maxWidth: wide ? 720 : undefined }}>
+      {hiddenBooks.length ? null : <Text style={[T.body, { textAlign: 'center', marginTop: 30 }]}>No hidden books.</Text>}
+      {hiddenBooks.map((b) => (
         <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
           <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
           <View style={{ flex: 1, gap: 3 }}>
@@ -619,13 +696,13 @@ export function LibraryScreen(props: {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       {/* numColumns is always 1: the rows themselves hold the N-card layout, so the list can carry
           headings and single-item finished rows without a column count fighting the grouping. */}
-      <Animated.FlatList onScroll={onScroll} scrollEventThrottle={16}
+      <Animated.FlatList key={open ?? 'home'} onScroll={onScroll} scrollEventThrottle={16}
         numColumns={1}
         data={rows}
-        // The rows only change with the filter/layout; the per-book metrics change with progress,
+        // The rows only change with the shelves/layout; the per-book metrics change with progress,
         // downloads and metadata, so tell the list to re-render its cells when those do.
         extraData={metrics}
-        keyExtractor={keyOf}
+        keyExtractor={rowKey}
         renderItem={renderRow}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
@@ -635,7 +712,18 @@ export function LibraryScreen(props: {
         contentContainerStyle={{ paddingTop: insets.top + (wide ? 28 : 12), paddingBottom: props.bottomPad + 24 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} colors={[C.accent]} progressBackgroundColor={C.elevated} />}
       />
-      <StickyBar y={y} title="Library" />
+      <StickyBar y={y} title={open === 'hidden' ? 'Hidden books' : open ? SHELF_NAMES[open] : 'Library'} />
+
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="Library">
+        <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+          <StatsButton onPress={() => { setMoreOpen(false); setStatsOpen(true); }} />
+          <Button kind="ghost" icon="bookmarks-outline" label="Clips" onPress={() => { setMoreOpen(false); setClipsOpen(true); }} />
+          {reviewSeason(Date.now()) ? <Button kind="ghost" icon="sparkles" label={`Your ${reviewYear(Date.now())} in review`} onPress={() => { setMoreOpen(false); setYearOpen(reviewYear(Date.now())); }} /> : null}
+          {hiddenBooks.length ? <Button kind="ghost" icon="eye-off-outline" label={`Hidden books · ${hiddenBooks.length}`} onPress={() => { setMoreOpen(false); goTo('hidden'); }} /> : null}
+          {/* There is no pulling down to refresh with a mouse. */}
+          {wide ? <Button kind="ghost" icon="refresh" label="Refresh" onPress={() => { setMoreOpen(false); refresh(); }} /> : null}
+        </View>
+      </Sheet>
 
       <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} />
 
@@ -649,6 +737,7 @@ export function LibraryScreen(props: {
               <Text style={T.small}>{(isReady(menu)
                 ? [chapterLabel(chapterList(menu).length), formatBytes(menu.size)]
                 : [isStuck(menu) ? menu.download_state : prepStatus(menu, Date.now()).text, formatBytes(menu.size)]).filter(Boolean).join(' · ')}</Text>
+              <AudioBadges name={menu.name} style={{ marginTop: 6 }} />
             </View>
             {!isReady(menu) && !isStuck(menu) && (
               <Button kind="ghost" icon="refresh" label="Try again" onPress={() => { const b = menu; setMenu(null); void retry(b); }} />
@@ -699,7 +788,7 @@ export function LibraryScreen(props: {
                 onPress={() => { const b = menu; setMenu(null); setBookHidden(b, false); toast('Moved back to library'); }} />
             ) : (
               <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
-                onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden, at the bottom of the library'); }} />
+                onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
             )}
             <Button kind="danger" icon="trash-outline" label="Remove from TorBox"
               onPress={async () => {
@@ -762,12 +851,35 @@ function HeroPlayPill({ bookId }: { bookId: number }) {
   );
 }
 
+/** One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options. */
+function ShelfCover({ title, uri, size, label, fraction, saved, download, onPress, onMenu }: {
+  title: string; uri?: string; size: number; label: string; fraction?: number; saved?: boolean; download?: DownloadBook;
+  onPress: () => void; onMenu?: () => void;
+}) {
+  const cover = isTV ? size - CARD_PAD * 2 : size;
+  return (
+    <Tap haptic onPress={onPress} onMenu={onMenu} accessibilityLabel={label} accessibilityHint={onMenu ? 'Long press for options' : undefined}
+      hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={{ width: size, padding: isTV ? CARD_PAD : 0 }}>
+      <View>
+        <Cover title={title} uri={uri} size={cover} radius={R.md} />
+        {saved ? (
+          <View style={{ position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="bookmark" size={12} color={C.accent} />
+          </View>
+        ) : null}
+        {Platform.OS !== 'web' && download && !isComplete(download) ? <DownloadMark rec={download} /> : null}
+      </View>
+      {fraction != null ? <View style={{ marginTop: 8 }}><Bar value={fraction} height={3} /></View> : null}
+    </Tap>
+  );
+}
+
 /** A book saved in Discover but not in TorBox yet: there is nothing to play, so it opens its details. */
 const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress }: {
   book: CatalogBook; col: number; index: number; tv: boolean; onPress: (b: CatalogBook) => void;
 }) {
   return (
-    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 8 }}>
+    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 18 }}>
       <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, 'saved, not in TorBox yet'].filter(Boolean).join(', ')}
         hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
@@ -804,15 +916,10 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
     </Tap>
   );
   return (
-    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 8 }}>
+    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 18 }}>
       <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={metric.label} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
-          {metric.finished && (
-            <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-              <Ionicons name="checkmark" size={12} color={C.good} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Done</Text>
-            </View>
-          )}
           {metric.playing && (
             <View style={{ position: 'absolute', bottom: 8, left: 8, backgroundColor: C.accent, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
               <Ionicons name="volume-high" size={12} color={C.accentInk} /><Text style={{ color: C.accentInk, fontSize: 11, fontWeight: '800' }}>Now playing</Text>
@@ -820,12 +927,8 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
           )}
           {Platform.OS !== 'web' && dl ? <DownloadMark rec={dl} /> : null}
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 2, marginTop: 10 }}>
-          <Text numberOfLines={2} style={[T.title, bookFont(14), { flex: 1 }]}>{metric.title}</Text>
-          {tv ? null : dots}
-        </View>
-        <AudioBadges name={book.name} style={{ marginTop: 6 }} />
-        {/* A TV's covers are small: beside the title the dots left it so little room that long words broke. */}
+        <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{metric.title}</Text>
+        {/* Elsewhere a long press or right-click opens the options; a remote gets a button to land on. */}
         {tv ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
             <Text numberOfLines={1} style={[T.small, { flex: 1 }]}>{metric.author}</Text>
@@ -833,7 +936,6 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
           </View>
         ) : metric.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{metric.author}</Text> : null}
         {metric.hasProgress && !metric.finished ? <View style={{ marginTop: 8 }}><Bar value={metric.fraction} height={3} /></View> : null}
-        {metric.leftSeconds != null ? <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>About {fmtApprox(metric.leftSeconds)} left</Text> : null}
       </Tap>
     </FadeIn>
   );

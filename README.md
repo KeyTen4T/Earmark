@@ -34,8 +34,8 @@ Several people can use the same TorBox key, each on their own device. Keep in mi
 
 ## Features
 
-- **Library**: every torrent in TorBox that contains audio, shown as a cover grid, with a "Continue listening" card, filters (in progress / not started / finished), and live progress for items TorBox is still preparing. Long-press a book (right-click on desktop) or use its ⋯ menu to edit its details, mark it finished, hide it, restart it or remove it from TorBox.
-- **Finished shelf**: the Finished filter lists what you've finished by year, with the date and your own half-star rating.
+- **Library**: every torrent in TorBox that contains audio, on three shelves (In progress, Want to listen, Finished) under a "Continue listening" card. A book moves along by itself as you start and finish it, and books saved in Discover wait under Want to listen. Tap a shelf's name to open it. One line shows what TorBox is still preparing. Long-press a book (right-click on desktop) to edit its details, mark it finished, hide it, restart it or remove it from TorBox.
+- **Finished shelf**: opening Finished lists what you've finished by year, with the date and your own half-star rating.
 - **Player**: a full-screen player with a draggable scrubber, skip buttons (intervals set in Settings), speed from 0.75× to 3×, a sleep timer (minutes or end of chapter) that fades out and helps you find your place if you fell asleep, and a chapter list. On a wide desktop window the chapters sit beside the player. The bottom mini player stays up while you browse. It plays in the background and shows lock-screen/notification controls.
 - **Resume**: your chapter and position are saved per book every few seconds and when you pause. On resume it rewinds 3 seconds.
 - **Discover**: browse a catalogue with ratings and reviews, or search all enabled sources in parallel. Results show the narrator where the source gives one, a **FULL CAST** mark for dramatised recordings, and **INSTANT** when TorBox already has them cached. One tap sends a result to TorBox. Cover and author are remembered for your library.

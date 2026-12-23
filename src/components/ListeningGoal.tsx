@@ -1,9 +1,9 @@
-// The weekly listening goal: the card at the top of Listening stats, and the Library chip that opens
-// the stats and carries the week's progress once a goal is set.
+// The weekly listening goal: the card at the top of Listening stats, and the Library menu's button that
+// opens the stats and carries the week's progress once a goal is set.
 import React, { useEffect, useState } from 'react';
 import { View, Text } from 'react-native';
 import { C, R, T } from '../theme';
-import { Bar, Button, Chip, IconButton } from './ui';
+import { Bar, Button, IconButton } from './ui';
 import { loadListeningGoal, loadListeningLog, saveListeningGoal } from '../storage';
 import { onListeningChange, onSyncApplied } from '../sync/events';
 import { DEFAULT_GOAL_HOURS, MAX_GOAL_HOURS, goalProgress } from '../listening-goal';
@@ -65,13 +65,10 @@ export function GoalCard() {
   );
 }
 
-/** The Library's way into the stats. It has its own state so progress redraws only this chip. */
-export function StatsChip({ onPress }: { onPress: () => void }) {
+/** The Library menu's way into the stats. It has its own state so progress redraws only this button. */
+export function StatsButton({ onPress }: { onPress: () => void }) {
   const { data } = useGoal();
   const p = data && goalProgress(data.log, data.hours, Date.now());
-  if (!p) return <Chip label="Listening stats" icon="stats-chart" onPress={onPress} />;
-  return (
-    <Chip label={p.met ? `${p.hours} h goal reached` : p.text} icon={p.met ? 'checkmark-circle' : 'flag'}
-      accessibilityLabel={`Listening stats. Weekly goal: ${p.text}`} onPress={onPress} />
-  );
+  return <Button kind="ghost" icon={p?.met ? 'checkmark-circle' : 'stats-chart'} onPress={onPress}
+    label={!p ? 'Listening stats' : `Listening stats · ${p.met ? `${p.hours} h goal reached` : p.text}`} />;
 }

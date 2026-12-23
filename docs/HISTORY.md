@@ -11,6 +11,18 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released, Library shelves** (23 Dec, branch `library-shelves`, on top of `bedtime-mode`). The user chose shelves from
+  three mockups, with "not started" and "want to listen" as one. Run in a browser at phone and desktop sizes with made-up
+  books; not on a phone or a TV.
+  - `src/library-shelves.ts` (pure): the shelf comes from the progress record alone, so nothing is filed. A saved book
+    is still hidden by `savedNotStarted` once its real copy is listed. It stays saved in Discover, so removing an
+    unfinished copy from TorBox brings it back under Want to listen.
+  - The shelves, an opened shelf and Hidden books are one screen (`open`), each with its own list (`key`). Back and Escape
+    return. A phone and a TV scroll a shelf sideways (15 covers, then "All N"); a desktop window shows one row that fits.
+  - Search covers every shelf at once, finished books included. Clips, stats, the year in review, Hidden books and (wide
+    screens) Refresh are in the page's ⋯ menu. A card's own ⋯ is only on a TV; elsewhere a long press or right-click.
+  - Fixed on the way: the page's title bar went missing in the October list rewrite, and with it the phone's only
+    button for adding a book.
 - **Not released, Bedtime mode** (23 Dec, branch `bedtime-mode`). The user chose "pick a spot" from a mockup (the other was
   answering "do you remember this?" to short snippets). Run in a browser with a made-up book and read-along, and on an
   emulated phone with the screen locked; not on a real phone or a TV.
