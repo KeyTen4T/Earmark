@@ -11,13 +11,14 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Not released, stars on the Finished shelf and putting a book back** (23 Dec, branch `set-aside`, asked for by the
-  user). Run in a browser with made-up books; the sync between two devices is only covered by tests.
+- **Current release: 1.3.32** (23 Dec): the entry below. Installed on the Pixel 7 just before the release, where it opened
+  without a crash. Never run on a real TV.
+- **1.3.32, stars on the Finished shelf and putting a book back** (23 Dec, asked for by the user). Run in a browser with made-up books; the sync between two devices is only covered by tests.
   - `src/set-aside.ts` (pure) keeps only the moment a book was put back, by info-hash, and leaves the progress alone. The
     book is under Want to listen while that moment is not older than its progress, so playing it on any device brings it
     back. Synced as the top-level key `setAside`, the later moment winning.
   - The player saves as it stops, so a book that is loaded is stopped first and the moment taken after.
-- **Current release: 1.3.31** (23 Dec): the Library as shelves, bedtime mode, the chapter bar and book strip, and the new
+- **1.3.31** (23 Dec): the Library as shelves, bedtime mode, the chapter bar and book strip, and the new
   chapter list (entries below). Installed on the Pixel 7, where it opened without a crash; the shelves and the fade
   were not looked at there before the release. The packaged desktop app was started. Never run on a real TV.
 - **1.3.31, Library shelves** (23 Dec). The user chose shelves from

@@ -9,12 +9,11 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.31** (versionCode 40): the Library as shelves (`src/library-shelves.ts`), a new chapter list with
+- **Current release: 1.3.32** (versionCode 41): stars under the covers on the Finished shelf, and "Move to Want to listen"
+  for a started book, with its place kept (`src/set-aside.ts`). 1.3.31, the same day: the Library as shelves (`src/library-shelves.ts`), a new chapter list with
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **Built, not released** (branch `set-aside`): your stars under the covers on the Finished shelf, and "Move to Want to
-  listen" for a started book, with its place kept (`src/set-aside.ts`). Tried in a browser only.
 - **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
@@ -24,6 +23,7 @@ completely free to run (no paid services; AI features use the user's own free ke
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- A book put back under Want to listen syncing between two real devices (1.3.32).
 - The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one), and the timer's fade and
   "Find my place" on a real phone with the screen locked.
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
