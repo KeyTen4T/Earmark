@@ -5,6 +5,7 @@
 // smaller file one person hands to another. Nothing that lives in secure storage is ever read here
 // (or written by the caller): see SECRET_KEYS.
 
+import { restampSetAside } from './set-aside';
 import { emptyDoc, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
 import { validateScraper, type ScraperDef } from './scrapers/engine';
 import { unionNarrators } from './narrators';
@@ -293,6 +294,7 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   out.hcLinks = stamp(device.hcLinks ?? {}, file.hcLinks ?? {});
   out.readElsewhere = stamp(device.readElsewhere ?? {}, file.readElsewhere ?? {});
   out.clips = stamp(device.clips ?? {}, file.clips ?? {});
+  out.setAside = restampSetAside(file.setAside ?? {}, file.progress, now);
   out.settings = { value: file.settings.value, updated: now };
   out.ebookSearch = { value: file.ebookSearch.value, updated: now };
   // The listening log has no tombstones and is additive by device, so Replace simply takes the file's.

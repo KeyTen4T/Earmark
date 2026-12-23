@@ -2,6 +2,7 @@
 // per-record last-write-wins merge. Deliberately free of React Native, Expo and fetch imports so
 // it runs under the plain Node test runner (test/sync.test.ts).
 
+import { mergeSetAside, parseSetAside, type SetAside } from '../set-aside';
 import type { ReadalongRecord } from '../readalong/anchors';
 import type { ReadElsewhere, ReadSource } from '../reading-history';
 import { clipFields, type Clip } from '../clips';
@@ -105,6 +106,8 @@ export type SyncDoc = {
   listeningHours: ListeningHours;
   /** The weekly listening goal in hours; a removed goal is 0 with a stamp. */
   listeningGoal: ListeningGoal;
+  /** When a started book was put back under Want to listen, by info-hash; the later moment wins. */
+  setAside: SetAside;
   [key: string]: unknown;
 };
 
@@ -113,7 +116,7 @@ export function emptyDoc(): SyncDoc {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
     settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
     hcLinks: {}, readElsewhere: {}, clips: {}, listening: {}, listeningEstimate: null, listeningHours: {},
-    listeningGoal: { ...NO_GOAL },
+    listeningGoal: { ...NO_GOAL }, setAside: {},
   };
 }
 
@@ -323,6 +326,7 @@ export function parseDoc(raw: unknown): SyncDoc {
   doc.listeningEstimate = parseListeningEstimate(raw.listeningEstimate);
   doc.listeningHours = parseListeningHours(raw.listeningHours);
   doc.listeningGoal = parseGoal(raw.listeningGoal);
+  doc.setAside = parseSetAside(raw.setAside);
   for (const key of Object.keys(raw)) if (!(key in doc)) doc[key] = raw[key];
   return doc;
 }
@@ -357,7 +361,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours', 'listeningGoal']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours', 'listeningGoal', 'setAside']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -377,6 +381,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.listeningEstimate = mergeListeningEstimates(a.listeningEstimate ?? null, b.listeningEstimate ?? null);
   out.listeningHours = mergeListeningHours(a.listeningHours ?? {}, b.listeningHours ?? {});
   out.listeningGoal = newerGoal(a.listeningGoal ?? NO_GOAL, b.listeningGoal ?? NO_GOAL);
+  out.setAside = mergeSetAside(a.setAside ?? {}, b.setAside ?? {});
 
   // Unknown top-level keys (a future version may add some) are preserved with a deterministic pick.
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {

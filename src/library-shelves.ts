@@ -1,6 +1,8 @@
 // Which Library shelf a book stands on, and in what order. Free of React Native and storage imports so the Node test
 // runner can exercise it (test/library-shelves.test.ts).
 
+import { isSetAside, type SetAside } from './set-aside';
+
 export type ShelfKey = 'listening' | 'new' | 'done';
 
 /** The parts of a progress record that decide the shelf. Structural, so a storage `Progress` can be passed unchanged. */
@@ -10,15 +12,20 @@ export const SHELF_NAMES: Record<ShelfKey, string> = { listening: 'In progress',
 
 /**
  * Every book on exactly one shelf, worked out from its progress alone, so playing or finishing a book moves it
- * without anything being filed. In progress has the last one played first; the others keep the order given.
+ * without anything being filed. A started book that was put back stands first under Want to listen until it is played
+ * again. In progress has the last one played first; the others keep the order given.
  */
-export function sortShelves<T extends { id: number }>(books: T[], progress: Record<string, ShelfProgress | undefined>): Record<ShelfKey, T[]> {
+export function sortShelves<T extends { id: number; hash?: string }>(books: T[], progress: Record<string, ShelfProgress | undefined>, setAside: SetAside = {}): Record<ShelfKey, T[]> {
+  const asideAt = (b: T) => setAside[b.hash?.toLowerCase() ?? ''];
+  const aside: T[] = [];
   const out: Record<ShelfKey, T[]> = { listening: [], new: [], done: [] };
   for (const b of books) {
     const p = progress[b.id];
-    out[!p ? 'new' : p.finished ? 'done' : 'listening'].push(b);
+    if (isSetAside(asideAt(b), p)) aside.push(b);
+    else out[!p ? 'new' : p.finished ? 'done' : 'listening'].push(b);
   }
   out.listening.sort((a, b) => progress[b.id]!.updated - progress[a.id]!.updated);
+  out.new.unshift(...aside.sort((a, b) => asideAt(b) - asideAt(a)));
   return out;
 }
 

@@ -17,6 +17,7 @@ import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { serial } from './write-queue';
+import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { addToShelf } from './series-books';
@@ -129,6 +130,20 @@ export async function removeProgress(ids: number[]) {
     for (const id of ids) delete all[String(id)];
     await setJSON('progress', all);
   });
+}
+
+// ---- Started books put back under Want to listen, by info-hash (see set-aside.ts) ----
+export const loadSetAside = async (): Promise<SetAside> => parseSetAside(await getJSON<unknown>('set_aside', {}));
+/** `lastPlayed` is the progress record's time, in case another device's clock runs ahead of this one's. */
+export async function setBookAside(hash: string, lastPlayed: number) {
+  await serial(async () => {
+    const all = await loadSetAside();
+    await setJSON('set_aside', { ...all, [hash.toLowerCase()]: Math.max(Date.now(), lastPlayed) });
+    emitLocalChange();
+  });
+}
+export async function applyRemoteSetAside(remote: SetAside) {
+  await serial(async () => { await setJSON('set_aside', mergeSetAside(await loadSetAside(), remote)); });
 }
 
 // ---- Offline downloads (device-local; deliberately absent from the sync document) ----

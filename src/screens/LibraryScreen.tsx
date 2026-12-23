@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, saveProgress, saveReadElsewhere, removeReadElsewhere, loadWishlist } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, loadProgress, saveProgress, saveReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -40,7 +40,8 @@ import { StatsButton } from '../components/ListeningGoal';
 import { ListeningStatsSheet } from './ListeningStats';
 import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
-import { Stars } from '../components/Stars';
+import { Stars, StarsShown } from '../components/Stars';
+import { isSetAside, type SetAside } from '../set-aside';
 
 /** A shelf opened to fill the screen, or the books hidden from the library. Null is the page with all the shelves. */
 type OpenShelf = ShelfKey | 'hidden' | null;
@@ -155,6 +156,14 @@ export function LibraryScreen(props: {
     const offs = [onLocalChange(load), onSyncApplied(load)];
     return () => offs.forEach((off) => off());
   }, []);
+  // Started books put back under Want to listen, here or on another device.
+  const [setAside, setSetAside] = useState<SetAside>({});
+  useEffect(() => {
+    const load = () => { void loadSetAside().then(setSetAside); };
+    load();
+    return onSyncApplied(load);
+  }, []);
+  const aside = useCallback((b: TBTorrent) => isSetAside(setAside[b.hash?.toLowerCase() ?? ''], progress[b.id]), [setAside, progress]);
   const isHidden = useCallback((b: TBTorrent) => hiddenHashes.includes(b.hash?.toLowerCase()), [hiddenHashes]);
   const setBookHidden = (b: TBTorrent, hide: boolean) => {
     const hash = b.hash?.toLowerCase();
@@ -219,6 +228,18 @@ export function LibraryScreen(props: {
     syncAfterProgress(true);
     void syncFinished(b.id, finished, b.hash);
     toast(finished ? 'Marked as finished' : 'Marked as not finished');
+  };
+
+  // Puts a started book back under Want to listen with its place kept. The player saves the position as it stops, so
+  // that comes first: a later save would count as playing it again.
+  const putBack = async (b: TBTorrent) => {
+    if (!b.hash) return;
+    if (player.book?.id === b.id) player.stop();
+    await setBookAside(b.hash, progress[b.id]?.updated ?? 0);
+    const [all, next] = await Promise.all([loadProgress(), loadSetAside()]);
+    props.onProgress(all);
+    setSetAside(next);
+    toast('Moved to Want to listen. Your place is kept');
   };
 
   // A tap on a star sets or clears the book's own rating. The local change is saved and shown at
@@ -306,10 +327,10 @@ export function LibraryScreen(props: {
 
   const hero = useMemo(() => {
     const byRecent = ready
-      .filter((b) => progress[b.id] && !progress[b.id].finished)
+      .filter((b) => progress[b.id] && !progress[b.id].finished && !aside(b))
       .sort((a, b) => progress[b.id].updated - progress[a.id].updated);
-    return ready.find((b) => b.id === props.lastBookId && !progress[b.id]?.finished) ?? byRecent[0];
-  }, [ready, progress, props.lastBookId]);
+    return ready.find((b) => b.id === props.lastBookId && !progress[b.id]?.finished && !aside(b)) ?? byRecent[0];
+  }, [ready, progress, props.lastBookId, aside]);
   const heroSizes = hero ? chapterList(hero).map((f) => f.size) : [];
   const heroLeft = hero && progress[hero.id] && !progress[hero.id].finished
     ? remainingBookSeconds(heroSizes, progress[hero.id].chapterIndex, progress[hero.id].position, progress[hero.id].duration, progress[hero.id].chapterCount)
@@ -324,8 +345,8 @@ export function LibraryScreen(props: {
   // The search narrows an open shelf, or every shelf at once; titles, authors and narrators all match.
   const q = query.trim();
   const shelves = useMemo(
-    () => sortShelves(q ? ready.filter((b) => matchesLibrarySearch(b.name, meta[b.hash?.toLowerCase()], q)) : ready, progress),
-    [ready, progress, meta, q],
+    () => sortShelves(q ? ready.filter((b) => matchesLibrarySearch(b.name, meta[b.hash?.toLowerCase()], q)) : ready, progress, setAside),
+    [ready, progress, meta, q, setAside],
   );
   const goneFinished = useMemo(
     () => finishedGoneBooks(meta, props.books.map((b) => b.hash ?? ''), hiddenHashes),
@@ -436,16 +457,17 @@ export function LibraryScreen(props: {
     if (x.kind === 'gone') {
       const show = () => setGoneMenu({ hash: x.hash, meta: x.meta });
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, 'finished, not in TorBox'].filter(Boolean).join(', ')} onPress={show} onMenu={show} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, 'finished, not in TorBox', ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} onPress={show} onMenu={show} />;
     }
     if (x.kind === 'elsewhere') {
       const show = () => setElsewhereMenu(x.entry);
       return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
-        label={[x.entry.title, x.entry.author, 'finished'].filter(Boolean).join(', ')} onPress={show} onMenu={show} />;
+        label={[x.entry.title, x.entry.author, 'finished', ratedText(x.entry.rating)].filter(Boolean).join(', ')} rating={x.entry.rating} onPress={show} onMenu={show} />;
     }
     const metric = metrics.get(x.book.id);
     if (!metric) return null;
-    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={metric.label} download={metric.download}
+    const rating = metric.finished ? m(x.book).rating : undefined;
+    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating)].filter(Boolean).join(', ')} rating={rating} download={metric.download}
       fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} onPress={() => openBook(x.book)} onMenu={() => setMenu(x.book)} />;
   };
 
@@ -754,6 +776,10 @@ export function LibraryScreen(props: {
             )}
             <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const b = menu; setMenu(null); setCoverFor(b); }} />
+            {isReady(menu) && !!menu.hash && progress[menu.id] && !progress[menu.id].finished && !aside(menu) && (
+              <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
+                onPress={() => { const b = menu; setMenu(null); void putBack(b); }} />
+            )}
             {isReady(menu) && player.book?.id !== menu.id && (
               progress[menu.id]?.finished ? (
                 <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
@@ -851,9 +877,11 @@ function HeroPlayPill({ bookId }: { bookId: number }) {
   );
 }
 
+const ratedText = (rating?: number) => (rating != null ? `rated ${rating} out of 5` : '');
+
 /** One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options. */
-function ShelfCover({ title, uri, size, label, fraction, saved, download, onPress, onMenu }: {
-  title: string; uri?: string; size: number; label: string; fraction?: number; saved?: boolean; download?: DownloadBook;
+function ShelfCover({ title, uri, size, label, fraction, rating, saved, download, onPress, onMenu }: {
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook;
   onPress: () => void; onMenu?: () => void;
 }) {
   const cover = isTV ? size - CARD_PAD * 2 : size;
@@ -870,6 +898,7 @@ function ShelfCover({ title, uri, size, label, fraction, saved, download, onPres
         {Platform.OS !== 'web' && download && !isComplete(download) ? <DownloadMark rec={download} /> : null}
       </View>
       {fraction != null ? <View style={{ marginTop: 8 }}><Bar value={fraction} height={3} /></View> : null}
+      {rating != null ? <View style={{ marginTop: 7 }}><StarsShown rating={rating} /></View> : null}
     </Tap>
   );
 }
