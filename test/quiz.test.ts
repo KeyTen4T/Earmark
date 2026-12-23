@@ -147,6 +147,10 @@ test('fileTitle drops the numbering of a series download', () => {
   assert.equal(fileTitle('Dune 02 - Dune Messiah'), 'Dune Messiah');
   assert.equal(fileTitle('Frank Herbert - Dune 2 - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
   assert.equal(fileTitle('1984'), '1984');
+  assert.equal(fileTitle('1969 - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
+  assert.equal(fileTitle('Frank Herbert - 1969 - Dune Messiah', 'Frank Herbert'), 'Dune Messiah');
+  assert.equal(fileTitle('1984 - George Orwell', 'George Orwell'), '1984');
+  assert.equal(fileTitle('1984 - George Orwell'), '1984');
 });
 
 test('pickEpub finds exactly this book, never a neighbour or a box set', () => {

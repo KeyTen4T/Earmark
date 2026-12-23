@@ -22,6 +22,8 @@ in the private `KeyTen4T/Earmark-private`.
   said "14 finished" while they were in chapter Thirteen (two opening sections count too); it now says "Finished up to
   Twelve". No place in the list beside names that carry their own number ("16 Fourteen"), nor the year before every
   title of a series. Only the look: `src/chapter-names.ts`.
+  - `fileTitle` read "1969 - Dune Messiah" as a book called "1969"; with the author known the year is now left out. A book
+    already on the Finished shelf under its year stays there under it.
 - **Built, not released: the story stops at your spot** (23 Dec, branch `finish-date-picker`, reported by the user: chapter 14 of
   Dune Messiah was told while they were in 13). Found by reading the code, not reproduced. A chapter told before was shown even when
   the spot was before it, and after a jump back the later spot counted. Now only chapters behind the spot show (`storyPlace` in

@@ -61,7 +61,10 @@ function nameParts(name: string, author: string): string[] {
   const bare = name.replace(/^\s*(?:(?:book|vol(?:ume)?\.?)\s*\d+(?:\.\d+)?\s*[-–—:._)]*|0\d+\s+|\d{1,3}\s*[-–—._)]+)\s*(?=\S)/i, '');
   const all = bare.split(/\s+[-–—]\s+/).map((p) => p.trim()).filter(Boolean);
   const others = all.filter((p) => plain(p) !== plain(author));
-  const parts = others.length ? others : all;
+  // "1969 - Dune Messiah": with the author known, a year before other parts is when it came out. Without, "1984 -
+  // George Orwell" looks just the same, so it stays.
+  const dated = author && others.length > 1 ? others.filter((p) => !/^[\[(]?(?:1[89]|20)\d\d[\])]?$/.test(p)) : others;
+  const parts = dated.length ? dated : others.length ? others : all;
   const unnumbered = parts.filter((p) => !/(?:^|\s)#?\d{1,2}$/.test(p));
   return unnumbered.length ? unnumbered : parts;
 }
