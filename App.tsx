@@ -6,7 +6,8 @@ import { View, AppState, BackHandler, Animated, Easing, Platform, Text, ScrollVi
 import { useLayout, applyDesktopStyles, DESKTOP_GUTTER } from './src/layout';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, T } from './src/theme';
+import { C, T, applyTheme, isDarkTheme } from './src/theme';
+import { useThemeVersion } from './src/use-theme';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components/ui';
@@ -22,7 +23,7 @@ import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
   getApiKey, clearApiKey, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadSettings, takeCorruptKeys,
   loadUpdateCheckedAt, saveUpdateCheckedAt, loadDismissedUpdate, saveDismissedUpdate, loadLastVersion, saveLastVersion,
-  loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany,
+  loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany, loadThemeName,
   Progress, BookMeta,
 } from './src/storage';
 import { fillOnlyMissing } from './src/meta-fill';
@@ -59,14 +60,18 @@ export default function App() {
   });
   const [token, setToken] = useState<string | null | undefined>(undefined);
   useEffect(() => { getApiKey().then((k) => setToken(k ?? null)); }, []);
+  // The look is set before the first screen draws, so it never flashes the default first.
+  const [themeReady, setThemeReady] = useState(false);
+  useEffect(() => { loadThemeName().then(applyTheme, () => {}).finally(() => setThemeReady(true)); }, []);
+  useThemeVersion();
   // Cross-device sync: read the stored GitHub token, then take a first look at the gist.
   useEffect(() => { void initSync().then(() => syncNow()); }, []);
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style={isDarkTheme() ? 'light' : 'dark'} />
       <View style={{ flex: 1, backgroundColor: C.bg }}>
-        {token === undefined || !(fontsLoaded || fontError) ? null : token === null ? (
+        {token === undefined || !themeReady || !(fontsLoaded || fontError) ? null : token === null ? (
           <SetupScreen onDone={setToken} />
         ) : (
           <PlayerProvider token={token}>
@@ -412,8 +417,12 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     return () => { w.removeEventListener?.('pointerdown', onPress, true); w.removeEventListener?.('keydown', onPress, true); };
   }, [player.touch]);
 
+  // A new theme redraws everything below Shell (its state, the library and the open tab, stays), because
+  // memoised cards would not redraw by themselves. The player's state lives above, in PlayerProvider.
+  const themeKey = useThemeVersion();
+
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>
+    <View key={themeKey} style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>
      <View style={{ flex: 1, flexDirection: 'row' }}>
       {wide ? <Sidebar tab={tab} onChange={setTab} onAdd={() => { setTab('library'); setAddRequest((n) => n + 1); }} /> : null}
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>

@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { Animated, Image, Platform, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { bgWash } from '../theme';
+import { bgWash, isDarkTheme } from '../theme';
+
+/** A light theme's veil is the page colour, so it has to be thicker for dark text to read on a dark cover. */
+const veil = (v: number) => bgWash(isDarkTheme() ? v : Math.min(0.92, v + 0.3));
 
 /** The picture is blurred at this size and then stretched, which costs next to nothing even on a TV. */
 const BASE = 64;
@@ -19,7 +22,7 @@ function Artwork({ uri, w, h, top, bottom }: { uri: string; w: number; h: number
         onLoad={() => Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start()}
         style={{ position: 'absolute', width: BASE, height: BASE, left: (w - BASE) / 2, top: (h - BASE) / 2,
           transform: [{ scaleX: (w / BASE) * OVERSCAN }, { scaleY: (h / BASE) * OVERSCAN }] }} />
-      <LinearGradient colors={[bgWash(top), bgWash(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[veil(top), veil(bottom)]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
     </Animated.View>
   );
 }

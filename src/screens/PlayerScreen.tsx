@@ -4,8 +4,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, hcWash } from '../theme';
+import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, hcWash, tint, isDarkTheme } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
+import { Ring, RiseNote, SlideText, useCalm } from '../components/motion';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -165,6 +166,31 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
+  // Motion (1.3.42): the player rises into place, a press of play sends out a ring, a skip says how far it went.
+  const calm = useCalm();
+  const rise = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!visible || calm) return;
+    rise.setValue(0);
+    Animated.spring(rise, { toValue: 1, speed: 14, bounciness: 4, useNativeDriver: true }).start();
+  }, [visible]);
+  const [playPress, setPlayPress] = useState(0);
+  const [skipNote, setSkipNote] = useState({ n: 0, dir: 1, total: 0, at: 0 });
+  const skipBy = (s: number) => {
+    p.skip(s);
+    const dir = s < 0 ? -1 : 1;
+    // Presses in quick succession add up: three taps say "+1:30".
+    setSkipNote((o) => {
+      const now = Date.now();
+      return { n: o.n + 1, dir, total: o.dir === dir && now - o.at < 1500 ? o.total + Math.abs(s) : Math.abs(s), at: now };
+    });
+  };
+  const skipText = `${skipNote.dir < 0 ? '−' : '+'}${skipNote.total < 60 ? `${skipNote.total} s` : fmtTime(skipNote.total)}`;
+  const skipRise = (dir: number) => (
+    <RiseNote trigger={skipNote.dir === dir ? skipNote.n : null} hold={500} style={{ position: 'absolute', top: -12, left: -20, right: -20, alignItems: 'center' }}>
+      <Text style={{ color: C.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{skipText}</Text>
+    </RiseNote>
+  );
   const [chaptersSignal, setChaptersSignal] = useState(0); // bumped to scroll the desktop pane to the current chapter
   const [hcLink, setHcLink] = useState<HcLink | null | undefined>(undefined);
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
@@ -512,10 +538,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <IconButton label="Close player" name="chevron-down" onPress={onClose} size={26} />
       <View style={{ alignItems: 'center', flex: 1 }}>
-        <Text style={[T.label, { color: 'rgba(255,255,255,0.65)' }]}>Now playing</Text>
-        <Text numberOfLines={1} style={{ color: C.text, fontWeight: '600', fontSize: 13, marginTop: 2 }}>
-          {p.fileName ? `${p.fileName} · ` : ''}Chapter {p.chapterIndex + 1} of {p.chapterCount}
-        </Text>
+        <Text style={[T.label, { color: tint(0.65) }]}>Now playing</Text>
+        <SlideText value={`${p.fileName ? `${p.fileName} · ` : ''}Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}
+          style={{ color: C.text, fontWeight: '600', fontSize: 13, marginTop: 2, textAlign: 'center' }} />
       </View>
       {/* The car-mode entry sits with the Chapters button on the phone header's right; the desktop
           bar has no car mode, so it stays a spacer to keep the two layouts' titles on the same line.
@@ -546,7 +571,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <Tap onPress={() => setSheet('hardcover')} scaleTo={0.9} style={{
             flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: R.pill,
-            backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? hcWash(0.22) : 'rgba(255,255,255,0.08)',
+            backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? hcWash(0.22) : tint(0.08),
             borderWidth: 1, borderColor: hcFailed ? C.danger : hcLink ? C.hc : C.line,
           }}>
             <Ionicons name={hcLink ? 'bookmarks' : 'bookmarks-outline'} size={14} color={hcFailed ? C.danger : hcLink ? C.hcIcon : C.sub} />
@@ -594,10 +619,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: dense ? 4 : compact ? 10 : 18, marginBottom: dense ? 8 : compact ? 14 : 26 }}>
         <IconButton label="Previous chapter" name="play-skip-back" size={compact ? 22 : 26} onPress={p.prevChapter} />
-        <Tap onPress={() => p.skip(-p.skipBack)} haptic scaleTo={0.8} hitSlop={8} accessibilityLabel={`Skip back ${p.skipBack} seconds`} style={{ padding: 8 }}>
-          <SkipIcon dir="back" seconds={p.skipBack} size={compact ? 28 : 34} />
-        </Tap>
-        <Tap onPress={p.toggle} haptic scaleTo={0.9} accessibilityLabel={t.playing ? 'Pause' : 'Play'} style={{ width: compact ? 60 : 84, height: compact ? 60 : 84, borderRadius: compact ? 30 : 42, overflow: 'hidden' }}>
+        <View>
+          <Tap onPress={() => skipBy(-p.skipBack)} haptic scaleTo={0.8} hitSlop={8} accessibilityLabel={`Skip back ${p.skipBack} seconds`} style={{ padding: 8 }}>
+            <SkipIcon dir="back" seconds={p.skipBack} size={compact ? 28 : 34} />
+          </Tap>
+          {skipRise(-1)}
+        </View>
+        <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <Ring trigger={playPress} size={compact ? 60 : 84} color={C.accent} />
+        <Tap onPress={() => { setPlayPress((n) => n + 1); p.toggle(); }} haptic scaleTo={0.9} accessibilityLabel={t.playing ? 'Pause' : 'Play'} style={{ width: compact ? 60 : 84, height: compact ? 60 : 84, borderRadius: compact ? 30 : 42, overflow: 'hidden' }}>
           <LinearGradient colors={[C.accent, C.accentDeep]} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             {t.loading || t.recovering ? <ActivityIndicator color={C.accentInk} size={compact ? 'small' : 'large'} /> : (
               <Pop on={t.playing} from={0.55}>
@@ -606,13 +636,26 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             )}
           </LinearGradient>
         </Tap>
-        <Tap onPress={() => p.skip(p.skipForward)} haptic scaleTo={0.8} hitSlop={8} accessibilityLabel={`Skip forward ${p.skipForward} seconds`} style={{ padding: 8 }}>
-          <SkipIcon dir="forward" seconds={p.skipForward} size={compact ? 28 : 34} />
-        </Tap>
+        </View>
+        <View>
+          <Tap onPress={() => skipBy(p.skipForward)} haptic scaleTo={0.8} hitSlop={8} accessibilityLabel={`Skip forward ${p.skipForward} seconds`} style={{ padding: 8 }}>
+            <SkipIcon dir="forward" seconds={p.skipForward} size={compact ? 28 : 34} />
+          </Tap>
+          {skipRise(1)}
+        </View>
         <IconButton label="Next chapter" name="play-skip-forward" size={compact ? 22 : 26} disabled={!p.hasNextChapter} onPress={p.nextChapter} />
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        {/* A saved clip: a filled bookmark and the time rise above the pills, then fade. */}
+        <RiseNote trigger={clip.saved?.id} style={{ position: 'absolute', bottom: 54, left: 0, right: 0, alignItems: 'center', zIndex: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, height: 34, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.accent }}>
+            <Ionicons name="bookmark" size={14} color={C.accent} />
+            <Text style={{ color: C.text, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+              Clip saved at {fmtTime(Math.max(0, (clip.saved?.position ?? 0) - span.start))}
+            </Text>
+          </View>
+        </RiseNote>
         <Pill icon="speedometer-outline" label={`${p.rate}×`} accessibilityLabel={`Playback speed, ${p.rate}×`} active={p.rate !== 1} onPress={() => setSheet('speed')} />
         <Pill icon="moon-outline" label={sleepLabel} accessibilityLabel={`Sleep timer, ${sleepLabel}`} active={!!p.sleep} onPress={() => setSheet('sleep')} />
         {/* The phone's Chapters button is in the header; a fifth pill would not fit here. */}
@@ -707,18 +750,22 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   );
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} animationType={calm ? 'slide' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
       {/* Any touch anywhere in the player is input for the immersive reading timer. This bubbling
           onTouchStart never takes the responder, so scrolling the text and pressing buttons work as
           usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
           that keeps the chrome hidden. */}
-      <View
-        style={{ flex: 1, backgroundColor: C.bg }}
+      <Animated.View
+        style={{ flex: 1, backgroundColor: C.bg, opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }), transform: [
+          { translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }) },
+          { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+        ] }}
         onTouchStart={onRootTouchStart}
       >
         {/* Darker behind the chapter list, and darkest behind the read-along text. */}
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
-          fallback={<LinearGradient colors={[c1 + 'AA', C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
+          fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
         <SafeAreaView edges={['top']} style={twoPane
@@ -809,6 +856,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />
         {/* The app's own toast host is drawn under this Modal. */}
         <ToastHost />
+      </Animated.View>
       </View>
     </Modal>
   );
@@ -831,7 +879,7 @@ function SurroundBadge({ active }: { active: boolean }) {
   }, [active]);
   if (!ac3) return null;
   return (
-    <View focusable={false} accessible={false} style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
+    <View focusable={false} accessible={false} style={{ backgroundColor: tint(0.08), borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
       <Text style={{ color: C.sub, fontSize: 10, fontWeight: '800', letterSpacing: 0.3 }}>Dolby Digital 5.1</Text>
     </View>
   );
@@ -841,7 +889,7 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
   return (
     <Tap onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected: !!active }} style={{
       flex: 1, height: 44, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
-      backgroundColor: active ? accentWash(0.15) : 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: active ? C.accent : 'transparent',
+      backgroundColor: active ? accentWash(0.15) : tint(0.07), borderWidth: 1, borderColor: active ? C.accent : 'transparent',
     }}>
       <Ionicons name={icon} size={15} color={active ? C.accent : C.sub} />
       <Text numberOfLines={1} style={{ color: active ? C.accent : C.text, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
@@ -943,7 +991,7 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
           const unfolded = files ? openFiles : open;
           return (
             <Tap onPress={() => (files ? setOpenFiles : setOpen)((v) => !v)} scaleTo={0.99} accessibilityLabel={files ? `${item.count} finished before this` : `Finished up to ${names[item.count - 1]}`} accessibilityState={{ expanded: unfolded }}
-              style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+              style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderTopWidth: 1, borderBottomWidth: 1, borderColor: tint(0.08) }}>
               <View style={{ width: 24, alignItems: 'center' }}><Ionicons name="checkmark" size={16} color={C.sub} /></View>
               {/* Not a count: "14 finished" reads as chapter 14. */}
               <Text numberOfLines={1} style={{ flex: 1, color: C.sub, fontWeight: '500', fontSize: 15 }}>{files ? `${item.count} before this` : `Finished up to ${names[item.count - 1]}`}</Text>

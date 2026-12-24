@@ -1,28 +1,80 @@
-export const C = {
-  bg: '#12100D',
-  surface: '#1B1713',
-  elevated: '#241F19',
-  hover: 'rgba(255,255,255,0.06)',
-  line: '#352D24',
-  text: '#F6EEDF',
-  sub: '#B8AC9A',
-  faint: '#857A6A',
-  accent: '#F2B25C',
-  accentDeep: '#E8834A',
-  accentInk: '#1A1205',
-  good: '#4ADE80',
-  danger: '#FF6B6B',
+// ---- Themes. Ember is the original look and the default. A theme is chosen per device (Settings → Look).
+// `C` is one object changed in place by applyTheme, so every style that reads C.x while it renders follows the
+// theme; App redraws the screens when it changes (subscribeTheme). Nothing may copy a colour out of C at load time.
+
+export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black';
+
+type Palette = {
+  bg: string; surface: string; elevated: string; hover: string; line: string; text: string; sub: string; faint: string;
+  accent: string; accentDeep: string; accentInk: string; good: string; danger: string;
   /** Hardcover's own colour, for what links to it: the border, the icon and the text on it. */
-  hc: '#7C5CFF',
-  hcIcon: '#B9A8FF',
-  hcText: '#D8CEFF',
+  hc: string; hcIcon: string; hcText: string;
+  /** The seek bar's handle. */
+  knob: string;
 };
+type Theme = { name: string; note: string; dark: boolean; colors: Palette };
+
+const HC_DARK = { hc: '#7C5CFF', hcIcon: '#B9A8FF', hcText: '#D8CEFF' };
+
+export const THEMES: Record<ThemeName, Theme> = {
+  ember: { name: 'Ember', note: 'Warm dark, amber accent', dark: true, colors: {
+    bg: '#12100D', surface: '#1B1713', elevated: '#241F19', hover: 'rgba(255,255,255,0.06)', line: '#352D24',
+    text: '#F6EEDF', sub: '#B8AC9A', faint: '#857A6A', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
+    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF' } },
+  midnight: { name: 'Midnight', note: 'Cool blue-black, sky accent', dark: true, colors: {
+    bg: '#0E1116', surface: '#161B22', elevated: '#1D232C', hover: 'rgba(255,255,255,0.06)', line: '#2A3240',
+    text: '#E8EDF4', sub: '#A3AFC0', faint: '#8A96A8', accent: '#7FB2E5', accentDeep: '#5A8FCC', accentInk: '#0A1420',
+    good: '#4ADE80', danger: '#FF7B7B', ...HC_DARK, knob: '#E8EDF4' } },
+  paper: { name: 'Paper', note: 'Light: cream page, clay accent', dark: false, colors: {
+    bg: '#F6F1E7', surface: '#FFFDF8', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#E2D8C6',
+    text: '#2A2118', sub: '#5E5244', faint: '#6F6252', accent: '#A94A22', accentDeep: '#8E3D1A', accentInk: '#FFFFFF',
+    good: '#1F7A43', danger: '#B3261E', hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0', knob: '#A94A22' } },
+  forest: { name: 'Forest', note: 'Deep green-grey, brass accent', dark: true, colors: {
+    bg: '#0F1411', surface: '#171E19', elevated: '#1E2620', hover: 'rgba(255,255,255,0.06)', line: '#2B362E',
+    text: '#EAF0E6', sub: '#A9B8A8', faint: '#8C9C8B', accent: '#C9B26B', accentDeep: '#A8924F', accentInk: '#16140A',
+    good: '#5EE08F', danger: '#FF7B7B', ...HC_DARK, knob: '#EAF0E6' } },
+  black: { name: 'True black', note: 'For OLED screens, saves battery', dark: true, colors: {
+    bg: '#000000', surface: '#0E0D0B', elevated: '#1A1714', hover: 'rgba(255,255,255,0.07)', line: '#26221C',
+    text: '#F6EEDF', sub: '#B8AC9A', faint: '#958A79', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
+    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF' } },
+};
+export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'paper', 'forest', 'black'];
+export const isThemeName = (v: unknown): v is ThemeName => typeof v === 'string' && v in THEMES;
+
+export const C: Palette = { ...THEMES.ember.colors };
+
+let current: ThemeName = 'ember';
+let version = 0;
+const listeners = new Set<() => void>();
+
+/** "#RRGGBB" as "r,g,b". */
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
 
 /** The accent and the background, see-through. */
-export const accentWash = (opacity: number) => `rgba(242,178,92,${opacity})`;
+export const accentWash = (opacity: number) => `rgba(${rgb(C.accent)},${opacity})`;
 /** Hardcover's colour, see-through. */
-export const hcWash = (opacity: number) => `rgba(124,92,255,${opacity})`;
-export const bgWash = (opacity: number) => `rgba(18,16,13,${opacity})`;
+export const hcWash = (opacity: number) => `rgba(${rgb(C.hc)},${opacity})`;
+export const bgWash = (opacity: number) => `rgba(${rgb(C.bg)},${opacity})`;
+/** A light veil on a dark theme, a dark one on a light theme: for pressed states, pill backgrounds and tracks. */
+export const tint = (opacity: number) => (THEMES[current].dark ? `rgba(255,255,255,${opacity})` : `rgba(0,0,0,${opacity * 0.9})`);
+
+export const themeName = () => current;
+export const isDarkTheme = () => THEMES[current].dark;
+/** Changes every time the theme does; a key on what must redraw. */
+export const themeVersion = () => version;
+
+export function applyTheme(name: ThemeName) {
+  if (!isThemeName(name)) return;
+  current = name;
+  Object.assign(C, THEMES[name].colors);
+  for (const k of Object.keys(T) as (keyof typeof T)[]) T[k].color = TEXT_COLOR[k]();
+  version++;
+  listeners.forEach((f) => f());
+}
+export function subscribeTheme(f: () => void) {
+  listeners.add(f);
+  return () => { listeners.delete(f); };
+}
 
 export const R = { sm: 8, md: 14, lg: 22, xl: 30, pill: 999 };
 
@@ -43,6 +95,10 @@ export const T = {
   body: { fontSize: 14, color: C.sub },
   small: { fontSize: 12, color: C.faint },
   label: { fontSize: 11, fontWeight: '700' as const, letterSpacing: 1.2, color: C.faint, textTransform: 'uppercase' as const },
+};
+/** Which palette colour each text style takes, for applyTheme. */
+const TEXT_COLOR: Record<keyof typeof T, () => string> = {
+  hero: () => C.text, h2: () => C.text, title: () => C.text, body: () => C.sub, small: () => C.faint, label: () => C.faint,
 };
 
 // Cover gradients for books with no artwork; picked deterministically from the title.

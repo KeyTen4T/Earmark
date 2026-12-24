@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C } from '../theme';
 import { Tap, type IconName } from './ui';
+import { PopLater } from './motion';
 
 const starName = (rating: number | undefined, n: number): IconName =>
   rating != null && rating >= n ? 'star' : rating != null && rating >= n - 0.5 ? 'star-half' : 'star-outline';
@@ -29,7 +30,10 @@ export function Stars({ rating, onRate }: { rating?: number; onRate: (star: numb
           <Tap key={n} onPress={(e) => { e.stopPropagation(); onRate(n); }} hitSlop={4} scaleTo={0.82}
             accessibilityLabel={`Rate ${n} star${n === 1 ? '' : 's'}`}
             style={{ width: 36, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={name} size={20} color={name === 'star-outline' ? C.faint : C.accent} />
+            {/* A new rating lights its stars one after another, left to right. */}
+            <PopLater trigger={name === 'star-outline' ? undefined : rating} delay={(n - 1) * 70}>
+              <Ionicons name={name} size={20} color={name === 'star-outline' ? C.faint : C.accent} />
+            </PopLater>
           </Tap>
         );
       })}

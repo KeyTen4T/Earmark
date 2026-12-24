@@ -4,7 +4,7 @@ import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtApprox, bookFont } from '../theme';
+import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, loadProgress, saveProgress, saveReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
@@ -57,7 +57,8 @@ const SHELF_MAX = 15;
 const CARD_PAD = 4;
 
 /** Secondary text on the Continue listening card, whose background can be any cover's colours. */
-const ON_COVER = 'rgba(255,255,255,0.78)';
+/** Text on the Continue card's blurred cover: light on a dark theme's dark veil, the theme's grey on a light one. */
+const onCover = () => (isDarkTheme() ? 'rgba(255,255,255,0.78)' : C.sub);
 
 type FinishedItem =
   | { kind: 'book'; book: TBTorrent; finishedAt?: number }
@@ -573,14 +574,14 @@ export function LibraryScreen(props: {
       {heroTime || heroChapter ? (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           <Text numberOfLines={1} style={[T.small, { color: C.text, fontWeight: '700', flexShrink: 0 }]}>{heroTime}</Text>
-          <Text numberOfLines={1} style={[T.small, { color: ON_COVER, flexShrink: 1 }]}>{heroChapter}</Text>
+          <Text numberOfLines={1} style={[T.small, { color: onCover(), flexShrink: 1 }]}>{heroChapter}</Text>
         </View>
       ) : null}
     </View>
   );
   const heroMenu = hero && (
     <Tap onPress={(e) => { e.stopPropagation(); setMenu(hero); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${titleOf(hero)}`} style={{ padding: 6 }}>
-      <Ionicons name="ellipsis-horizontal" size={20} color={ON_COVER} />
+      <Ionicons name="ellipsis-horizontal" size={20} color={onCover()} />
     </Tap>
   );
 
@@ -636,7 +637,7 @@ export function LibraryScreen(props: {
           accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
           style={{ borderRadius: R.xl, overflow: 'hidden' }}>
           <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
-            fallback={<LinearGradient colors={[paletteFor(titleOf(hero))[1], C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
+            fallback={<LinearGradient colors={[isDarkTheme() ? paletteFor(titleOf(hero))[1] : accentWash(0.22), C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
           {/* On a phone the cover is large and the progress has a row of its own. A desktop window and a TV are
               short, so there the progress sits beside a smaller cover, under the title. */}
           <View style={{ padding: wide ? 18 : 16, gap: 14 }}>
@@ -645,7 +646,7 @@ export function LibraryScreen(props: {
               <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                 <View style={wide ? { paddingRight: 28 } : undefined}>
                   <Text numberOfLines={wide ? 2 : 3} style={[T.h2, bookFont(wide ? 20 : 19)]}>{titleOf(hero)}</Text>
-                  {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 3, color: ON_COVER }]}>{authorOf(hero)}</Text> : null}
+                  {authorOf(hero) ? <Text numberOfLines={1} style={[T.body, { marginTop: 3, color: onCover() }]}>{authorOf(hero)}</Text> : null}
                   <AudioBadges name={hero.name} style={{ marginTop: 6 }} />
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>

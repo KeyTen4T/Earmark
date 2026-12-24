@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T } from '../theme';
+import { C, R, T, THEMES, THEME_ORDER, applyTheme, themeName } from '../theme';
 import app from '../../app.json';
 import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
@@ -18,6 +18,7 @@ import {
   setReadalongServerToken, clearReadalongServer,
   loadEbookSearchUrl, saveEbookSearchUrl,
   saveDismissedUpdate, loadRemovedReadElsewhere,
+  saveThemeName,
 } from '../storage';
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
@@ -265,6 +266,10 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: bottomPad + 24, paddingHorizontal: 20, maxWidth: 720 }}>
         <HeroHeader y={y} label="Make it yours" title="Settings" style={{ marginBottom: 22 }} />
+
+        <Section title="Look">
+          <ThemePicker />
+        </Section>
 
         <Section title="Sources" action={<Tap onPress={() => setFormatOpen(true)}><Text style={{ color: C.accent, fontWeight: '700' }}>Format guide</Text></Tap>}>
           {all.map((s, i) => {
@@ -912,6 +917,34 @@ function relativeTime(ms: number, now = Date.now()) {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
+}
+
+/** The five looks, each card drawn in its own colours. A choice applies at once and is kept on this device only. */
+function ThemePicker() {
+  const now = themeName();
+  return (
+    <View style={{ padding: 14, gap: 10 }}>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {THEME_ORDER.map((n) => {
+          const t = THEMES[n];
+          const active = n === now;
+          return (
+            <Tap key={n} scaleTo={0.97} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${t.name}: ${t.note}`}
+              onPress={() => { if (n !== now) { applyTheme(n); void saveThemeName(n); } }}
+              style={{ width: 104, padding: 10, gap: 8, borderRadius: R.md, backgroundColor: t.colors.bg, borderWidth: 2, borderColor: active ? C.accent : t.colors.line }}>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                {[t.colors.surface, t.colors.accent, t.colors.text].map((c, i) => (
+                  <View key={i} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c, borderWidth: 1, borderColor: t.colors.line }} />
+                ))}
+              </View>
+              <Text numberOfLines={1} style={{ color: t.colors.text, fontWeight: '700', fontSize: 13 }}>{t.name}</Text>
+            </Tap>
+          );
+        })}
+      </View>
+      <Text style={T.small}>{THEMES[now].note}. Kept on this device only.</Text>
+    </View>
+  );
 }
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {

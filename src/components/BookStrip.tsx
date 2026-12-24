@@ -2,7 +2,7 @@
 // seeking is the chapter bar's job, so a stray touch here can't lose your place.
 import React, { memo, useMemo, useRef } from 'react';
 import { View, Text } from 'react-native';
-import { C, T, fmtApprox, pct } from '../theme';
+import { C, T, fmtApprox, pct, tint } from '../theme';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { remainingBookSeconds, sizeWeightedFraction } from '../book-math';
 import { embeddedLengths, secondsPerByte, stripWeights } from '../chapter-names';
@@ -37,7 +37,7 @@ export function useChapterLengths(): { chapters: (number | null)[]; files: (numb
 
 const Piece = memo(function Piece({ weight, fill }: { weight: number; fill: number }) {
   return (
-    <View style={{ flexGrow: weight, flexShrink: 1, flexBasis: 0, minWidth: 2, height: 4, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' }}>
+    <View style={{ flexGrow: weight, flexShrink: 1, flexBasis: 0, minWidth: 2, height: 4, borderRadius: 1, backgroundColor: tint(0.18), overflow: 'hidden' }}>
       {fill > 0 ? <View style={{ width: pct(fill), height: '100%', backgroundColor: C.accent }} /> : null}
     </View>
   );

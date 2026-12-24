@@ -18,6 +18,7 @@ import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening
 import { sizeWeightedFraction } from './book-math';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
+import { isThemeName, type ThemeName } from './theme';
 import { serial } from './write-queue';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
@@ -830,6 +831,13 @@ export async function migrateRemoteBuiltins(): Promise<ScraperDef[]> {
     return merged;
   });
 }
+
+// ---- The look (device-local: a phone and a TV in different rooms may want different ones) ----
+export const loadThemeName = async (): Promise<ThemeName> => {
+  const v = await getJSON<unknown>('theme', 'ember');
+  return isThemeName(v) ? v : 'ember';
+};
+export const saveThemeName = (name: ThemeName) => setJSON('theme', name);
 
 // ---- Misc settings ----
 // seekStep: seconds the seek bar moves per Left/Right press of a TV remote. Device-local, like

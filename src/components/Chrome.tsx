@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Animated, useWindowDimensions, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, pct, bookFont, accentWash, bgWash } from '../theme';
+import { C, R, T, pct, bookFont, accentWash, bgWash, tint } from '../theme';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
 import { useChapterSpan } from './BookStrip';
@@ -87,7 +87,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
           </Pop>
         </Tap>
       </View>
-      <View style={{ height: 2, backgroundColor: 'rgba(255,255,255,0.08)' }}>
+      <View style={{ height: 2, backgroundColor: tint(0.08) }}>
         <View style={{ height: 2, width: pct(frac), backgroundColor: C.accent }} />
       </View>
     </Tap>

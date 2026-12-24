@@ -16,6 +16,7 @@ import type { TBTorrent } from '../torbox';
 import { CoverBackdrop } from './CoverBackdrop';
 import { ClipsSheet } from './ClipsSheet';
 import { Stars } from './Stars';
+import { Lift } from './motion';
 import { Button, Cover, FadeIn, IconButton, Tap } from './ui';
 
 export function useEnding(): Ending | null {
@@ -81,7 +82,7 @@ export function EndingPage({ ending, library, metaOf, onPlaying, onMeta, onLibra
           <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 28, gap: 22, width: '100%', maxWidth: 560, alignSelf: 'center', flexGrow: 1, justifyContent: wide ? 'center' : undefined }}>
             <FadeIn>
               <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
-                <Cover title={ending.title} uri={ending.cover} size={112} />
+                <Lift><Cover title={ending.title} uri={ending.cover} size={112} /></Lift>
                 <View style={{ flex: 1 }}>
                   <Text style={T.body}>You finished</Text>
                   <Text accessibilityRole="header" numberOfLines={3} style={[bookFont(24), { color: C.text }]}>{ending.title}</Text>

@@ -79,7 +79,9 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a
-  bold weight. Take colours from `C`, `accentWash` and `bgWash`, never typed in. Fade pictures in with `FadeInImage`.
+  bold weight. Take colours from `C`, `accentWash`, `bgWash` and `tint`, never typed in, and read them while rendering: themes
+  change `C` in place, so a colour copied out at load time stays in the old theme. Motion goes through
+  `src/components/motion.tsx` (still on a TV and with reduced motion). Fade pictures in with `FadeInImage`.
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.
 - **Toasts** show above the player (it mounts its own `ToastHost`), but not above a `Sheet` open on top of it:

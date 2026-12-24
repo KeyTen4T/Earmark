@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { C, T, THEMES, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint } from '../src/theme';
+
+test('theme: Ember is the default and matches the original palette', () => {
+  assert.equal(themeName(), 'ember');
+  assert.equal(C.bg, '#12100D');
+  assert.equal(C.accent, '#F2B25C');
+  assert.equal(accentWash(0.15), 'rgba(242,178,92,0.15)');
+  assert.equal(bgWash(0.5), 'rgba(18,16,13,0.5)');
+});
+
+test('theme: applyTheme changes C and the text styles in place, and tells listeners', () => {
+  let heard = 0;
+  const off = subscribeTheme(() => { heard++; });
+  const v = themeVersion();
+  applyTheme('paper');
+  assert.equal(C.bg, THEMES.paper.colors.bg);
+  assert.equal(T.hero.color, THEMES.paper.colors.text);
+  assert.equal(T.small.color, THEMES.paper.colors.faint);
+  assert.equal(isDarkTheme(), false);
+  assert.equal(tint(0.1).startsWith('rgba(0,0,0,'), true);
+  assert.equal(accentWash(0.1), 'rgba(169,74,34,0.1)');
+  assert.equal(heard, 1);
+  assert.ok(themeVersion() > v);
+  off();
+  applyTheme('ember');
+  assert.equal(heard, 1);
+  assert.equal(tint(0.1), 'rgba(255,255,255,0.1)');
+  assert.equal(T.body.color, '#B8AC9A');
+});
+
+test('theme: unknown names are ignored, and every theme fills every colour', () => {
+  assert.equal(isThemeName('neon'), false);
+  applyTheme('neon' as any);
+  assert.equal(themeName(), 'ember');
+  const keys = Object.keys(THEMES.ember.colors).sort();
+  for (const n of THEME_ORDER) assert.deepEqual(Object.keys(THEMES[n].colors).sort(), keys, n);
+});

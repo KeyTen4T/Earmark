@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'react-native';
+import { Animated, View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, accentWash, fmtTime, pct } from '../theme';
+import { C, R, accentWash, fmtTime, pct, tint } from '../theme';
 import { Tap } from './ui';
 import { isTV } from '../layout';
+import { SlideText, useGlide } from './motion';
 
 type Props = {
   position: number; duration: number; onSeek: (s: number) => void;
@@ -84,13 +85,13 @@ function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label, ba
   return (
     <View>
       <View style={{ height: 32, justifyContent: 'center' }}>
-        <View style={{ height: focused ? 10 : 5, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+        <View style={{ height: focused ? 10 : 5, borderRadius: 5, backgroundColor: tint(0.14), overflow: 'hidden' }}>
           <View style={{ width: pct(f), height: '100%', backgroundColor: C.accent }} />
         </View>
         <Mark at={preview === null ? back?.mark : null} span={span} />
         <View style={{
           position: 'absolute', left: pct(f), marginLeft: focused ? -12 : -8, width: focused ? 24 : 16, height: focused ? 24 : 16, borderRadius: 12,
-          backgroundColor: '#fff', borderWidth: focused ? 3 : 0, borderColor: C.accent, elevation: 4,
+          backgroundColor: C.knob, borderWidth: focused ? 3 : 0, borderColor: C.accent, elevation: 4,
         }} />
         {refs.map((r, i) => (
           <View key={i} ref={r} focusable accessible={i === 0} importantForAccessibility={i === 0 ? 'yes' : 'no'}
@@ -126,8 +127,11 @@ const Back = ({ back }: { back: NonNullable<Props['back']> }) => (
   </View>
 );
 
+// The chapter's name slides to the next one when it changes.
 const Label = ({ text }: { text: string }) => (
-  <Text numberOfLines={1} style={{ flex: 1, textAlign: 'center', marginHorizontal: 10, color: C.text, fontSize: 12 }}>{text}</Text>
+  <View style={{ flex: 1, marginHorizontal: 10 }}>
+    <SlideText value={text} style={{ textAlign: 'center', color: C.text, fontSize: 12 }} />
+  </View>
 );
 
 function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: Props) {
@@ -155,17 +159,19 @@ function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: P
   const f = drag ?? (duration > 0 ? position / duration : 0);
   const span = drag !== null ? held.current.duration : duration;
   const shown = drag !== null ? drag * span : position;
+  // A skip glides there (more than 3 s at once); playback and a drag follow at once.
+  const g = useGlide(f, { jump: duration > 0 ? 3 / duration : 1, hold: drag !== null, stretch: start });
   return (
     <View>
       <View {...pan.panHandlers} focusable={false} accessible={!isTV} accessibilityRole="adjustable" accessibilityLabel="Position"
         accessibilityValue={{ min: 0, max: Math.round(span || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
         onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ height: 32, justifyContent: 'center' }}>
-        <View pointerEvents="none" style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
-          <View style={{ width: pct(f), height: '100%', backgroundColor: C.accent }} />
+        <View pointerEvents="none" style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: tint(0.14), overflow: 'hidden' }}>
+          <Animated.View style={{ width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }), height: '100%', backgroundColor: C.accent }} />
         </View>
         <Mark at={back?.mark} span={span} />
-        <View pointerEvents="none" style={{
-          position: 'absolute', left: f * width - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff',
+        <Animated.View pointerEvents="none" style={{
+          position: 'absolute', left: g.interpolate({ inputRange: [0, 1], outputRange: [-8, width - 8], extrapolate: 'clamp' }), width: 16, height: 16, borderRadius: 8, backgroundColor: C.knob,
           transform: [{ scale: drag !== null ? 1.3 : 1 }], shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 4,
         }} />
       </View>

@@ -3,7 +3,7 @@ import { Animated, Easing, PanResponder, Platform, ScrollView, Pressable, Pressa
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont } from '../theme';
+import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint } from '../theme';
 import { shouldAnimateProgress } from '../player/visibility';
 import { isTV, useLayout } from '../layout';
 import { useEscape } from '../escape';
@@ -19,7 +19,7 @@ export const tvFocusRing: ViewStyle = { outlineWidth: 3, outlineColor: C.text, o
  */
 // White, not the accent: half the buttons are the accent colour and an accent ring vanishes on them.
 function TVFocusRing({ radius }: { radius?: unknown }) {
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 3, borderColor: C.text, borderRadius: typeof radius === 'number' ? radius : 8, backgroundColor: 'rgba(255,255,255,0.08)' }]} />;
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 3, borderColor: C.text, borderRadius: typeof radius === 'number' ? radius : 8, backgroundColor: tint(0.08) }]} />;
 }
 
 /** A short buzz you can feel under your thumb: 'tick' for selections, 'bump' for something that happened. */
@@ -228,7 +228,7 @@ export function Cover({ title, uri, size, radius = R.md, style, accessible = fal
   );
 }
 
-export function Bar({ value, height = 4, color = C.accent, track = 'rgba(255,255,255,0.12)' }: { value: number; height?: number; color?: string; track?: string }) {
+export function Bar({ value, height = 4, color = C.accent, track = tint(0.12) }: { value: number; height?: number; color?: string; track?: string }) {
   // Fills from empty when it appears and glides to each new value. The playhead moves in tiny steps
   // every status tick, so only a real jump animates; anything smaller is set directly.
   const v = useRef(new Animated.Value(0)).current;
@@ -303,7 +303,7 @@ export function Chip({ label, active, onPress, icon, accessibilityLabel, disable
       <Tap disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected: !!active, disabled: !!disabled }} onPress={onPress} haptic hitSlop={5}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={{
         paddingHorizontal: 14, height: 34, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', gap: 6,
-        backgroundColor: lit ? 'rgba(255,255,255,0.18)' : active ? C.accent : C.elevated, borderWidth: 1, borderColor: active ? C.accent : C.line,
+        backgroundColor: lit ? tint(0.18) : active ? C.accent : C.elevated, borderWidth: 1, borderColor: active ? C.accent : C.line,
       }}>
         {loading ? <ActivityIndicator size="small" color={fg} /> : icon ? <Ionicons name={icon} size={13} color={fg} /> : null}
         <Text numberOfLines={1} style={{ color: fg, fontWeight: '700', fontSize: 13, maxWidth: 200 }}>{label}</Text>
@@ -333,7 +333,7 @@ export function AudioBadges({ name, style }: { name: string; style?: StyleProp<V
   return (
     <View focusable={false} accessible={false} style={[{ flexDirection: 'row', gap: 4, alignItems: 'center' }, style]}>
       {tags.map((t) => (
-        <View key={t} focusable={false} accessible={false} style={{ backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
+        <View key={t} focusable={false} accessible={false} style={{ backgroundColor: tint(0.08), borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingHorizontal: 6, paddingVertical: 1 }}>
           <Text style={{ color: C.sub, fontSize: 10, fontWeight: '800', letterSpacing: 0.3 }}>{t}</Text>
         </View>
       ))}
