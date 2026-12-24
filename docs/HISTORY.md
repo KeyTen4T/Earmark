@@ -11,7 +11,24 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.41** (24 Dec): the two entries below.
+- **Current release: 1.3.42** (24 Dec): themes and motion, the entry below.
+- **1.3.42, themes and motion** (24 Dec). Chosen by the user from a mockup canvas (all five themes, all six motions).
+  - Themes (`src/theme.ts`): Ember (the original, default), Midnight, Paper (light), Forest, True black. `C` is one
+    object that `applyTheme` changes in place, along with the colours in `T`; `accentWash`, `hcWash`, `bgWash` follow it and
+    `tint(o)` is a white veil on dark themes, a black one on Paper. App loads the choice before the first screen
+    (`loadThemeName`, device-local key `theme`) and Shell redraws everything under it on a change (`useThemeVersion`,
+    `src/use-theme.ts`, as its key). Each theme also names a seek-bar handle (`knob`) and switch knob (`thumb`). The
+    cover backdrop's veil is thicker on Paper; covers without artwork keep white titles on their gradient. Settings →
+    Look picks one. Tests: `test/theme.test.ts`.
+  - Motion (`src/components/motion.tsx`): a ring from the play button (`Ring`), the player rising into place on open
+    (its Modal now fades), chapter names sliding (`SlideText`, player header and the seek bar's label), "Clip saved at
+    m:ss" rising above the pills and "+30 s" above the skip buttons, adding up over quick taps (`RiseNote`), the seek bar
+    gliding on jumps over 3 s but not across a new chapter (`useGlide`), the cover lifting on the ending page (`Lift`) and
+    stars lighting one by one (`PopLater` in `Stars`). `useCalm` keeps all of it still on a TV and with reduced motion.
+  - Checked: typecheck and tests; in a browser with fake books, Paper on the Library, player and Settings, and each motion
+    by sampling its transforms as it ran. On the Pixel 7 the user saw Paper; its dark switch knobs and see-through tab bar
+    were fixed after that (tab bar now solid). Not seen: Midnight, Forest, True black anywhere but the picker; any motion
+    on a real phone; anything on a TV.
 - **1.3.41, phone calls pause the book** (24 Dec, reported by the user: in the car over Bluetooth, with Google Maps on
   screen, a call left Dune playing muted and it ran on two chapters). Checked on the Pixel 7 with a real call, watched
   over adb (`dumpsys audio`, `dumpsys media_session`): after a resume from the notification Earmark held focus (`GAIN`,

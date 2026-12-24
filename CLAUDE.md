@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (24 Dec 2026)
 
-- **Current release: 1.3.41** (versionCode 50): a phone call pauses the book (ExoPlayer owns audio focus, in the expo-audio
+- **Current release: 1.3.42** (versionCode 51): five themes picked per device (Settings → Look, `src/theme.ts`) and small
+  motions (`src/components/motion.tsx`). 1.3.41: a phone call pauses the book (ExoPlayer owns audio focus, in the expo-audio
   patch), plus the fixes from a bug and security check. 1.3.40: a progress bar above the read-along text while it is still building
   (`src/readalong/build-progress.ts`). 1.3.39: chapters for a file that is one "Book" of a volume, and such files play in
   Book order (`lookupNames`, `byBookNumber`). 1.3.38: "Read now" while a read-along is still building, and an old read-along no
@@ -23,7 +24,6 @@ read-along work.
   tidy names (`src/chapter-names.ts`, display only), seek bars that cover the current chapter plus a strip for the whole
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
-- **More UI ideas offered, not chosen yet** (the user picks from a mockup before anything is built): themes, more motion.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
@@ -41,6 +41,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
 - 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
+- 1.3.42's motions on a real phone, and the Midnight, Forest and True black themes on any device; none of it on a TV.
 - 1.3.41's call pause in the car (seen with a call on the phone alone). 1.3.40's progress bar on a phone, a TV or with the real read-along server, and for a build by the desktop's own tool:
   tried in a browser against a fake server only.
 - 1.3.39 on a phone or a TV: tried by the user on the desktop only.
