@@ -36,7 +36,15 @@ export function subscribeJob(listener: () => void): () => void {
 export const jobActive = (s: ReadalongJobState): boolean =>
   s.status === 'preparing' || s.status === 'downloading' || s.status === 'building';
 
-export const resetJob = () => set({ status: 'idle' });
+let book: string | null = null;
+/** The hash of the audiobook the current job is for, or null. */
+export const getJobBook = (): string | null => book;
+
+/** Back to idle; a new build passes the audiobook it is for. */
+export const resetJob = (forBook?: string) => {
+  book = forBook?.toLowerCase() ?? null;
+  set({ status: 'idle' });
+};
 export const preparing = (message: string) => set({ status: 'preparing', message });
 export const cancelled = () => set({ status: 'cancelled' });
 export const failed = (message: string) => set({ status: 'error', message });

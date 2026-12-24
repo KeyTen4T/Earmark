@@ -17,10 +17,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewToken } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, SERIF } from '../theme';
-import { Button, Tap } from './ui';
+import { Bar, Button, Tap } from './ui';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
 import { loadParagraphs, type ParagraphSource } from '../readalong/source';
+import { progressPercent, type BuildProgress } from '../readalong/build-progress';
 import { computeWindow, shouldRecentre, growWindow, type WindowRange } from '../readalong/window';
 
 const FOLLOW_RESUME_MS = 10_000;
@@ -41,13 +42,15 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
+export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
   fileId: number;
   /** Enough player state to estimate the current position between status updates. */
   clock: PositionClock;
+  /** How far the build of this book's read-along is, while one is running. */
+  build?: BuildProgress | null;
   onSeek: (seconds: number) => void;
   onManage?: () => void;
   /** "Who's this again?" for a paragraph, given the one being read: held, right-clicked, or the header button. */
@@ -108,6 +111,10 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
     return out;
   }, [source, win]);
 
+  // Each new part of a running build is a new record with more timing for the same words. Only a different
+  // EPUB reloads the text: a reload rebuilds the list, and the reader could lose their place.
+  const recordRef = useRef(record); recordRef.current = record;
+  const textKey = `${record.epub.hash}:${record.epub.fileId}:${record.epub.paragraphsSha1}`;
   const load = useCallback(() => {
     // A file that was never part of the build has no anchors: there is nothing to read along to, so
     // don't download the EPUB just to show the message.
@@ -123,7 +130,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
     lastOffset.current = -1;
     prependFrom.current = null;
     growLock.current = false;
-    loadParagraphs(audioHash, record, () => { if (!cancelled) setPhase('downloading'); })
+    loadParagraphs(audioHash, recordRef.current, () => { if (!cancelled) setPhase('downloading'); })
       .then((s) => { if (!cancelled) { setSource(s); setPhase('ready'); } })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -132,7 +139,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
         setPhase('error');
       });
     return () => { cancelled = true; };
-  }, [audioHash, record, hasAnchors]);
+  }, [audioHash, textKey, hasAnchors]);
 
   useEffect(() => {
     const cancel = load();
@@ -448,6 +455,19 @@ export function ReadalongView({ audioHash, record, fileId, clock, onSeek, onMana
           </View>
         </View>
       )}
+
+      {!chromeHidden && build ? (
+        <View accessible accessibilityLabel={build.value == null ? build.label : `${build.label}, ${progressPercent(build.value)}`}
+          style={{ gap: 6, paddingBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text numberOfLines={1} style={[T.small, { flex: 1, color: C.sub }]}>{build.label}</Text>
+            {build.value == null ? null : (
+              <Text style={[T.small, { color: C.sub, fontVariant: ['tabular-nums'] }]}>{progressPercent(build.value)}</Text>
+            )}
+          </View>
+          {build.value == null ? null : <Bar value={build.value} height={4} />}
+        </View>
+      ) : null}
 
       {!chromeHidden && phase === 'ready' && source && !source.sha1Ok ? (
         <View style={{

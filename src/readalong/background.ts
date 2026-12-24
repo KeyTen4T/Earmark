@@ -69,16 +69,17 @@ export async function checkPendingForBook(hash: string): Promise<void> {
 }
 
 /**
- * One 60 s tick of the partial poll for a book: fetch and store a fresh partial when the server has
+ * One tick of the partial poll for a book: fetch and store a fresh partial when the server has
  * advanced past the last one we saved. Returns whether to keep polling and the `partialDone` now
- * recorded (so the caller can chain the next timeout). Never throws; offline/error just retries on
+ * recorded (so the caller can chain the next timeout), plus the job itself for the progress bar
+ * (absent when there is none or the server could not be reached). Never throws; offline/error just retries on
  * the next tick.
  */
 export async function checkPartialForBook(
   hash: string,
   lastPartialDone: number,
   onPartial?: (record: ReadalongRecord) => void,
-): Promise<{ hadJob: boolean; running: boolean; partialDone: number }> {
+): Promise<{ hadJob: boolean; running: boolean; partialDone: number; job?: ServerJob }> {
   const key = hash.toLowerCase();
   const all = await loadPendingJobs();
   const entry = all[key];
@@ -91,19 +92,19 @@ export async function checkPartialForBook(
     return { hadJob: true, running: true, partialDone: lastPartialDone }; // offline: retry next tick
   }
   if (!partialShouldFetch(job, lastPartialDone)) {
-    return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone };
+    return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone, job };
   }
 
   let partial;
   try {
     partial = await getJobPartial(entry.jobId);
   } catch {
-    return { hadJob: true, running: true, partialDone: lastPartialDone };
+    return { hadJob: true, running: true, partialDone: lastPartialDone, job };
   }
-  if (!partial) return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone };
+  if (!partial) return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone, job };
 
   await saveReadalongPartial(key, partial);
   notifyPartial(key, partial);
   onPartial?.(partial);
-  return { hadJob: true, running: jobRunning(job.status), partialDone: job.partialDone };
+  return { hadJob: true, running: jobRunning(job.status), partialDone: job.partialDone, job };
 }

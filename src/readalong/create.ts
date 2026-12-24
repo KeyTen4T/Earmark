@@ -224,7 +224,7 @@ export async function submitServerBuild(
 ): Promise<string> {
   const run = ++currentRun;
   const check = () => stopIfCancelled(run);
-  job.resetJob();
+  job.resetJob(book.hash);
   try {
     const { torrent, file } = await ensureEpubInTorbox(candidate, check);
 
@@ -268,7 +268,7 @@ export async function runReadalong(
   start?: { fileId: number; seconds: number },
 ): Promise<ReadalongRecord> {
   const run = ++currentRun;
-  job.resetJob();
+  job.resetJob(book.hash);
   try {
     const { torrent, file } = await ensureEpubInTorbox(candidate, () => stopIfCancelled(run));
     return await buildReadalong(book, fileIds, torrent, file, start);

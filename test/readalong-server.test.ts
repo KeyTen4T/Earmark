@@ -9,6 +9,7 @@ import {
   addPending, clearPending, pendingFor, pendingOutcome, partialShouldFetch, type PendingJobs,
 } from '../src/readalong/pending';
 import type { ReadalongRecord } from '../src/readalong/anchors';
+import { buildProgress, progressPercent, serverState } from '../src/readalong/build-progress';
 
 // --------------------------------------------------------------------------------------
 // URL joining
@@ -196,4 +197,21 @@ test('chooseBuildPath prefers local, then a server, then nothing', () => {
   assert.equal(chooseBuildPath(true, false), 'local');
   assert.equal(chooseBuildPath(false, true), 'server');
   assert.equal(chooseBuildPath(false, false), 'none');
+});
+
+test('the reader shows how far a running build is, and nothing once it ends', () => {
+  const at = (over: object) => buildProgress(serverState(validateJob({ id: 'a', status: 'building', ...over })));
+  assert.deepEqual(at({ done: 30, total: 120 }), { label: 'Building the read-along', value: 0.25 });
+  assert.equal(at({ done: 0, total: 0 })?.value, null); // nothing to measure yet
+  assert.equal(at({ done: 9, total: 8 })?.value, 1);
+  assert.equal(at({ status: 'downloading', bytes: 5, bytesTotal: 10 })?.value, 0.5);
+  assert.deepEqual(at({ status: 'queued', position: 3 }), { label: 'Queued on the server (position 3)…', value: null });
+  for (const status of ['failed', 'cancelled']) assert.equal(at({ status }), null);
+  assert.equal(at({ status: 'done', record }), null);
+});
+
+test('the build percentage rounds down, so 100% means finished', () => {
+  assert.equal(progressPercent(0.999), '99%');
+  assert.equal(progressPercent(0.29), '29%');
+  assert.equal(progressPercent(1), '100%');
 });

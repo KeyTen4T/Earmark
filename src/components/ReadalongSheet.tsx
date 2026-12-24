@@ -29,6 +29,7 @@ import {
 } from '../readalong/server';
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
 import { pendingError, clearPendingError } from '../readalong/background';
+import { serverState } from '../readalong/build-progress';
 
 /** Subscribes to the shared build job (in ReadalongSheet.tsx so job.ts stays React-free). */
 export function useReadalongJob(): ReadalongJobState {
@@ -446,25 +447,6 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
 
 function anchorCount(record: ReadalongRecord): number {
   return record.files.reduce((n, f) => n + f.anchors.length, 0);
-}
-
-/** Map a server job to the sheet's progress state vocabulary. */
-function serverState(job: ServerJob): ReadalongJobState {
-  switch (job.status) {
-    case 'queued':
-    case 'running':
-      return { status: 'preparing', message: job.position > 1 ? `Queued on the server (position ${job.position})…` : 'Queued on the server…' };
-    case 'downloading':
-      return { status: 'downloading', bytes: job.bytes, total: job.bytesTotal };
-    case 'building':
-      return { status: 'building', done: job.done, total: job.total };
-    case 'done':
-      return { status: 'done', matched: job.matched, total: job.total };
-    case 'failed':
-      return { status: 'error', message: job.error || 'The read-along build failed on the server.' };
-    case 'cancelled':
-      return { status: 'cancelled' };
-  }
 }
 
 function Choice({ title, sub, selected, onPress }: { title: string; sub: string; selected: boolean; onPress: () => void }) {

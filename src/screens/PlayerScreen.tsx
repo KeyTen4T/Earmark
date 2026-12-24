@@ -46,7 +46,8 @@ import { readalongBridge } from '../readalong/desktop';
 import { serverConfigured } from '../readalong/server';
 import { checkPendingForBook, checkPartialForBook } from '../readalong/background';
 import { onPartial } from '../readalong/partials';
-import { jobActive } from '../readalong/job';
+import { getJobBook, jobActive } from '../readalong/job';
+import { buildProgress, serverState, type BuildProgress } from '../readalong/build-progress';
 import { subscribeSyncStatus } from '../sync';
 import { useLayout, isTV } from '../layout';
 import { outputMode } from '../surround';
@@ -177,7 +178,16 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     setReadalongRecord((prev) => (prev && r && JSON.stringify(prev) === JSON.stringify(r) ? prev : r));
   // A piece of a running build: it must not push out a finished record that already covers it.
   const keepPartial = (r: ReadalongRecord) =>
-    setReadalongRecord((prev) => (prev && !prev.partial ? effectiveReadalong(prev, r) : r));
+    setReadalongRecord((prev) => {
+      const next = prev && !prev.partial ? effectiveReadalong(prev, r) : r;
+      return prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+    });
+  // How far the server is with this book's build, for the bar above the text.
+  const [serverBuild, setServerBuild] = useState<BuildProgress | null>(null);
+  const keepBuild = (b: BuildProgress | null) =>
+    setServerBuild((prev) => (prev?.label === b?.label && prev?.value === b?.value ? prev : b));
+  const textOnScreen = useRef(false); // the poll runs faster while the bar can be seen
+  const pollBuild = useRef<() => void>(() => {});
   const [artBox, setArtBox] = useState(0); // height left for the cover, measured below
   const [showText, setShowText] = useState(false);
   const [carMode, setCarMode] = useState(false);
@@ -268,6 +278,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   useEffect(() => { // the saved record drives the Read pill / text view (a phone has no desktop bridge)
     if (!p.book) return;
     setReadalongRecord(null);
+    setServerBuild(null);
     setShowText(false);
   }, [p.book?.hash]);
 
@@ -310,9 +321,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     loadReadalongEffective(p.book.hash).then((r) => keepRecord(r), () => {});
   }, [readalongJob.status, p.book?.hash]);
 
-  // While the player is visible, poll a pending server job's partial once a minute so a long build
-  // shows its progress as the text arrives, not only when it finishes. When the job finishes the
-  // same tick picks up the final record (and stops polling).
+  // While the player is visible, poll a pending server job (every 15 s with the text on screen, else
+  // once a minute) so a long build shows its progress as the text arrives, not only when it finishes.
+  // When the job finishes the same tick picks up the final record.
   useEffect(() => {
     if (!p.book || !visible || !appActive) return;
     const hash = p.book.hash;
@@ -320,12 +331,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastPartialDone = 0;
     const tick = async () => {
+      timer = undefined;
       if (!alive || !appActive) return;
       const res = await checkPartialForBook(hash, lastPartialDone, (partial) => {
         if (alive) keepPartial(partial);
       });
       if (!alive) return;
       lastPartialDone = res.partialDone;
+      if (res.job) keepBuild(buildProgress(serverState(res.job)));
+      else if (!res.hadJob) keepBuild(null); // otherwise the server is out of reach: keep the last bar
       if (res.hadJob && !res.running) {
         await checkPendingForBook(hash).catch(() => {});
         loadReadalongEffective(hash).then((r) => { if (alive) keepRecord(r); }, () => {});
@@ -333,12 +347,16 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       }
       // Keep ticking even with no job: a build started from the sheet while this screen stays open
       // must still get its partials. Without a pending job a tick only reads local storage.
-      if (alive) timer = setTimeout(tick, 60_000);
+      if (alive) timer = setTimeout(tick, textOnScreen.current ? 15_000 : 60_000);
     };
     // Soon after opening, so text that is already waiting shows without a minute's delay.
     timer = setTimeout(tick, 3_000);
-    return () => { alive = false; if (timer) clearTimeout(timer); };
+    // Check at once instead of waiting for the timer. Without a timer a check is already under way.
+    pollBuild.current = () => { if (timer) { clearTimeout(timer); void tick(); } };
+    return () => { alive = false; pollBuild.current = () => {}; if (timer) clearTimeout(timer); };
   }, [p.book?.hash, visible, appActive]);
+
+  useEffect(() => { if (showText) pollBuild.current(); }, [showText]); // opening the text wants the bar now
 
   useEffect(() => { // a fresh partial (desktop build or server poll) updates the record live
     return onPartial((hash, partial) => {
@@ -384,6 +402,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // In the single column, reading puts the text above a compacted controls block. Never true in the
   // desktop two-pane split (that pane renders `controls(true)`, always full size).
   const reading = showText && !!readalongRecord;
+  textOnScreen.current = reading || showingText;
+  const localBuild = p.book && getJobBook() === p.book.hash.toLowerCase() ? buildProgress(readalongJob) : null;
   // Nobody touches the screen while reading along, so the phone would go to sleep mid-page. Only while the book
   // plays: a paused one left open lets the screen turn off as usual.
   const keepAwake = visible && (reading || showingText) && t.playing;
@@ -476,6 +496,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         recovering: t.recovering,
         seekPending: t.seekPending,
       }}
+      build={localBuild ?? serverBuild}
       onSeek={(seconds) => p.seek(readalongSeekTarget(raSeek, raModel, seconds))}
       onManage={(readalong || serverReady) ? () => setSheet('readalong') : undefined}
       onWho={(para, current) => { setWhoSpot({ fileId: p.chapters[p.index]?.id ?? -1, para, current }); setSheet('who'); }}
@@ -756,6 +777,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         <ReadalongSheet visible={sheet === 'readalong'} onClose={() => {
           setSheet(null);
+          pollBuild.current(); // a build may have been started or cancelled there
           if (p.book) loadReadalongEffective(p.book.hash).then((r) => keepRecord(r), () => {});
         }}
           book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt}
