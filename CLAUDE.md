@@ -50,8 +50,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - The new look on a real TV: checked in Electron and on an emulated TV with made-up books.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
-- The user says the read-along server is updated (23 Dec); its version is not confirmed. `/readalong/v1/health` must say
-  1.1.0, and the build sheet says so when the server is older. Steps under "Read-along server" in the history.
+- The read-along server runs 1.1.0 (`/readalong/v1/health` checked 24 Dec). Not yet seen with it: a real progressive
+  build reaching a phone or TV. Update steps under "Read-along server" in the history.
 
 ## Rules
 
