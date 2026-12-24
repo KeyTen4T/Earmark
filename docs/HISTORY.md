@@ -11,7 +11,14 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.39** (23 Dec): the entry below.
+- **Current release: 1.3.40** (23 Dec): the entry below.
+- **1.3.40, build progress in the reader** (23 Dec, asked for by the user). Run in a browser at both widths against a fake
+  server with made-up data; not on a phone, a TV, the real server, or with the desktop's own tool.
+  - `ReadalongView` shows a bar and a percentage above the text while this book's build runs (`src/readalong/build-progress.ts`,
+    shared with the build sheet). It hides with the other controls. The poll is every 15 s with the text on screen, else 60.
+    With the server out of reach the last figure stays. The local job now knows its book (`getJobBook`).
+  - A new part of a build no longer reloads the text: each one rebuilt the list, and could leave it at the top. Only a
+    different EPUB reloads it now (`textKey`).
 - **1.3.39, chapters for files that are part of a volume** (23 Dec, reported by the user: no chapters in a
   Lord of the Rings of six files, "The Two Towers Book 3" and so on, where Audible sells three volumes). All six found
   chapters in the live services, Book 1 with the file's own length and the others with Audible's. The user tried it on
