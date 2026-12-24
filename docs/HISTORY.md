@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.38** (23 Dec): the entry below.
-- **Not released yet, chapters for files that are part of a volume** (23 Dec, reported by the user: no chapters in a
+- **Current release: 1.3.39** (23 Dec): the entry below.
+- **1.3.39, chapters for files that are part of a volume** (23 Dec, reported by the user: no chapters in a
   Lord of the Rings of six files, "The Two Towers Book 3" and so on, where Audible sells three volumes). All six found
   chapters in the live services, Book 1 with the file's own length and the others with Audible's. The user tried it on
   the desktop: "looks great"; Book 6, whose estimated length is 39 min over Audible's, was not mentioned by name.

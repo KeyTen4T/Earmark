@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.38** (versionCode 47): "Read now" while a read-along is still building, and an old read-along no
+- **Current release: 1.3.39** (versionCode 48): chapters for a file that is one "Book" of a volume, and such files play in
+  Book order (`lookupNames`, `byBookNumber`). 1.3.38: "Read now" while a read-along is still building, and an old read-along no
   longer hides a new build (`effectiveReadalong` in `src/readalong/anchors.ts`). 1.3.37: chapters for British and full-cast editions, a clearer chapter list, and
   the story stops at the listener's spot. 1.3.36: "Back to …" after a jump (`src/player/jump.ts`), The story so far
   (`src/story.ts`), and picking or changing a finish date (`src/calendar.ts`). 1.3.35: "Earlier" no longer dates a book
@@ -38,6 +39,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
 - 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
+- 1.3.39 on a phone or a TV: tried by the user on the desktop only.
 - 1.3.37 on a phone: its fixes were tried on the desktop only.
 - Real chapters on a TV, and read from a downloaded book (`src/chapters/local.ts`).
 - The desktop updater's first real update (possible since 1.3.29).
