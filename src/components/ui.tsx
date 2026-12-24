@@ -451,8 +451,13 @@ export function Empty({ icon, title, body, action }: { icon: IconName; title: st
 }
 
 type ToastMessage = { text: string; kind: 'ok' | 'err'; onPress?: () => void };
-let toastSetter: ((m: ToastMessage | null) => void) | null = null;
-export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) => toastSetter?.({ text, kind, onPress });
+type ToastSetter = (m: ToastMessage | null) => void;
+/** Mounted hosts, newest last. The player is a Modal drawn above the app's own host, so it mounts a
+ * host of its own; while it is open that one shows the toasts, and the app's takes over again when
+ * it closes. */
+const toastSetters: ToastSetter[] = [];
+export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) =>
+  toastSetters[toastSetters.length - 1]?.({ text, kind, onPress });
 
 /** The app's yes/no confirmation: a native Alert on a phone, the window's own confirm on desktop. */
 export async function confirmAction(title: string, message: string, confirmLabel: string): Promise<boolean> {
@@ -468,7 +473,7 @@ export function ToastHost() {
   const y = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
   React.useEffect(() => {
-    toastSetter = (m) => {
+    const setter: ToastSetter = (m) => {
       setMsg(m);
       y.setValue(0);
       Animated.sequence([
@@ -477,7 +482,11 @@ export function ToastHost() {
         Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: true }),
       ]).start(() => setMsg(null));
     };
-    return () => { toastSetter = null; };
+    toastSetters.push(setter);
+    return () => {
+      const i = toastSetters.lastIndexOf(setter);
+      if (i >= 0) toastSetters.splice(i, 1);
+    };
   }, []);
   if (!msg) return null;
   const cardStyle = {

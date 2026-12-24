@@ -85,7 +85,7 @@ type PlayerTick = Pick<PlayerState, TickField>;
 /** The action functions: stable identities, so the stable context value never changes per tick. */
 type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goChapter' | 'pickChapter'
   | 'prevChapter' | 'nextChapter' | 'setRate' | 'setSleep' | 'setSkips' | 'setSeekStep' | 'setSurround' | 'stop'
-  | 'undoJump' | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying'>;
+  | 'undoJump' | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying' | 'positionNow'>;
 
 /**
  * Everything that is NOT a per-tick field, plus the actions and the chapter-derived values. The value
@@ -125,6 +125,8 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   updateMeta: (bookId: number, m: BookMeta) => void;
   /** Whether a book is loaded and playing, read on demand so a caller need not subscribe to ticks. */
   isPlaying: () => boolean;
+  /** The position in the current file, read on demand, for an action that needs it only when it runs. */
+  positionNow: () => number;
   displayTitle: string;
   chapterName: string;
   /** Readable names of all chapters, for display (see src/chapter-names.ts). */
@@ -1331,6 +1333,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     open, toggle, seek, skip, goChapter, undoJump, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
     setSkips, setSeekStep, setSurround, setRewindAfterPause, setSleepFade, sleepMore, touch, stop, updateMeta,
     isPlaying: () => st.current.playing,
+    positionNow: () => st.current.position,
   };
   const actions = useMemo(() => {
     const out: Record<string, unknown> = {};

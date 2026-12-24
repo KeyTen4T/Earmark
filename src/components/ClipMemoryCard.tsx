@@ -4,7 +4,7 @@ import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, fmtTime } from '../theme';
 import { FadeIn, IconButton, Tap } from './ui';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayer } from '../player/PlayerContext';
 import { clipHash, playClip } from '../clip-source';
 import { clipAge } from '../clip-memory';
 import { dismissClipMemory, onClips, todaysClip, type BookMeta } from '../storage';
@@ -12,13 +12,11 @@ import { onSyncApplied } from '../sync/events';
 import type { Clip } from '../clips';
 import type { TBTorrent } from '../torbox';
 
-/** On its own because it needs the position, which changes several times a second. */
 function PlayClip({ clip, book, meta, onPlay }: { clip: Clip; book: TBTorrent; meta: BookMeta; onPlay: (b: TBTorrent) => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
   const [missing, setMissing] = useState(false);
   const play = async () => {
-    if (await playClip(clip, book, meta, p, t.position)) onPlay(book);
+    if (await playClip(clip, book, meta, p, p.positionNow())) onPlay(book);
     else setMissing(true);
   };
   if (missing) return <Text style={T.small}>That part of the book is missing from the download.</Text>;

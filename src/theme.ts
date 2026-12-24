@@ -12,10 +12,16 @@ export const C = {
   accentInk: '#1A1205',
   good: '#4ADE80',
   danger: '#FF6B6B',
+  /** Hardcover's own colour, for what links to it: the border, the icon and the text on it. */
+  hc: '#7C5CFF',
+  hcIcon: '#B9A8FF',
+  hcText: '#D8CEFF',
 };
 
 /** The accent and the background, see-through. */
 export const accentWash = (opacity: number) => `rgba(242,178,92,${opacity})`;
+/** Hardcover's colour, see-through. */
+export const hcWash = (opacity: number) => `rgba(124,92,255,${opacity})`;
 export const bgWash = (opacity: number) => `rgba(18,16,13,${opacity})`;
 
 export const R = { sm: 8, md: 14, lg: 22, xl: 30, pill: 999 };

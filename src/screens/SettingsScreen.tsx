@@ -22,7 +22,7 @@ import {
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
-import { testServer, normalizeServerUrl } from '../readalong/server';
+import { testServer, normalizeServerUrl, insecureServerUrl } from '../readalong/server';
 import { isHttpUrl } from '../readalong/ebookSearch';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
@@ -293,12 +293,12 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
 
         <Section title="Tracking">
           <Row onPress={() => setHcOpen(true)}
-            left={<Badge icon="bookmarks" color="#7C5CFF" />}
+            left={<Badge icon="bookmarks" color={C.hc} />}
             title="Hardcover"
             sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
           <Row onPress={() => setHistoryOpen(true)}
-            left={<Badge icon="time-outline" color="#7C5CFF" />}
+            left={<Badge icon="time-outline" color={C.hc} />}
             title="Import reading history"
             sub="Books you finished elsewhere, for the Finished shelf"
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
@@ -753,6 +753,8 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
 
   const save = async () => {
     if (!url.trim()) { setResult({ kind: 'err', text: 'Enter the server URL first.' }); return; }
+    const insecure = insecureServerUrl(url);
+    if (insecure) { setResult({ kind: 'err', text: insecure }); return; }
     setBusy('save');
     try {
       await saveReadalongServerUrl(normalizeServerUrl(url));
@@ -767,6 +769,8 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
     const base = normalizeServerUrl(url);
     const tok = token.trim() || (hasToken ? (await getReadalongServerToken()) ?? '' : '');
     if (!base || !tok) { setResult({ kind: 'err', text: 'Enter both the URL and the token to test.' }); return; }
+    const insecure = insecureServerUrl(base);
+    if (insecure) { setResult({ kind: 'err', text: insecure }); return; }
     setBusy('test');
     setResult(null);
     try {

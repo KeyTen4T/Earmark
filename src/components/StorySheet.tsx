@@ -3,7 +3,7 @@ import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from '
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, bookFont } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayer } from '../player/PlayerContext';
 import { useReturnSpot } from './ClipsSheet';
 import { fillStory, loadStory, personTime, type StoryBook } from '../story-source';
 import { storyPlace, type ChapterStory, type StoryChapter } from '../story';
@@ -24,11 +24,10 @@ function Stop({ dim, children }: { dim?: boolean; children: React.ReactNode }) {
 /** What happened in each finished chapter, the latest first. The missing ones are written while this is open. */
 export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: () => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
   const { height } = useWindowDimensions();
   const clipReturn = useReturnSpot();
   const place = useRef((() => {
-    const { index, position } = storyPlace({ index: p.index, position: t.position }, p.jump?.offer ? p.jump : null, clipReturn);
+    const { index, position } = storyPlace({ index: p.index, position: p.positionNow() }, p.jump?.offer ? p.jump : null, clipReturn);
     return { fileId: p.chapters[index]?.id ?? -1, position };
   })());
   const [story, setStory] = useState<StoryBook | null | undefined>(undefined);

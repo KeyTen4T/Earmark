@@ -3,7 +3,7 @@ import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from '
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayer } from '../player/PlayerContext';
 import { awayText, getAway, onAway, setAway, OFFER_MS } from '../away';
 import { createPreviously, recapTarget } from '../previously-source';
 import type { Previously } from '../previously';
@@ -11,19 +11,23 @@ import type { Previously } from '../previously';
 /** The offer in the player after days away. Shown only when a recap can really be made. */
 export function PreviouslyBar({ onOpen }: { onOpen: () => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
   const [away, setLocal] = useState(getAway());
   const [able, setAble] = useState(false);
+  const [, setExpired] = useState(0);
   useEffect(() => onAway(() => setLocal(getAway())), []);
   const mine = !!away && !!p.book && away.bookId === p.book.id;
   const fileId = p.chapters[p.index]?.id ?? -1;
-  const position = useRef(0);
-  position.current = t.position;
+  // Nothing else redraws the bar, playing or paused, so it hides itself when the offer runs out.
+  useEffect(() => {
+    if (!away) return;
+    const id = setTimeout(() => setExpired((n) => n + 1), Math.max(0, away.at + OFFER_MS - Date.now()) + 50);
+    return () => clearTimeout(id);
+  }, [away?.at]);
   useEffect(() => {
     setAble(false);
     if (!mine || !p.book) return;
     let live = true;
-    recapTarget(p.book, p.meta, { fileId, position: position.current })
+    recapTarget(p.book, p.meta, { fileId, position: p.positionNow() })
       .then((r) => { if (live) setAble(r.hasKey && !!r.target); }, () => {});
     return () => { live = false; };
   }, [mine, p.book?.id, fileId]);
@@ -45,14 +49,13 @@ export function PreviouslyBar({ onOpen }: { onOpen: () => void }) {
 /** The recap. The book pauses while it is read and goes on when the sheet closes, if it was playing. */
 export function PreviouslySheet({ onClose }: { onClose: () => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
   const { height } = useWindowDimensions();
   const [recap, setRecap] = useState<Previously | null>(null);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState<'' | 'key' | 'text'>('');
   const paused = useRef(false);
   const run = useRef(0);
-  const spot = useRef({ fileId: p.chapters[p.index]?.id ?? -1, position: t.position });
+  const spot = useRef({ fileId: p.chapters[p.index]?.id ?? -1, position: p.positionNow() });
 
   const load = async () => {
     const my = ++run.current;

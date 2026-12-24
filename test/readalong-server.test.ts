@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chooseBuildPath, normalizeServerUrl, serverEndpoint, errorForStatus, networkErrorMessage,
+  chooseBuildPath, normalizeServerUrl, insecureServerUrl, serverEndpoint, errorForStatus, networkErrorMessage,
   validateJob, validateJobSummary, isJobStatus, jobRunning, getJobPartial, ServerError,
   type ServerJob,
 } from '../src/readalong/server';
@@ -214,4 +214,13 @@ test('the build percentage rounds down, so 100% means finished', () => {
   assert.equal(progressPercent(0.999), '99%');
   assert.equal(progressPercent(0.29), '29%');
   assert.equal(progressPercent(1), '100%');
+});
+
+test('insecureServerUrl allows https and plain http only at home', () => {
+  for (const ok of ['https://h.example/readalong', 'http://localhost:8080', 'http://127.0.0.1:8080', 'http://192.168.1.20/readalong',
+    'http://10.0.2.2:8789', 'http://172.20.0.5', 'http://nas.local', 'http://[::1]:8080', 'http://u:p@192.168.0.9', ''])
+    assert.equal(insecureServerUrl(ok), null, ok);
+  for (const bad of ['http://h.example/readalong', 'HTTP://h.example', 'http://172.32.0.1', 'http://8.8.8.8', 'http://192.168.1.2.evil.test',
+    'http://localhost.evil.test', 'http://10.0.0.1@evil.test'])
+    assert.ok(insecureServerUrl(bad), bad);
 });

@@ -95,6 +95,23 @@ export function normalizeServerUrl(raw: string): string {
   return url;
 }
 
+/**
+ * Why the token must not be sent to this address, or null when it may. Plain http is only for a server on
+ * this computer or the home network; anywhere else the token and the book's text would cross the internet
+ * unencrypted. Pure.
+ */
+export function insecureServerUrl(raw: string): string | null {
+  const url = (raw ?? '').trim();
+  if (!/^http:\/\//i.test(url)) return null;
+  const host = url.slice(7).split(/[/?#]/)[0].replace(/^[^@]*@/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  const ip = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  const a = ip ? Number(ip[1]) : -1, b = ip ? Number(ip[2]) : -1;
+  const local = host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')
+    || host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host)
+    || a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+  return local ? null : 'Use an https:// address: over plain http the token and the book\u2019s text would travel unencrypted.';
+}
+
 /** Join a normalised server URL and an endpoint path (`/v1/...`). Pure. */
 export function serverEndpoint(rawUrl: string, path: string): string {
   const base = normalizeServerUrl(rawUrl);
@@ -247,6 +264,8 @@ async function configOrThrow(opts: RequestOptions): Promise<{ cfg: ServerConfig;
 }
 
 async function send(cfg: ServerConfig, path: string, init: RequestInit, fetchImpl: Fetcher): Promise<unknown> {
+  const insecure = insecureServerUrl(cfg.url);
+  if (insecure) throw new ServerError(0, insecure);
   let res: Response;
   try {
     res = await fetchWithTimeout(serverEndpoint(cfg.url, path), {
@@ -320,6 +339,7 @@ export async function testServer(cfg: ServerConfig, fetchImpl: Fetcher = fetch):
   } catch {
     return 'unreachable';
   }
+  if (insecureServerUrl(cfg.url)) return 'unreachable'; // the token is never sent over plain http to the internet
   try {
     const authed = await fetchWithTimeout(serverEndpoint(cfg.url, `/v1/jobs?hash=${'0'.repeat(40)}`), {
       headers: { Authorization: `Bearer ${cfg.token}` },

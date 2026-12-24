@@ -64,7 +64,7 @@ export function storyChapters(t: TextTarget, text: Text, files: StoryFile[]): { 
       // Without a known end, the last anchor is as far as the timing reaches.
       const to = end == null ? last[1] + 1 : locate(record, wordToPara, f.id, end)?.para;
       if (from == null || to == null) return; // a read-along still being built has no timing here
-      const lo = Math.max(from, record.files.find((x) => x.id === t.fromFile)!.anchors[0]?.[1] ?? 0);
+      const lo = Math.max(from, record.files.find((x) => x.id === t.fromFile)?.anchors[0]?.[1] ?? 0);
       if (paragraphs.slice(lo, to).reduce((n, p) => n + p.length, 0) < MIN_CHARS) return;
       chapters.push({
         key: `${f.id}:${Math.round(m.start)}:${end == null ? 'end' : Math.round(end)}`,

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, ScrollView, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, bookFont } from '../theme';
+import { C, R, T, bookFont, hcWash } from '../theme';
 import { Tap, Cover, Sheet, Button, toast } from './ui';
 import { Stars } from './Stars';
 import { DayPicker } from './DayPicker';
@@ -95,8 +95,8 @@ export function MarkReadSheet({ visible, book, onClose, onSaved, edit }: {
   const skip = () => { toast('Saved to Finished'); onClose(); };
   const choice = (active: boolean) => ({
     flex: 1, height: 42, borderRadius: R.md, alignItems: 'center' as const, justifyContent: 'center' as const,
-    backgroundColor: active ? 'rgba(124,92,255,0.22)' : C.bg,
-    borderWidth: 1, borderColor: active ? '#7C5CFF' : C.line,
+    backgroundColor: active ? hcWash(0.22) : C.bg,
+    borderWidth: 1, borderColor: active ? C.hc : C.line,
   });
 
   return (
@@ -117,10 +117,10 @@ export function MarkReadSheet({ visible, book, onClose, onSaved, edit }: {
                 <Text style={[T.small, { color: C.sub, fontWeight: '700' }]}>Date finished</Text>
                 {edit ? null : <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Tap onPress={() => setToday(true)} accessibilityLabel="Today" accessibilityState={{ selected: today }} style={choice(today)}>
-                    <Text style={{ color: today ? '#D8CEFF' : C.text, fontWeight: '700' }}>Today</Text>
+                    <Text style={{ color: today ? C.hcText : C.text, fontWeight: '700' }}>Today</Text>
                   </Tap>
                   <Tap onPress={() => setToday(false)} accessibilityLabel="Earlier" accessibilityState={{ selected: !today }} style={choice(!today)}>
-                    <Text style={{ color: !today ? '#D8CEFF' : C.text, fontWeight: '700' }}>Earlier</Text>
+                    <Text style={{ color: !today ? C.hcText : C.text, fontWeight: '700' }}>Earlier</Text>
                   </Tap>
                 </View>}
                 {edit || !today ? <DayPicker value={day} onChange={setDay} clearable={!edit} /> : null}

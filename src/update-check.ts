@@ -12,6 +12,10 @@ export type Release = {
   appImageUrl?: string;
 };
 
+/** Only files from Earmark's own releases are offered. The APK is signed with the stock React Native debug key,
+ * which anyone has, so Android's signature check would not catch a file from elsewhere. */
+const DOWNLOADS = 'https://github.com/KeyTen4T/Earmark/releases/download/';
+
 // X.Y.Z, with an optional leading v and an optional pre-release suffix.
 const VERSION_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
@@ -58,7 +62,7 @@ export function parseRelease(json: unknown): Release | null {
       if (!a || typeof a !== 'object') continue;
       const asset = a as Record<string, unknown>;
       const u = asset.browser_download_url;
-      if (typeof u === 'string' && u.toLowerCase().endsWith(ext)) return asset;
+      if (typeof u === 'string' && u.startsWith(DOWNLOADS) && u.toLowerCase().endsWith(ext)) return asset;
     }
     return undefined;
   };

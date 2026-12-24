@@ -4,9 +4,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, bookFont, accentWash } from '../theme';
+import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, hcWash } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
-import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction } from '../components/ui';
+import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { chapterNumbers, chapterRows, fileRows, fmtLength } from '../chapter-names';
@@ -546,18 +546,18 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <Tap onPress={() => setSheet('hardcover')} scaleTo={0.9} style={{
             flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: R.pill,
-            backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? 'rgba(124,92,255,0.22)' : 'rgba(255,255,255,0.08)',
-            borderWidth: 1, borderColor: hcFailed ? C.danger : hcLink ? '#7C5CFF' : C.line,
+            backgroundColor: hcFailed ? 'rgba(255,107,107,0.16)' : hcLink ? hcWash(0.22) : 'rgba(255,255,255,0.08)',
+            borderWidth: 1, borderColor: hcFailed ? C.danger : hcLink ? C.hc : C.line,
           }}>
-            <Ionicons name={hcLink ? 'bookmarks' : 'bookmarks-outline'} size={14} color={hcFailed ? C.danger : hcLink ? '#B9A8FF' : C.sub} />
-            <Text style={{ color: hcFailed ? C.danger : hcLink ? '#D8CEFF' : C.sub, fontSize: 12, fontWeight: '700' }}>{hcLink ? 'Tracking' : 'Track'}</Text>
+            <Ionicons name={hcLink ? 'bookmarks' : 'bookmarks-outline'} size={14} color={hcFailed ? C.danger : hcLink ? C.hcIcon : C.sub} />
+            <Text style={{ color: hcFailed ? C.danger : hcLink ? C.hcText : C.sub, fontSize: 12, fontWeight: '700' }}>{hcLink ? 'Tracking' : 'Track'}</Text>
           </Tap>
           {nextBook && (hcLink ? hcLink.finished : true) && (
             <Tap onPress={() => { setStartNewRange({ fromIndex: nextBook.fromIndex, toIndex: nextBook.toIndex }); setSheet('hardcover'); }}
               scaleTo={0.9} accessibilityLabel="Link the next book on Hardcover"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: 'rgba(124,92,255,0.18)', borderWidth: 1, borderColor: '#7C5CFF' }}>
-              <Ionicons name="add-circle-outline" size={13} color="#D8CEFF" />
-              <Text style={{ color: '#D8CEFF', fontSize: 11, fontWeight: '700' }}>Link next book</Text>
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: hcWash(0.18), borderWidth: 1, borderColor: C.hc }}>
+              <Ionicons name="add-circle-outline" size={13} color={C.hcText} />
+              <Text style={{ color: C.hcText, fontSize: 11, fontWeight: '700' }}>Link next book</Text>
             </Tap>
           )}
         </View>
@@ -807,6 +807,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         {carMode ? null : ending}
         <CarMode visible={carMode} onClose={() => setCarMode(false)} />
+        {/* The app's own toast host is drawn under this Modal. */}
+        <ToastHost />
       </View>
     </Modal>
   );
@@ -1006,8 +1008,8 @@ function RangeControls({ count, current, whole, from, to, onChange }: {
   const hi = Math.max(lo, Math.min(count - 1, to));
   const choice = (active: boolean) => ({
     flex: 1, height: 40, borderRadius: R.md, alignItems: 'center' as const, justifyContent: 'center' as const,
-    backgroundColor: active ? 'rgba(124,92,255,0.22)' : C.bg,
-    borderWidth: 1, borderColor: active ? '#7C5CFF' : C.line,
+    backgroundColor: active ? hcWash(0.22) : C.bg,
+    borderWidth: 1, borderColor: active ? C.hc : C.line,
   });
   return (
     <View style={{ gap: 10 }}>
@@ -1015,11 +1017,11 @@ function RangeControls({ count, current, whole, from, to, onChange }: {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Tap onPress={() => onChange({ whole: true, fromIndex: lo, toIndex: hi })} accessibilityLabel="Whole audiobook"
           accessibilityState={{ selected: whole }} style={choice(whole)}>
-          <Text style={{ color: whole ? '#D8CEFF' : C.text, fontSize: 13, fontWeight: '700' }}>Whole audiobook</Text>
+          <Text style={{ color: whole ? C.hcText : C.text, fontSize: 13, fontWeight: '700' }}>Whole audiobook</Text>
         </Tap>
         <Tap onPress={() => onChange({ whole: false, fromIndex: lo, toIndex: hi })} accessibilityLabel={lo === hi ? `Chapter ${lo + 1}` : `Chapters ${lo + 1} to ${hi + 1}`}
           accessibilityState={{ selected: !whole }} style={choice(!whole)}>
-          <Text style={{ color: !whole ? '#D8CEFF' : C.text, fontSize: 13, fontWeight: '700' }}>{lo === hi ? `Chapter ${lo + 1}` : `Chapters ${lo + 1} to ${hi + 1}`}</Text>
+          <Text style={{ color: !whole ? C.hcText : C.text, fontSize: 13, fontWeight: '700' }}>{lo === hi ? `Chapter ${lo + 1}` : `Chapters ${lo + 1} to ${hi + 1}`}</Text>
         </Tap>
       </View>
       {!whole && (

@@ -54,12 +54,25 @@ test('update: parseRelease tolerates a release with no assets', () => {
 test('update: parseRelease ignores a missing or nonsensical APK size', () => {
   const withSize = (size: unknown) => ({
     tag_name: 'v2.0.0', html_url: 'https://example/release', body: '',
-    assets: [{ browser_download_url: 'https://example/Earmark-2.0.0.apk', size }],
+    assets: [{ browser_download_url: 'https://github.com/KeyTen4T/Earmark/releases/download/v2.0.0/Earmark-2.0.0.apk', size }],
   });
   assert.equal(parseRelease(withSize(1024))?.apkSize, 1024);
   assert.equal(parseRelease(withSize('1024'))?.apkSize, undefined);
   assert.equal(parseRelease(withSize(0))?.apkSize, undefined);
   assert.equal(parseRelease(withSize(-5))?.apkSize, undefined);
+});
+
+test('update: parseRelease offers no file from outside Earmark\'s own releases', () => {
+  const r = parseRelease({
+    tag_name: 'v2.0.0', html_url: 'https://example/release', body: '',
+    assets: [
+      { browser_download_url: 'https://evil.test/Earmark-2.0.0.apk', size: 10 },
+      { browser_download_url: 'https://github.com/someone/Earmark/releases/download/v2.0.0/x.deb', size: 10 },
+    ],
+  });
+  assert.equal(r?.apkUrl, undefined);
+  assert.equal(r?.apkSize, undefined);
+  assert.equal(r?.debUrl, undefined);
 });
 
 test('update: compareVersions orders X.Y.Z with an optional v and pre-release', () => {

@@ -81,7 +81,11 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   bold weight. Take colours from `C`, `accentWash` and `bgWash`, never typed in. Fade pictures in with `FadeInImage`.
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.
-- **Toasts** are hidden behind the player's Modal: show feedback in the player itself.
+- **Toasts** show above the player (it mounts its own `ToastHost`), but not above a `Sheet` open on top of it:
+  a sheet shows its own feedback.
+- **Player reads**: an action that needs the position only when it runs uses `positionNow()`, not `usePlayerTick()`.
+- **Read-along server**: the token goes only to https, or plain http on this computer or the home network
+  (`insecureServerUrl`).
 - **Narrator preview** may delete only a torrent its own add returned.
 - **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history).
 

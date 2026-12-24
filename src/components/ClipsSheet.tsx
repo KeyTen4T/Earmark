@@ -17,7 +17,6 @@ const NOTE_OFFER_MS = 8000;
 /** The clip button's state: a press saves; for a few seconds after that `saved` is the new clip. */
 export function useClipButton() {
   const p = usePlayer();
-  const t = usePlayerTick();
   const [saved, setSaved] = useState<Clip | null>(null);
   const [failed, setFailed] = useState(false);
   const busy = useRef(false);
@@ -32,7 +31,7 @@ export function useClipButton() {
     if (busy.current) return;
     busy.current = true;
     reset();
-    const clip = await clipNow(p, t.position).catch(() => null);
+    const clip = await clipNow(p, p.positionNow()).catch(() => null);
     busy.current = false;
     setSaved(clip);
     setFailed(!clip);
@@ -80,7 +79,6 @@ export function ClipsSheet({ visible, onClose, books, metaOf, only, edit, onPlay
   only?: TBTorrent; edit?: string | null; onPlay?: (b: TBTorrent) => void;
 }) {
   const p = usePlayer();
-  const t = usePlayerTick();
   const { height } = useWindowDimensions();
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -110,7 +108,7 @@ export function ClipsSheet({ visible, onClose, books, metaOf, only, edit, onPlay
   const play = async (c: Clip) => {
     const book = books.find((b) => clipHash(b) === c.hash);
     if (!book) { setMessage('This book is no longer in your TorBox, so the clip can’t be played.'); return; }
-    if (!(await playClip(c, book, metaOf(book), p, t.position))) { setMessage('That part of the book is missing from the download.'); return; }
+    if (!(await playClip(c, book, metaOf(book), p, p.positionNow()))) { setMessage('That part of the book is missing from the download.'); return; }
     onClose();
     onPlay?.(book);
   };
