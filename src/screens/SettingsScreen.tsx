@@ -281,7 +281,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
                 title={s.name}
                 sub={`${builtinIds.has(s.id) ? 'Built-in' : 'Imported'} · ${s.type.toUpperCase()}${s.version ? ` · v${s.version}` : ''}`}
                 right={<FocusSwitch value={on} onValueChange={(v) => toggle(s.id, v)} accessibilityLabel={`Enable ${s.name}`}
-                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.text}
+                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
                   {...({ activeThumbColor: C.text, activeTrackColor: C.accent } as any)} />} />
             );
           })}
@@ -398,7 +398,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
               </View>
               <FocusSwitch value={player.rewindAfterPause} onValueChange={player.setRewindAfterPause}
                 accessibilityLabel="Rewind after a pause"
-                trackColor={{ false: C.line, true: C.accent }} thumbColor={C.text}
+                trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
                 {...({ activeThumbColor: C.text, activeTrackColor: C.accent } as any)} />
             </View>
             {isTV ? (

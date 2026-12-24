@@ -11,6 +11,8 @@ type Palette = {
   hc: string; hcIcon: string; hcText: string;
   /** The seek bar's handle. */
   knob: string;
+  /** A switch's knob. */
+  thumb: string;
 };
 type Theme = { name: string; note: string; dark: boolean; colors: Palette };
 
@@ -20,23 +22,23 @@ export const THEMES: Record<ThemeName, Theme> = {
   ember: { name: 'Ember', note: 'Warm dark, amber accent', dark: true, colors: {
     bg: '#12100D', surface: '#1B1713', elevated: '#241F19', hover: 'rgba(255,255,255,0.06)', line: '#352D24',
     text: '#F6EEDF', sub: '#B8AC9A', faint: '#857A6A', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
-    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF' } },
+    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F6EEDF' } },
   midnight: { name: 'Midnight', note: 'Cool blue-black, sky accent', dark: true, colors: {
     bg: '#0E1116', surface: '#161B22', elevated: '#1D232C', hover: 'rgba(255,255,255,0.06)', line: '#2A3240',
     text: '#E8EDF4', sub: '#A3AFC0', faint: '#8A96A8', accent: '#7FB2E5', accentDeep: '#5A8FCC', accentInk: '#0A1420',
-    good: '#4ADE80', danger: '#FF7B7B', ...HC_DARK, knob: '#E8EDF4' } },
+    good: '#4ADE80', danger: '#FF7B7B', ...HC_DARK, knob: '#E8EDF4', thumb: '#E8EDF4' } },
   paper: { name: 'Paper', note: 'Light: cream page, clay accent', dark: false, colors: {
     bg: '#F6F1E7', surface: '#FFFDF8', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#E2D8C6',
     text: '#2A2118', sub: '#5E5244', faint: '#6F6252', accent: '#A94A22', accentDeep: '#8E3D1A', accentInk: '#FFFFFF',
-    good: '#1F7A43', danger: '#B3261E', hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0', knob: '#A94A22' } },
+    good: '#1F7A43', danger: '#B3261E', hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0', knob: '#A94A22', thumb: '#FFFFFF' } },
   forest: { name: 'Forest', note: 'Deep green-grey, brass accent', dark: true, colors: {
     bg: '#0F1411', surface: '#171E19', elevated: '#1E2620', hover: 'rgba(255,255,255,0.06)', line: '#2B362E',
     text: '#EAF0E6', sub: '#A9B8A8', faint: '#8C9C8B', accent: '#C9B26B', accentDeep: '#A8924F', accentInk: '#16140A',
-    good: '#5EE08F', danger: '#FF7B7B', ...HC_DARK, knob: '#EAF0E6' } },
+    good: '#5EE08F', danger: '#FF7B7B', ...HC_DARK, knob: '#EAF0E6', thumb: '#EAF0E6' } },
   black: { name: 'True black', note: 'For OLED screens, saves battery', dark: true, colors: {
     bg: '#000000', surface: '#0E0D0B', elevated: '#1A1714', hover: 'rgba(255,255,255,0.07)', line: '#26221C',
     text: '#F6EEDF', sub: '#B8AC9A', faint: '#958A79', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
-    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF' } },
+    good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F6EEDF' } },
 };
 export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'paper', 'forest', 'black'];
 export const isThemeName = (v: unknown): v is ThemeName => typeof v === 'string' && v in THEMES;

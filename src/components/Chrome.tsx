@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Animated, useWindowDimensions, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, pct, bookFont, accentWash, bgWash, tint } from '../theme';
+import { C, R, T, pct, bookFont, accentWash, tint } from '../theme';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
 import { useChapterSpan } from './BookStrip';
@@ -36,7 +36,7 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void
   }, [index]);
   return (
     <View style={{
-      flexDirection: 'row', backgroundColor: bgWash(0.98), borderTopWidth: 1, borderTopColor: C.line,
+      flexDirection: 'row', backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line,
       paddingBottom: insets.bottom, height: TAB_BAR_HEIGHT + insets.bottom,
     }}>
       <Animated.View pointerEvents="none" style={{
