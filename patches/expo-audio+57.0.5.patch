@@ -1,5 +1,30 @@
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 992239b..38e758f 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
+@@ -44,6 +44,9 @@ import okhttp3.OkHttpClient
+ import java.io.File
+ import java.util.concurrent.ConcurrentHashMap
+ 
++/** Earmark: see requestAudioFocus. */
++private const val PLAYERS_HANDLE_FOCUS = true
++
+ @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+ class AudioModule : Module() {
+   private lateinit var audioManager: AudioManager
+@@ -141,7 +144,9 @@ class AudioModule : Module() {
+   }
+ 
+   private fun requestAudioFocus() {
+-    if (focusAcquired || !audioEnabled || interruptionMode == InterruptionMode.MIX_WITH_OTHERS) {
++    // Earmark: the players handle audio focus themselves (AudioPlayer.kt). A second request from this module
++    // would take focus away from them, and its listener would then pause everything.
++    if (PLAYERS_HANDLE_FOCUS || focusAcquired || !audioEnabled || interruptionMode == InterruptionMode.MIX_WITH_OTHERS) {
+       return
+     }
+ 
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index c76a9fd..b3a5799 100644
+index c76a9fd..c57b9ed 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 @@ -26,6 +26,20 @@ private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
@@ -23,11 +48,30 @@ index c76a9fd..b3a5799 100644
  @UnstableApi
  class AudioPlayer(
    context: Context,
-@@ -35,6 +49,7 @@ class AudioPlayer(
+@@ -35,8 +49,12 @@ class AudioPlayer(
    bufferDurationMs: Long = 0
  ) : BaseAudioPlayer(
    player = ExoPlayer.Builder(context)
 +    .setRenderersFactory(buildSurroundRenderersFactory(context))
      .setLooper(context.mainLooper)
-     .setAudioAttributes(AudioAttributes.DEFAULT, false)
+-    .setAudioAttributes(AudioAttributes.DEFAULT, false)
++    // Earmark: ExoPlayer takes audio focus itself on every play, including the lock screen, the notification and
++    // headphone buttons, which reach it through the media session and never pass AudioModule.requestAudioFocus.
++    // Without focus Android mutes the app during a call instead of telling it to pause.
++    .setAudioAttributes(AudioAttributes.DEFAULT, true)
      .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
+     .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
+     .apply {
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+index f3536d5..f040432 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+@@ -24,7 +24,7 @@ class AudioPlaylist(
+ ) : BaseAudioPlayer(
+   player = ExoPlayer.Builder(context)
+     .setLooper(context.mainLooper)
+-    .setAudioAttributes(AudioAttributes.DEFAULT, false)
++    .setAudioAttributes(AudioAttributes.DEFAULT, true) // Earmark: see AudioPlayer.kt
+     .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+     .build(),
+   appContext = appContext,

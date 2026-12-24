@@ -688,7 +688,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
       // A resume after a recorded pause goes back a little; done here, after the report above, so the
       // seek wins and the next tick reads it as a landing rather than a jump.
-      if (resumed) resumeRewind();
+      if (resumed) {
+        // Resumed outside the app (lock screen, headphones, or by itself when a phone call ends): the listener
+        // wants sound again, so a stall from here on is recovered like any other.
+        if (!wantPlaying.current) { wantPlaying.current = true; wantPlayingSince.current = Date.now(); }
+        resumeRewind();
+      }
       // Pausing or resuming from the lock screen or headphones takes someone awake; a stall does not.
       if (resumed && pausedBefore) touch();
 

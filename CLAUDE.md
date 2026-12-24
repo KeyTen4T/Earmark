@@ -87,7 +87,9 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Read-along server**: the token goes only to https, or plain http on this computer or the home network
   (`insecureServerUrl`).
 - **Narrator preview** may delete only a torrent its own add returned.
-- **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history).
+- **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history). The expo-audio patch
+  also makes ExoPlayer own audio focus (`setAudioAttributes(…, true)`) and turns off expo-audio's own focus requests;
+  without it a book resumed from a car, headphones or the lock screen plays muted through a phone call.
 
 ## Delegating to opencode
 
