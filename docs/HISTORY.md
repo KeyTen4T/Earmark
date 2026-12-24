@@ -11,7 +11,35 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.40** (23 Dec): the entry below.
+- **Current release: 1.3.41** (24 Dec): the two entries below.
+- **1.3.41, phone calls pause the book** (24 Dec, reported by the user: in the car over Bluetooth, with Google Maps on
+  screen, a call left Dune playing muted and it ran on two chapters). Checked on the Pixel 7 with a real call, watched
+  over adb (`dumpsys audio`, `dumpsys media_session`): after a resume from the notification Earmark held focus (`GAIN`,
+  held by media3's `AudioFocusManager`), lost it to `com.android.server.telecom` (`LOSS_TRANSIENT`) and paused, and
+  resumed 2 s back when the call ended. Not tried in the car itself.
+  - Cause, from expo-audio 57's code: every pause released focus (`onPlaybackStateChange` → `releaseAudioFocus`), and a
+    play from the car, headphones, notification or lock screen reaches ExoPlayer through the media session, never
+    `AudioModule.requestAudioFocus`; ExoPlayer was built with `handleAudioFocus` false. Android 11+ mutes an app that
+    plays without focus during a call instead of telling it to pause.
+  - `patches/expo-audio+57.0.5.patch`: `setAudioAttributes(AudioAttributes.DEFAULT, true)` in `AudioPlayer.kt` and
+    `AudioPlaylist.kt`, and `requestAudioFocus` returns at once (`PLAYERS_HANDLE_FOCUS`), since a second request from
+    the module would take focus from the player and its listener would pause everything. The content type stays
+    unknown, so Maps' directions still duck the book rather than pause it.
+  - `PlayerContext.tsx`: a resume reported by the player (lock screen, headphones, after a call) sets `wantPlaying`, so
+    stall recovery works after it.
+  - Seen in the test and accepted by the user: around answering, the phone app releases focus for a moment and the book
+    plays about a second before pausing again.
+  - Regenerating the patch: `npx patch-package expo-audio --exclude '^package\.json$|/build/|\.gradle/|\.cxx/|/\.kotlin/'`;
+    without the exclude it takes in thousands of build files from `buildFromSource`.
+- **1.3.41, bug and security check** (24 Dec). Two read-only opencode reviews (bugs in 1.3.26-1.3.40, security), each
+  finding checked by hand; fixes in `4fb2c23`. Typecheck and tests; toasts, clips and the http refusal seen in a browser.
+  - Toasts were hidden behind the player's Modal; hosts now stack and the player mounts its own `ToastHost`.
+  - `insecureServerUrl`: the read-along token goes only to https, or plain http at home (whole IPv4 addresses only).
+  - `parseRelease` offers only files under Earmark's own release downloads (the APK's debug key cannot vouch for it).
+  - `positionNow()`; six components that read the position only when tapped no longer subscribe to ticks.
+    "Previously on…" now hides itself after `OFFER_MS` with its own timer (it never did while paused).
+  - Left on purpose: set-aside under clock skew (skew already breaks progress sync), the public signing key (changing it
+    means reinstalling everywhere), `webSecurity: false`, the TorBox key in `requestdl`'s query, the open health route.
 - **1.3.40, build progress in the reader** (23 Dec, asked for by the user). Run in a browser at both widths against a fake
   server with made-up data; not on a phone, a TV, the real server, or with the desktop's own tool.
   - `ReadalongView` shows a bar and a percentage above the text while this book's build runs (`src/readalong/build-progress.ts`,

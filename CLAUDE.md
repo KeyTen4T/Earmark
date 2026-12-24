@@ -7,9 +7,10 @@ This file loads on every call: keep it short. Per-release detail goes in `docs/H
 the feature you are changing instead of reading it whole. Read `tools/readalong/STATUS.md` only for
 read-along work.
 
-## Now (23 Dec 2026)
+## Now (24 Dec 2026)
 
-- **Current release: 1.3.40** (versionCode 49): a progress bar above the read-along text while it is still building
+- **Current release: 1.3.41** (versionCode 50): a phone call pauses the book (ExoPlayer owns audio focus, in the expo-audio
+  patch), plus the fixes from a bug and security check. 1.3.40: a progress bar above the read-along text while it is still building
   (`src/readalong/build-progress.ts`). 1.3.39: chapters for a file that is one "Book" of a volume, and such files play in
   Book order (`lookupNames`, `byBookNumber`). 1.3.38: "Read now" while a read-along is still building, and an old read-along no
   longer hides a new build (`effectiveReadalong` in `src/readalong/anchors.ts`). 1.3.37: chapters for British and full-cast editions, a clearer chapter list, and
@@ -40,7 +41,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
 - 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
-- 1.3.40's progress bar on a phone, a TV or with the real read-along server, and for a build by the desktop's own tool:
+- 1.3.41's call pause in the car (seen with a call on the phone alone). 1.3.40's progress bar on a phone, a TV or with the real read-along server, and for a build by the desktop's own tool:
   tried in a browser against a fake server only.
 - 1.3.39 on a phone or a TV: tried by the user on the desktop only.
 - 1.3.37 on a phone: its fixes were tried on the desktop only.
