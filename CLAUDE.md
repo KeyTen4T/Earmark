@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (24 Dec 2026)
 
-- **Current release: 1.3.42** (versionCode 51): five themes picked per device (Settings → Look, `src/theme.ts`) and small
+- **Current release: 1.3.43** (versionCode 52): an optional switch to match the phone's dark mode (`resolveTheme`,
+  `src/use-theme.ts`). 1.3.42: five themes picked per device (Settings → Look, `src/theme.ts`) and small
   motions (`src/components/motion.tsx`). 1.3.41: a phone call pauses the book (ExoPlayer owns audio focus, in the expo-audio
   patch), plus the fixes from a bug and security check. 1.3.40: a progress bar above the read-along text while it is still building
   (`src/readalong/build-progress.ts`). 1.3.39: chapters for a file that is one "Book" of a volume, and such files play in

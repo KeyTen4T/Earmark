@@ -11,7 +11,15 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.42** (24 Dec): themes and motion, the entry below.
+- **Current release: 1.3.43** (24 Dec): matching the phone's dark mode, the entry below.
+- **1.3.43, "Match the phone's dark mode"** (24 Dec). The user turned down an "Automatic" theme but asked for it as a
+  switch: under Settings → Look, off by default (device-local key `theme_follow`). On, `resolveTheme` (`src/theme.ts`,
+  tested) shows Paper while the phone is light and the chosen theme while it is dark (Ember when Paper is the choice);
+  `src/use-theme.ts` keeps the choices and listens to `Appearance`. `userInterfaceStyle: "dark"` in app.json does nothing
+  on Android (expo-system-ui is not installed), so `Appearance` already reports the phone's real mode. Also: switch knobs
+  on the desktop (`activeThumbColor`) take `C.thumb`; they were still dark in Paper. Checked in a browser by emulating
+  the system mode, and by the user on the Pixel 7 in both directions. Also seen: the Pixel's in-app update to 1.3.42.
+- **1.3.42** (24 Dec): themes and motion, the entry below.
 - **1.3.42, themes and motion** (24 Dec). Chosen by the user from a mockup canvas (all five themes, all six motions).
   - Themes (`src/theme.ts`): Ember (the original, default), Midnight, Paper (light), Forest, True black. `C` is one
     object that `applyTheme` changes in place, along with the colours in `T`; `accentWash`, `hcWash`, `bgWash` follow it and
