@@ -65,8 +65,18 @@ export const isDarkTheme = () => THEMES[current].dark;
 /** Changes every time the theme does; a key on what must redraw. */
 export const themeVersion = () => version;
 
+/**
+ * The theme to show. With "Match the phone's dark mode" on, a phone in light mode gets Paper and one in dark mode the
+ * chosen theme (Ember when the choice is Paper itself, the one light theme). Off, or with the mode unknown, the choice.
+ */
+export function resolveTheme(chosen: ThemeName, follow: boolean, scheme: string | null | undefined): ThemeName {
+  if (!follow || (scheme !== 'light' && scheme !== 'dark')) return chosen;
+  if (scheme === 'light') return 'paper';
+  return chosen === 'paper' ? 'ember' : chosen;
+}
+
 export function applyTheme(name: ThemeName) {
-  if (!isThemeName(name)) return;
+  if (!isThemeName(name) || name === current) return;
   current = name;
   Object.assign(C, THEMES[name].colors);
   for (const k of Object.keys(T) as (keyof typeof T)[]) T[k].color = TEXT_COLOR[k]();

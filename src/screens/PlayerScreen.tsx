@@ -809,7 +809,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
               </View>
               <FocusSwitch value={p.sleepFade} onValueChange={p.setSleepFade} accessibilityLabel="Fade out"
                 trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
-                {...({ activeThumbColor: C.text, activeTrackColor: C.accent } as any)} />
+                {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
             </View>
             {p.sleep && <Button kind="danger" icon="close" label="Turn off timer" onPress={() => { p.setSleep('off'); setSheet(null); }} />}
           </View>

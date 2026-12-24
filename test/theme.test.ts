@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { C, T, THEMES, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint } from '../src/theme';
+import { C, T, THEMES, resolveTheme, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint } from '../src/theme';
 
 test('theme: Ember is the default and matches the original palette', () => {
   assert.equal(themeName(), 'ember');
@@ -36,4 +36,14 @@ test('theme: unknown names are ignored, and every theme fills every colour', () 
   assert.equal(themeName(), 'ember');
   const keys = Object.keys(THEMES.ember.colors).sort();
   for (const n of THEME_ORDER) assert.deepEqual(Object.keys(THEMES[n].colors).sort(), keys, n);
+});
+
+test("theme: matching the phone's dark mode", () => {
+  assert.equal(resolveTheme('midnight', false, 'light'), 'midnight');
+  assert.equal(resolveTheme('midnight', true, 'light'), 'paper');
+  assert.equal(resolveTheme('midnight', true, 'dark'), 'midnight');
+  assert.equal(resolveTheme('paper', true, 'dark'), 'ember');
+  assert.equal(resolveTheme('paper', true, 'light'), 'paper');
+  assert.equal(resolveTheme('forest', true, null), 'forest');
+  assert.equal(resolveTheme('forest', true, 'unspecified'), 'forest');
 });

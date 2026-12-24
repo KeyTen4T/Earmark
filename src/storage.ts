@@ -838,6 +838,9 @@ export const loadThemeName = async (): Promise<ThemeName> => {
   return isThemeName(v) ? v : 'ember';
 };
 export const saveThemeName = (name: ThemeName) => setJSON('theme', name);
+/** "Match the phone's dark mode", off unless turned on. */
+export const loadThemeFollow = async () => (await getJSON<unknown>('theme_follow', false)) === true;
+export const saveThemeFollow = (on: boolean) => setJSON('theme_follow', on);
 
 // ---- Misc settings ----
 // seekStep: seconds the seek bar moves per Left/Right press of a TV remote. Device-local, like
