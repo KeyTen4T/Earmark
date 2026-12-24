@@ -40,6 +40,8 @@ export type ServerJob = {
   record: ReadalongRecord | null;
   /** Chunks in the latest stored partial (0 when there is none; old servers omit it). */
   partialDone: number;
+  /** False when the server is too old to send the text in pieces (before 1.1.0). */
+  sendsPartials?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 };
@@ -207,6 +209,7 @@ export function validateJob(raw: unknown): ServerJob {
     error: typeof o.error === 'string' && o.error ? o.error : null,
     record: (record as ReadalongRecord | null) ?? null,
     partialDone: numberOr(o.partialDone, 0),
+    sendsPartials: typeof o.partialDone === 'number',
     createdAt: nullableNumber(o.createdAt),
     updatedAt: nullableNumber(o.updatedAt),
   };

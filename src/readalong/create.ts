@@ -18,7 +18,7 @@ import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
 import { cleanName, largestEpub } from './scope';
 import { prettyName } from '../theme';
-import { getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, loadPendingJobs, savePendingJobs, type BookMeta } from '../storage';
+import { clearReadalongPartial, getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, loadPendingJobs, savePendingJobs, type BookMeta } from '../storage';
 import { fetchEpubBytes } from './source';
 import { submitJob } from './server';
 import { addPending } from './pending';
@@ -273,6 +273,8 @@ export async function runReadalong(
     const { torrent, file } = await ensureEpubInTorbox(candidate, () => stopIfCancelled(run));
     return await buildReadalong(book, fileIds, torrent, file, start);
   } catch (e) {
+    // Nothing more is coming for this build. (Not when another one has already taken over.)
+    if (run === currentRun || job.getJob().status === 'cancelled') await clearReadalongPartial(book.hash);
     if (run === currentRun && job.getJob().status !== 'cancelled') job.failed(errorMessage(e));
     throw e;
   }

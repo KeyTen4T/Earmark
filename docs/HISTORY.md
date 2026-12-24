@@ -11,7 +11,19 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.37** (23 Dec): the three entries below. Tried by the user on the desktop only, not on a phone or a TV.
+- **Current release: 1.3.38** (23 Dec): the entry below.
+- **1.3.38, reading while the server transcribes** (23 Dec, reported by the user: no read-along during a build, after
+  updating the server). Two causes found in the code; which one the user met is not known. Run in a browser at both widths
+  against a fake server with made-up data; not in Electron, on a phone, a TV or the real server.
+  - The build sheet offered only Cancel. It now has "Read now" once the server has a first part (10 chunks, about 20 minutes
+    of audio), says so before that, and says when the server is older than 1.1.0 (its jobs have no `partialDone`).
+    The player's first check comes 3 s after opening instead of 60.
+  - A finished record always beat a partial, even one for another file (book 1 of a series while book 2 builds: "No
+    read-along for this file"). `effectiveReadalong` lets the partial win when it times a file the finished one doesn't.
+  - A cancelled or failed build now drops its partial (`clearReadalongPartial`); before, it stayed for good.
+  - Early text only reaches the device that started the build. A finished "Only this file" build still replaces the
+    record of another book in the same torrent: there is one record per torrent.
+- **1.3.37** (23 Dec): the three entries below. Tried by the user on the desktop only, not on a phone or a TV.
 - **1.3.37, chapters for more editions** (23 Dec, reported by the user: a full-cast Harry Potter
   set had no chapters). Their seven file names, with the editions' official lengths, all find chapters in the live
   services. The user says the chapters appear to work for their Harry Potter on the desktop.

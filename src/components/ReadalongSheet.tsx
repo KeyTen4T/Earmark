@@ -16,7 +16,7 @@ import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
 import { chapterTitle, type TBTorrent, type TBFile } from '../torbox';
 import type { BookMeta } from '../storage';
-import { loadReadalong, deleteReadalong, loadPendingJobs, savePendingJobs, saveReadalong, loadEbookSearchUrl } from '../storage';
+import { loadReadalong, deleteReadalong, loadPendingJobs, savePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadEbookSearchUrl } from '../storage';
 import { onSyncApplied } from '../sync';
 import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
 import type { EbookCandidate } from '../readalong/ebookSearch';
@@ -24,7 +24,7 @@ import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, ca
 import { defaultScope } from '../readalong/scope';
 import { getJob, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
 import {
-  serverConfig, getJob as fetchServerJob, cancelJob, jobRunning, chooseBuildPath,
+  serverConfig, getJob as fetchServerJob, getJobPartial, cancelJob, jobRunning, chooseBuildPath,
   type ServerConfig, type ServerJob,
 } from '../readalong/server';
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
@@ -40,9 +40,16 @@ const mb = (n: number) => Math.round(n / MB);
 const downloadLabel = (bytes: number, total: number) =>
   total > 0 ? `Downloading audio… ${mb(bytes)} / ${mb(total)} MB` : `Downloading audio… ${mb(bytes)} MB`;
 
-const SERVER_HINT = 'Building on the server. It now transcribes the whole book, so a long one can take hours; you can close this.';
+/** What to say under a server build: when the text can be read, or why it can't be yet. */
+function serverHint(job: ServerJob): string {
+  if (job.partialDone > 0) return 'The first part is ready to read. The rest keeps arriving while the server works.';
+  if (job.sendsPartials === false) {
+    return 'This server runs an older version, so the text only arrives when the whole book is done. Update it to read along sooner.';
+  }
+  return 'Building on the server. You can start reading once the first 20 minutes or so of audio are transcribed; the whole book can take hours. You can close this.';
+}
 
-export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, startAt }: {
+export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, startAt, onRead }: {
   visible: boolean;
   onClose: () => void;
   book: TBTorrent;
@@ -51,6 +58,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   index: number;
   /** Build from the listener's position (the current chapter's true audio seconds). */
   startAt?: { fileId: number; seconds: number };
+  /** Open the text with the part of a running build that is ready. */
+  onRead: (partial: ReadalongRecord) => void;
 }) {
   const bridge = readalongBridge();
   const jobState = useReadalongJob();
@@ -155,9 +164,11 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
       setRecord(outcome.record);
       toast(`Read-along ready: ${job.matched} of ${job.total} clips matched`);
     } else if (outcome.kind === 'failed') {
+      await clearReadalongPartial(book.hash);
       await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
       setServerError(outcome.message);
     } else if (outcome.kind === 'cancelled') {
+      await clearReadalongPartial(book.hash);
       await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
       setServerError('');
     }
@@ -248,10 +259,30 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     }
   }, [book, fileIds, path, startAt]);
 
+  // Fetch what the running build has so far and open the text with it.
+  const [opening, setOpening] = useState(false);
+  const [readError, setReadError] = useState('');
+  const readNow = useCallback(async () => {
+    if (!serverJob || opening) return;
+    setOpening(true);
+    setReadError('');
+    try {
+      const partial = await getJobPartial(serverJob.id);
+      if (!partial) { setReadError('That part isn’t available right now. Try again in a moment.'); return; }
+      await saveReadalongPartial(book.hash, partial);
+      onRead(partial);
+    } catch (e: any) {
+      setReadError(e?.message ?? 'Could not get the text from the server.');
+    } finally {
+      setOpening(false);
+    }
+  }, [serverJob, opening, book.hash, onRead]);
+
   const cancelServer = useCallback(async () => {
     if (serverJob && jobRunning(serverJob.status)) {
       try { await cancelJob(serverJob.id); } catch { /* it may already be gone */ }
       await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
+      await clearReadalongPartial(book.hash);
       setServerJob({ ...serverJob, status: 'cancelled' });
       toast('Cancelled');
     } else {
@@ -280,7 +311,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   return (
     <Sheet visible={visible} onClose={onClose} title="Read-along">
       {serverJob ? (
-        <ProgressView state={serverState(serverJob)} hint={SERVER_HINT} onCancel={cancelServer}
+        <ProgressView state={serverState(serverJob)} hint={readError || serverHint(serverJob)} onCancel={cancelServer}
+          onRead={jobRunning(serverJob.status) && serverJob.partialDone > 0 ? readNow : undefined} opening={opening}
           onRetry={retry} onClose={onClose} />
       ) : loading ? (
         <View style={{ padding: 32, alignItems: 'center', gap: 12 }}>
@@ -493,8 +525,9 @@ function Confirm({ candidate, count, onCancel, onConfirm }: { candidate: EbookCa
   );
 }
 
-function ProgressView({ state, hint, onCancel, onRetry, onClose }: {
+function ProgressView({ state, hint, onCancel, onRetry, onClose, onRead, opening }: {
   state: ReadalongJobState; hint?: string; onCancel: () => void; onRetry: () => void; onClose: () => void;
+  onRead?: () => void; opening?: boolean;
 }) {
   let body: React.ReactNode;
   if (state.status === 'preparing') {
@@ -541,6 +574,7 @@ function ProgressView({ state, hint, onCancel, onRetry, onClose }: {
         {body}
       </View>
       {busy && hint ? <Text style={[T.small, { textAlign: 'center' }]}>{hint}</Text> : null}
+      {onRead ? <Button icon="book-outline" label={opening ? 'Opening…' : 'Read now'} onPress={onRead} /> : null}
       {busy ? <Button kind="ghost" icon="close" label="Cancel" onPress={onCancel} /> : null}
       {state.status === 'error' ? <Button icon="refresh" label="Retry" onPress={onRetry} /> : null}
       {state.status === 'done' || state.status === 'cancelled' ? <Button kind="ghost" icon="checkmark" label="Done" onPress={onClose} /> : null}

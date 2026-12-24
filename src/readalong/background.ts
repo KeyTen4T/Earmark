@@ -8,7 +8,7 @@
 
 import { getJob, getJobPartial, jobRunning, ServerError, type ServerJob } from './server';
 import { clearPending, pendingOutcome, partialShouldFetch, type PendingJobs } from './pending';
-import { loadPendingJobs, savePendingJobs, saveReadalong, saveReadalongPartial } from '../storage';
+import { loadPendingJobs, savePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial } from '../storage';
 import type { ReadalongRecord } from './anchors';
 import { notifyPartial } from './partials';
 import { toast } from '../components/ui';
@@ -41,10 +41,12 @@ async function processOne(all: PendingJobs, hash: string): Promise<PendingJobs> 
     return clearPending(all, hash);
   }
   if (outcome.kind === 'failed') {
+    await clearReadalongPartial(hash);
     lastErrors.set(hash, outcome.message);
     return clearPending(all, hash);
   }
   if (outcome.kind === 'cancelled') {
+    await clearReadalongPartial(hash);
     lastErrors.delete(hash);
     return clearPending(all, hash);
   }

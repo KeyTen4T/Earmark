@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (23 Dec 2026)
 
-- **Current release: 1.3.37** (versionCode 46): chapters for British and full-cast editions, a clearer chapter list, and
+- **Current release: 1.3.38** (versionCode 47): "Read now" while a read-along is still building, and an old read-along no
+  longer hides a new build (`effectiveReadalong` in `src/readalong/anchors.ts`). 1.3.37: chapters for British and full-cast editions, a clearer chapter list, and
   the story stops at the listener's spot. 1.3.36: "Back to …" after a jump (`src/player/jump.ts`), The story so far
   (`src/story.ts`), and picking or changing a finish date (`src/calendar.ts`). 1.3.35: "Earlier" no longer dates a book
   today on Hardcover, and each book of a series can be marked finished from the chapter list. 1.3.34: a page when a book ends, a card between books of a series, and finishing a
@@ -36,6 +37,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
+- 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
 - 1.3.37 on a phone: its fixes were tried on the desktop only.
 - Real chapters on a TV, and read from a downloaded book (`src/chapters/local.ts`).
 - The desktop updater's first real update (possible since 1.3.29).
@@ -43,8 +45,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - The new look on a real TV: checked in Electron and on an emulated TV with made-up books.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
-- The read-along server is not known to have the 1.1.0 update (builds that start at the listener's spot);
-  steps under "Read-along server" in the history.
+- The user says the read-along server is updated (23 Dec); its version is not confirmed. `/readalong/v1/health` must say
+  1.1.0, and the build sheet says so when the server is older. Steps under "Read-along server" in the history.
 
 ## Rules
 

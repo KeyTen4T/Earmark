@@ -7,7 +7,7 @@ import type { Downloads } from './downloads/state';
 import type { EmbeddedChapter } from './chapters/embedded';
 import { parseEnding, type Ending } from './ending';
 import type { ReadalongRecord } from './readalong/anchors';
-import { stripPartial } from './readalong/anchors';
+import { effectiveReadalong, stripPartial } from './readalong/anchors';
 import type { PendingJobs } from './readalong/pending';
 import type { ReadElsewhere } from './reading-history';
 import type { Clip } from './clips';
@@ -441,12 +441,11 @@ export async function clearReadalongPartial(hash: string) {
     }
   });
 }
-/** The record the player should use: the final record when there is one, else the partial. */
+/** The record the player should use: see `effectiveReadalong`. */
 export async function loadReadalongEffective(hash: string): Promise<ReadalongRecord | null> {
   const key = hash.toLowerCase();
   const all = await loadAllReadalong();
-  if (all[key]) return all[key];
-  return loadReadalongPartial(key);
+  return effectiveReadalong(all[key] ?? null, await loadReadalongPartial(key));
 }
 
 // ---- Listening log: seconds listened per device, local day and book. Syncs and rides a backup. ----

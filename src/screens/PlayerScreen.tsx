@@ -41,7 +41,7 @@ import { seekAllowed, CHROME_IDLE_MS, CHROME_HIDE_MS, CHROME_SHOW_MS } from '../
 import type { SeekModel } from '../readalong/mp3seek';
 import { loadReadalongEffective, loadReadElsewhere } from '../storage';
 import type { BookMeta } from '../storage';
-import type { ReadalongRecord } from '../readalong/anchors';
+import { effectiveReadalong, type ReadalongRecord } from '../readalong/anchors';
 import { readalongBridge } from '../readalong/desktop';
 import { serverConfigured } from '../readalong/server';
 import { checkPendingForBook, checkPartialForBook } from '../readalong/background';
@@ -175,6 +175,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // changed: the text view reloads the whole EPUB (seconds of blank screen) for a new record.
   const keepRecord = (r: ReadalongRecord | null) =>
     setReadalongRecord((prev) => (prev && r && JSON.stringify(prev) === JSON.stringify(r) ? prev : r));
+  // A piece of a running build: it must not push out a finished record that already covers it.
+  const keepPartial = (r: ReadalongRecord) =>
+    setReadalongRecord((prev) => (prev && !prev.partial ? effectiveReadalong(prev, r) : r));
   const [artBox, setArtBox] = useState(0); // height left for the cover, measured below
   const [showText, setShowText] = useState(false);
   const [carMode, setCarMode] = useState(false);
@@ -319,7 +322,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     const tick = async () => {
       if (!alive || !appActive) return;
       const res = await checkPartialForBook(hash, lastPartialDone, (partial) => {
-        if (alive) keepRecord(partial);
+        if (alive) keepPartial(partial);
       });
       if (!alive) return;
       lastPartialDone = res.partialDone;
@@ -332,13 +335,14 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       // must still get its partials. Without a pending job a tick only reads local storage.
       if (alive) timer = setTimeout(tick, 60_000);
     };
-    timer = setTimeout(tick, 60_000);
+    // Soon after opening, so text that is already waiting shows without a minute's delay.
+    timer = setTimeout(tick, 3_000);
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [p.book?.hash, visible, appActive]);
 
   useEffect(() => { // a fresh partial (desktop build or server poll) updates the record live
     return onPartial((hash, partial) => {
-      if (p.book && hash === p.book.hash.toLowerCase()) keepRecord(partial);
+      if (p.book && hash === p.book.hash.toLowerCase()) keepPartial(partial);
     });
   }, [p.book?.hash]);
 
@@ -754,7 +758,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           setSheet(null);
           if (p.book) loadReadalongEffective(p.book.hash).then((r) => keepRecord(r), () => {});
         }}
-          book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt} />
+          book={p.book} meta={p.meta} chapters={p.chapters} index={p.index} startAt={startAt}
+          onRead={(partial) => { keepPartial(partial); setShowText(true); setSheet(null); }} />
 
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle} book>
           <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>

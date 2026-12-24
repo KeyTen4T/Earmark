@@ -159,6 +159,20 @@ export function stripPartial(record: ReadalongRecord): ReadalongRecord {
   return { ...rest, files };
 }
 
+/**
+ * Which record the player should use when a build is running. A finished one wins as long as it times
+ * every file the build has reached; otherwise the partial does. (In a series torrent the finished record
+ * can be for another book, with nothing for the file being listened to.) Pure.
+ */
+export function effectiveReadalong(
+  finished: ReadalongRecord | null,
+  partial: ReadalongRecord | null,
+): ReadalongRecord | null {
+  if (!finished || !partial) return finished ?? partial;
+  const timed = new Set(finished.files.filter((f) => f.anchors.length > 0).map((f) => f.id));
+  return partial.files.some((f) => f.anchors.length > 0 && !timed.has(f.id)) ? partial : finished;
+}
+
 /** v1 anchors paired a clip's start word with the clip midpoint; the lag is about 10 s. */
 export const LEGACY_ANCHOR_LAG_SECONDS = 10;
 

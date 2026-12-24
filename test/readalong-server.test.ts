@@ -94,6 +94,8 @@ test('validateJob reads partialDone and defaults it to 0 for an old server', () 
   // Old servers send no partialDone; the client treats that as 0 (nothing new to fetch).
   const old = validateJob({ id: 'abc', status: 'building', record });
   assert.equal(old.partialDone, 0);
+  assert.equal(old.sendsPartials, false);
+  assert.equal(validateJob({ id: 'abc', status: 'queued', partialDone: 0 }).sendsPartials, true);
   assert.equal(validateJob({ id: 'abc', status: 'building', partialDone: 'x', record }).partialDone, 0);
 });
 

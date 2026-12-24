@@ -5,7 +5,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { parseEpub, paragraphsSha1, utf8Bytes } from '../src/readalong/epub';
 import {
   normalizeWords, buildWordIndex, fromAnchorsJson, locate, timeForWord, paragraphStartWord,
-  withTimingCorrection, isDenseRecord, stripPartial,
+  withTimingCorrection, isDenseRecord, stripPartial, effectiveReadalong,
   type ReadalongRecord,
 } from '../src/readalong/anchors';
 import { paragraphSource, findEpubTorrent } from '../src/readalong/source';
@@ -323,6 +323,23 @@ test('fromAnchorsJson carries partial and covered onto the record', () => {
   );
   assert.equal(rec.partial, true);
   assert.deepEqual(rec.files[0].covered, [[0, 30], [40, 50]]);
+});
+
+test('effectiveReadalong keeps a finished record unless the build covers a file it does not', () => {
+  const rec = (partial: boolean, ...ids: number[]): ReadalongRecord => ({
+    epub: { hash: 'e', fileId: 1, title: '', paragraphs: 1, paragraphsSha1: '' },
+    files: ids.map((id) => ({ id, duration: 10, anchors: [[1, 0, 0]] })),
+    created: 1,
+    ...(partial ? { partial: true as const } : {}),
+  });
+  const bookOne = rec(false, 1);
+  const bookTwo = rec(true, 2);
+  assert.equal(effectiveReadalong(bookOne, bookTwo), bookTwo); // another book of the series
+  assert.equal(effectiveReadalong(bookOne, rec(true, 1)), bookOne); // a rebuild of the same file
+  const empty = { ...bookTwo, files: [{ id: 2, duration: 10, anchors: [] }] };
+  assert.equal(effectiveReadalong(bookOne, empty), bookOne); // nothing timed yet
+  assert.equal(effectiveReadalong(null, bookTwo), bookTwo);
+  assert.equal(effectiveReadalong(bookOne, null), bookOne);
 });
 
 test('stripPartial drops the partial flag and every file covered list', () => {
