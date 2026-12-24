@@ -12,6 +12,15 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.38** (23 Dec): the entry below.
+- **Not released yet, chapters for files that are part of a volume** (23 Dec, reported by the user: no chapters in a
+  Lord of the Rings of six files, "The Two Towers Book 3" and so on, where Audible sells three volumes). All six found
+  chapters in the live services, Book 1 with the file's own length and the others with Audible's. The user tried it on
+  the desktop: "looks great"; Book 6, whose estimated length is 39 min over Audible's, was not mentioned by name.
+  - `chapters/lookup.ts`: a name ending in "Book N" or "Part N" is matched to that part of a longer edition, by the
+    edition's own "Book Three" marks. The part's length must agree within 30 s and the author must be known.
+  - "Series - Title" and "Series: Title" are asked about by the last part when the whole name finds nothing.
+  - `byBookNumber` (`chapter-names.ts`, used by `chapterList`): files whose names end in Book 1 to N play in that order.
+    The alphabet put The Return of the King before The Two Towers. The read-along server still sorts by name.
 - **1.3.38, reading while the server transcribes** (23 Dec, reported by the user: no read-along during a build, after
   updating the server). Two causes found in the code; which one the user met is not known. Run in a browser at both widths
   against a fake server with made-up data; not in Electron, on a phone, a TV or the real server.

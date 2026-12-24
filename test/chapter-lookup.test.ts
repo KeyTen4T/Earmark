@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chaptersFromAudnexus, lookedLately, LOOKUP_RULES, lookupChapters, pickEditions, wantsLookup } from '../src/chapters/lookup';
-import { fileRows } from '../src/chapter-names';
+import { chaptersFromAudnexus, lookedLately, LOOKUP_RULES, lookupChapters, lookupNames, pickEditions, sectionFromAudnexus, wantsLookup } from '../src/chapters/lookup';
+import { byBookNumber, fileRows } from '../src/chapter-names';
 import { fileTitle } from '../src/quiz';
 
 const product = (asin: string, title: string, minutes: number, author = 'Frank Herbert') =>
@@ -95,4 +95,46 @@ test('only the current file is unfolded into chapters', () => {
   assert.deepEqual(keys(3, 1, 3, 2), ['f0', 'f1', 'fold', 'c2', 'f2']);
   assert.deepEqual(keys(4, 2, 1, 0), ['files', 'f2', 'c0', 'f3']);
   assert.deepEqual(keys(4, 2, 1, 0, { files: true, chapters: false }), ['files', 'f0', 'f1', 'f2', 'c0', 'f3']);
+});
+
+// The Lord of the Rings as six files, "The Two Towers Book 3" and so on, while Audible sells three volumes.
+const towers = {
+  isAccurate: true, runtimeLengthMs: 74_803_000, brandIntroDurationMs: 4000, brandOutroDurationMs: 5000,
+  chapters: [['Opening Credits', 0], ['Book Three', 67], ['Chapter 1: The Departure of Boromir', 71], ['Chapter 2', 1791], ['Book Four', 42_960], ['Chapter 1: The Taming of Smeagol', 42_963], ['End Credits', 74_775]]
+    .map(([title, s]) => ({ title, startOffsetMs: Number(s) * 1000 })),
+};
+
+test('a file that is one Book of a volume gets that part of its chapters', () => {
+  const three = sectionFromAudnexus(towers, { kind: 'book', number: 3 }, 42_961)!;
+  assert.deepEqual(three.map((c) => c.start), [0, 67, 71, 1791]);
+  assert.deepEqual(sectionFromAudnexus(towers, { kind: 'book', number: 3 }, 42_956)!.map((c) => c.start), [0, 63, 67, 1787]);
+  const four = sectionFromAudnexus(towers, { kind: 'book', number: 4 }, 31_843)!;
+  assert.deepEqual(four.map((c) => [c.title, c.start]), [['Book Four', 0], ['Chapter 1: The Taming of Smeagol', 3], ['End Credits', 31_815]]);
+  assert.equal(sectionFromAudnexus(towers, { kind: 'book', number: 4 }, 42_961), null); // the other half's length
+  assert.equal(sectionFromAudnexus(towers, { kind: 'book', number: 5 }, 31_843), null);
+  assert.equal(sectionFromAudnexus(towers, { kind: 'part', number: 3 }, 42_961), null);
+});
+
+test('a name gives its volume, its Book and the title after a series', () => {
+  assert.deepEqual(lookupNames('The Two Towers Book 3', 'J.R.R. Tolkien', true), { title: 'The Two Towers', section: { kind: 'book', number: 3 } });
+  const long = lookupNames('The Lord of the Rings - The Two Towers - Book IV', 'J.R.R. Tolkien', true);
+  assert.deepEqual([long.also, long.section], ['The Two Towers', { kind: 'book', number: 4 }]);
+  assert.deepEqual(lookupNames('Dune'), { title: 'Dune' });
+  assert.deepEqual(lookupNames('Book 1', '', true).section, undefined);
+});
+
+test('a lookup falls back to the title after the series, then to a part of the volume', async () => {
+  const fake = (async (url: string) => (!url.includes('audible') ? reply(towers)
+    : reply({ products: url.includes('title=The%20Two') ? [product('1705047580', 'The Two Towers', 1246, 'J.R.R. Tolkien')] : [] }))) as unknown as typeof fetch;
+  const ask = (name: string, author: string | undefined, duration: number) => lookupChapters({ ...lookupNames(name, author, true), author, duration }, fake);
+  assert.equal((await ask('The Lord of the Rings - The Two Towers Book 3', 'J.R.R. Tolkien', 42_960))!.length, 4);
+  assert.equal((await ask('The Lord of the Rings - The Two Towers', 'J.R.R. Tolkien', 74_800))!.length, 7);
+  assert.equal(await ask('The Two Towers Book 3', undefined, 42_960), null);
+  assert.equal(await ask('The Two Towers Book 3', 'J.R.R. Tolkien', 40_000), null);
+});
+
+test('files go by the Book their names end in, only when that is surely the order', () => {
+  const order = (names: string[]) => byBookNumber(names, (n) => n);
+  assert.deepEqual(order(['Fellowship Book 1', 'Fellowship Book 2', 'Return Book 5', 'Return Book 6', 'Towers Book 3', 'Towers Book 4']).map((n) => n.slice(-1)).join(''), '123456');
+  for (const same of [['A Part 1', 'A Part 2', 'B Part 1', 'B Part 2'], ['01 - Z Book 2', '02 - A Book 1'], ['Z Book 3', 'A Book 1'], ['Dune', 'Dune Messiah']]) assert.deepEqual(order(same), same);
 });

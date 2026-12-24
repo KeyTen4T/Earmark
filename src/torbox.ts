@@ -1,3 +1,4 @@
+import { byBookNumber } from './chapter-names';
 import { fetchWithTimeout } from './fetch-timeout';
 import { formatBytes } from './scrapers/template';
 
@@ -238,11 +239,12 @@ export async function getStreamUrl(token: string, torrentId: number, fileId: num
   return call<string>(token, `/torrents/requestdl${q}`);
 }
 
-/** Audio files in natural order ("Chapter 2" before "Chapter 10"). */
+/** Audio files in natural order ("Chapter 2" before "Chapter 10"), or by the "Book 3" their names end in. */
 export function chapterList(t: TBTorrent): TBFile[] {
-  return (t.files ?? [])
+  const files = (t.files ?? [])
     .filter(isAudio)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  return byBookNumber(files, chapterTitle);
 }
 
 export function chapterTitle(f: TBFile) {

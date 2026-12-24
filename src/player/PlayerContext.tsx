@@ -7,8 +7,7 @@ import { tidyChapterNames } from '../chapter-names';
 import { chapterAt, chapterBounds, type EmbeddedChapter } from '../chapters/embedded';
 import { fetchEmbeddedChapters } from '../chapters/fetch';
 import { readLocalChapters } from '../chapters/local';
-import { lookedLately, LOOKUP_RULES, lookupChapters, wantsLookup } from '../chapters/lookup';
-import { fileTitle } from '../quiz';
+import { lookedLately, LOOKUP_RULES, lookupChapters, lookupNames, wantsLookup } from '../chapters/lookup';
 import { loadProgress, saveProgress, saveMeta, fillMissingMeta, loadSettings, saveSettings, loadFileChapters, saveFileChapters, type FileChapters, loadDeviceId, flushListening, BookMeta } from '../storage';
 import { setSurroundEnabled } from '../surround';
 import type { SurroundSetting } from '../settings';
@@ -913,8 +912,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (asked.current.has(key)) return;
     asked.current.add(key); // a failure is not repeated until the app starts again
     const author = displayAuthor(book.name, c.meta);
-    const title = c.chapters.length === 1 ? displayTitle(book.name, c.meta) : fileTitle(chapterTitle(file), author);
-    void lookupChapters({ title, author, duration: c.duration })
+    const names = c.chapters.length === 1 ? lookupNames(displayTitle(book.name, c.meta)) : lookupNames(chapterTitle(file), author, true);
+    void lookupChapters({ ...names, author, duration: c.duration })
       .then((found) => learnChapters(book, file.id, { chapters: found ?? own.chapters, looked: Date.now(), rules: LOOKUP_RULES }))
       .catch(() => {});
   };

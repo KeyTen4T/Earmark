@@ -51,6 +51,16 @@ export function tidyChapterNames(raw: string[]): string[] {
   return out.map((n) => n.replace(label, (_m, word: string, num: string) => `${word === word.toUpperCase() && word.length < 3 ? word : word[0].toUpperCase() + word.slice(1).toLowerCase()} ${num}`));
 }
 
+/**
+ * "The Return of the King Book 5" comes after "The Two Towers Book 3", though not in the alphabet. Only when the
+ * names end in every number from 1 up, each once, and none starts with a number, which would be the order meant.
+ */
+export function byBookNumber<T>(items: T[], name: (item: T) => string): T[] {
+  const keyed = items.map((item) => ({ item, n: /^\d/.test(name(item)) ? 0 : Number(/\b(?:book|part|vol(?:ume)?)\.?\s*(\d{1,2})[)\]]?\s*$/i.exec(name(item))?.[1] ?? 0) }))
+    .sort((a, b) => a.n - b.n);
+  return items.length > 1 && keyed.every((k, i) => k.n === i + 1) ? keyed.map((k) => k.item) : items;
+}
+
 const UNIT = 'one|two|three|four|five|six|seven|eight|nine';
 const WORD_NUMBER = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:${UNIT}))?|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${UNIT})`;
 /** "5", "Five", "Chapter Five", "Five: The Gate"; not "Five Little Pigs". */
