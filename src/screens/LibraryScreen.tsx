@@ -4,6 +4,7 @@ import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
@@ -592,6 +593,7 @@ export function LibraryScreen(props: {
         <Input value={query} onChangeText={setQuery} autoFocus={!isTV} returnKeyType="search" accessibilityLabel={open ? `Search ${SHELF_NAMES[open]}` : 'Search your library'}
           placeholder={open ? `Search ${SHELF_NAMES[open]}` : 'Title, author or narrator'} placeholderTextColor={C.faint}
           style={{ flex: 1, color: C.text, fontSize: 16, marginLeft: 10 }} />
+        <SnowCap inset={12} seed={5} />
       </View>
     </View>
   ) : null;

@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewToken } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, accentWash, SERIF } from '../theme';
+import { C, R, T, accentWash, textWash, SERIF } from '../theme';
 import { Bar, Button, Tap } from './ui';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
@@ -571,7 +571,7 @@ const Paragraph = React.memo(function Paragraph({ text, index, current, onPress,
           fontFamily: SERIF,
           fontSize: 18,
           lineHeight: 30,
-          color: current ? C.accent : 'rgba(246,238,223,0.62)',
+          color: current ? C.accent : textWash(0.62),
         }}
       >
         {text}

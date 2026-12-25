@@ -5,6 +5,7 @@ import { C, R, accentWash, fmtTime, pct, tint } from '../theme';
 import { Tap } from './ui';
 import { isTV } from '../layout';
 import { SlideText, useGlide } from './motion';
+import { SnowCap } from './Festive';
 
 type Props = {
   position: number; duration: number; onSeek: (s: number) => void;
@@ -170,6 +171,9 @@ function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: P
           <Animated.View style={{ width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }), height: '100%', backgroundColor: C.accent }} />
         </View>
         <Mark at={back?.mark} span={span} />
+        {/* A festive theme's snow settles on the bar; the handle slides over it. */}
+        {/* A thin layer lying on the track's top edge (the track's top is at 13.5). */}
+        <SnowCap inset={0} h={4} seed={8} style={{ top: 13.5 - 4 * 1.3 + 1.5 }} />
         <Animated.View pointerEvents="none" style={{
           position: 'absolute', left: g.interpolate({ inputRange: [0, 1], outputRange: [-8, width - 8], extrapolate: 'clamp' }), width: 16, height: 16, borderRadius: 8, backgroundColor: C.knob,
           transform: [{ scale: drag !== null ? 1.3 : 1 }], shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 4,

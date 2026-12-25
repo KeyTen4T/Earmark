@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SnowCap } from '../components/Festive';
 import { View, Text, ActivityIndicator, Keyboard, ScrollView, Alert, Animated, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
@@ -243,6 +244,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
           {busy ? <ActivityIndicator color={C.accent} /> : q ? (
             <Tap onPress={() => setQ('')} hitSlop={10} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
           ) : null}
+          <SnowCap inset={12} seed={9} />
         </View>
       </View>
 

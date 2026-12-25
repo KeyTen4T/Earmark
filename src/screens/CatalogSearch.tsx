@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SnowCap } from '../components/Festive';
 import { View, Text, ActivityIndicator, Keyboard, ScrollView, Linking, useWindowDimensions, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
@@ -243,6 +244,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
           {busy ? <ActivityIndicator color={C.accent} /> : q || searched ? (
             <Tap onPress={clear} hitSlop={10} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
           ) : null}
+          <SnowCap inset={12} seed={12} />
         </View>
       </View>
       {browsing ? (

@@ -2,7 +2,7 @@
 // `C` is one object changed in place by applyTheme, so every style that reads C.x while it renders follows the
 // theme; App redraws the screens when it changes (subscribeTheme). Nothing may copy a colour out of C at load time.
 
-export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black';
+export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black' | 'christmas';
 
 type Palette = {
   bg: string; surface: string; elevated: string; hover: string; line: string; text: string; sub: string; faint: string;
@@ -14,7 +14,14 @@ type Palette = {
   /** A switch's knob. */
   thumb: string;
 };
-type Theme = { name: string; note: string; dark: boolean; colors: Palette };
+/** `festive`: the theme also draws falling snow and a row of trees (`src/components/Festive.tsx`). */
+type Theme = { name: string; note: string; dark: boolean; festive?: boolean; colors: Palette };
+
+/** The trees and snow of a festive theme. Artwork, so the same in every festive theme. */
+export const FESTIVE = {
+  pine: '#2E6B47', pineDark: '#235637', trunk: '#6B4A2E', star: '#E8B931', bauble: '#C8323A', baubleGold: '#E8B931',
+  snow: '#FFFFFF', snowEdge: 'rgba(100,128,144,0.55)',
+};
 
 const HC_DARK = { hc: '#7C5CFF', hcIcon: '#B9A8FF', hcText: '#D8CEFF' };
 
@@ -39,8 +46,12 @@ export const THEMES: Record<ThemeName, Theme> = {
     bg: '#000000', surface: '#0E0D0B', elevated: '#1A1714', hover: 'rgba(255,255,255,0.07)', line: '#26221C',
     text: '#F6EEDF', sub: '#B8AC9A', faint: '#958A79', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
     good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F6EEDF' } },
+  christmas: { name: 'Christmas', note: 'Snowy white, Christmas red, falling snow', dark: false, festive: true, colors: {
+    bg: '#E8EFEF', surface: '#FFFFFF', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#D3DEDC',
+    text: '#1C2B23', sub: '#46574D', faint: '#5E6E65', accent: '#B3262D', accentDeep: '#8E1C22', accentInk: '#FFFFFF',
+    good: '#1F7A43', danger: '#C0392B', hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0', knob: '#B3262D', thumb: '#FFFFFF' } },
 };
-export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'paper', 'forest', 'black'];
+export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'paper', 'forest', 'black', 'christmas'];
 export const isThemeName = (v: unknown): v is ThemeName => typeof v === 'string' && v in THEMES;
 
 export const C: Palette = { ...THEMES.ember.colors };
@@ -57,22 +68,27 @@ export const accentWash = (opacity: number) => `rgba(${rgb(C.accent)},${opacity}
 /** Hardcover's colour, see-through. */
 export const hcWash = (opacity: number) => `rgba(${rgb(C.hc)},${opacity})`;
 export const bgWash = (opacity: number) => `rgba(${rgb(C.bg)},${opacity})`;
+/** The text colour, see-through: light on a dark theme, dark on a light one. */
+export const textWash = (opacity: number) => `rgba(${rgb(C.text)},${opacity})`;
 /** A light veil on a dark theme, a dark one on a light theme: for pressed states, pill backgrounds and tracks. */
 export const tint = (opacity: number) => (THEMES[current].dark ? `rgba(255,255,255,${opacity})` : `rgba(0,0,0,${opacity * 0.9})`);
 
 export const themeName = () => current;
 export const isDarkTheme = () => THEMES[current].dark;
+export const isFestive = () => !!THEMES[current].festive;
 /** Changes every time the theme does; a key on what must redraw. */
 export const themeVersion = () => version;
 
 /**
- * The theme to show. With "Match the phone's dark mode" on, a phone in light mode gets Paper and one in dark mode the
- * chosen theme (Ember when the choice is Paper itself, the one light theme). Off, or with the mode unknown, the choice.
+ * The theme to show. With "Match the phone's dark mode" on, a phone in light mode gets the chosen theme when it is a light
+ * one (Paper, Christmas) and Paper otherwise; in dark mode the chosen theme when it is dark and Ember otherwise.
+ * Off, or with the mode unknown, the choice.
  */
 export function resolveTheme(chosen: ThemeName, follow: boolean, scheme: string | null | undefined): ThemeName {
   if (!follow || (scheme !== 'light' && scheme !== 'dark')) return chosen;
-  if (scheme === 'light') return 'paper';
-  return chosen === 'paper' ? 'ember' : chosen;
+  const light = !THEMES[chosen].dark;
+  if (scheme === 'light') return light ? chosen : 'paper';
+  return light ? 'ember' : chosen;
 }
 
 export function applyTheme(name: ThemeName) {

@@ -6,10 +6,11 @@ import { View, AppState, BackHandler, Animated, Easing, Platform, Text, ScrollVi
 import { useLayout, applyDesktopStyles, DESKTOP_GUTTER } from './src/layout';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, T, isDarkTheme } from './src/theme';
+import { C, T, isDarkTheme, isFestive } from './src/theme';
+import { Snowfall, TreeLine, TREES_H } from './src/components/Festive';
 import { initTheme, useThemeVersion } from './src/use-theme';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
-import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
+import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components/ui';
 import { SetupScreen } from './src/screens/SetupScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
@@ -404,7 +405,9 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const enabledScrapers = [...builtins, ...userScrapers].filter((s) => !disabled.includes(s.id));
   const miniH = player.book ? 72 : 0;
   // On desktop the navigation and player bar sit beside and below the screens, not on top of them.
-  const bottomPad = wide ? 0 : TAB_BAR_HEIGHT + insets.bottom + miniH;
+  // A festive theme's trees stand above the bottom bars, so the screens leave room for them too.
+  const festive = isFestive();
+  const bottomPad = (wide ? 0 : TAB_BAR_HEIGHT + insets.bottom + miniH) + (festive ? TREES_H : 0);
 
   // Any press shows the listener is awake, which bedtime mode remembers. On a phone the player's own Modal
   // reports its touches itself; in a browser window one listener hears them all.
@@ -450,13 +453,16 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       </View>
      </View>
 
+      {wide && festive ? <TreeLine style={{ position: 'absolute', left: 0, right: 0, bottom: player.book ? PLAYER_BAR_HEIGHT : 0 }} /> : null}
       {wide ? <PlayerBar onOpen={(sheet) => { setPlayerSheet(sheet); setPlayerOpen(true); }} /> : (
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+          {festive ? <TreeLine /> : null}
           <MiniPlayer onOpen={() => { setPlayerSheet(undefined); setPlayerOpen(true); }} />
           <TabBar tab={tab} onChange={setTab} />
         </View>
       )}
 
+      {festive ? <Snowfall /> : null}
       {playerShown ? null : endingPage}
       <PlayerScreen ending={endingPage} visible={playerShown} openSheet={playerSheet} onSheetOpened={() => setPlayerSheet(undefined)}
         onClose={() => { setPlayerOpen(false); setPlayerSheet(undefined); }} onMeta={setMeta} />

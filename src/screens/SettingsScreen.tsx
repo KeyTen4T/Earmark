@@ -925,7 +925,9 @@ function relativeTime(ms: number, now = Date.now()) {
  */
 function ThemePicker() {
   const [prefs, setPrefs] = useState(themePrefs());
-  const darkPick = prefs.chosen === 'paper' ? 'ember' : prefs.chosen;
+  const light = !THEMES[prefs.chosen].dark;
+  const dayPick = light ? prefs.chosen : 'paper';
+  const nightPick = light ? 'ember' : prefs.chosen;
   return (
     <View>
       <View style={{ padding: 14, gap: 10 }}>
@@ -951,7 +953,7 @@ function ThemePicker() {
       </View>
       <View style={{ height: 1, backgroundColor: C.line }} />
       <Row last title="Match the phone's dark mode"
-        sub={prefs.follow ? `Paper while the phone is light, ${THEMES[darkPick].name} while it is dark` : 'Off: always the look picked above'}
+        sub={prefs.follow ? `${THEMES[dayPick].name} while the phone is light, ${THEMES[nightPick].name} while it is dark` : 'Off: always the look picked above'}
         right={<FocusSwitch value={prefs.follow} onValueChange={(v) => { setFollowPhone(v); setPrefs(themePrefs()); }} accessibilityLabel="Match the phone's dark mode"
           trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
           {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />} />

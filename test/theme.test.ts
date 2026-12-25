@@ -46,4 +46,6 @@ test("theme: matching the phone's dark mode", () => {
   assert.equal(resolveTheme('paper', true, 'light'), 'paper');
   assert.equal(resolveTheme('forest', true, null), 'forest');
   assert.equal(resolveTheme('forest', true, 'unspecified'), 'forest');
+  assert.equal(resolveTheme('christmas', true, 'light'), 'christmas');
+  assert.equal(resolveTheme('christmas', true, 'dark'), 'ember');
 });
