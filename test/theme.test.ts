@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { C, T, THEMES, resolveTheme, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint } from '../src/theme';
+import { C, T, THEMES, resolveTheme, themeAvailable, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint } from '../src/theme';
 
 test('theme: Ember is the default and matches the original palette', () => {
   assert.equal(themeName(), 'ember');
@@ -46,6 +46,18 @@ test("theme: matching the phone's dark mode", () => {
   assert.equal(resolveTheme('paper', true, 'light'), 'paper');
   assert.equal(resolveTheme('forest', true, null), 'forest');
   assert.equal(resolveTheme('forest', true, 'unspecified'), 'forest');
-  assert.equal(resolveTheme('christmas', true, 'light'), 'christmas');
-  assert.equal(resolveTheme('christmas', true, 'dark'), 'ember');
+  const dec = new Date(2026, 11, 24);
+  assert.equal(resolveTheme('christmas', true, 'light', dec), 'christmas');
+  assert.equal(resolveTheme('christmas', true, 'dark', dec), 'ember');
+});
+
+test('theme: Christmas only in December', () => {
+  assert.equal(themeAvailable('christmas', new Date(2026, 11, 1)), true);
+  assert.equal(themeAvailable('christmas', new Date(2026, 11, 31, 23, 59)), true);
+  assert.equal(themeAvailable('christmas', new Date(2027, 0, 1)), false);
+  assert.equal(themeAvailable('christmas', new Date(2026, 10, 30)), false);
+  assert.equal(themeAvailable('ember', new Date(2027, 5, 1)), true);
+  assert.equal(resolveTheme('christmas', false, null, new Date(2027, 0, 1)), 'paper');
+  assert.equal(resolveTheme('christmas', true, 'dark', new Date(2027, 0, 1)), 'ember');
+  assert.equal(resolveTheme('christmas', false, null, new Date(2027, 11, 1)), 'christmas');
 });

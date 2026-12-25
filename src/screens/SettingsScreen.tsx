@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, THEMES, THEME_ORDER } from '../theme';
+import { C, R, T, THEMES, THEME_ORDER, themeAvailable } from '../theme';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
 import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
@@ -925,16 +925,18 @@ function relativeTime(ms: number, now = Date.now()) {
  */
 function ThemePicker() {
   const [prefs, setPrefs] = useState(themePrefs());
-  const light = !THEMES[prefs.chosen].dark;
-  const dayPick = light ? prefs.chosen : 'paper';
-  const nightPick = light ? 'ember' : prefs.chosen;
+  // A seasonal theme out of season is neither listed nor shown; a choice of it counts as Paper until it comes back.
+  const chosen = themeAvailable(prefs.chosen) ? prefs.chosen : 'paper';
+  const light = !THEMES[chosen].dark;
+  const dayPick = light ? chosen : 'paper';
+  const nightPick = light ? 'ember' : chosen;
   return (
     <View>
       <View style={{ padding: 14, gap: 10 }}>
         <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          {THEME_ORDER.map((n) => {
+          {THEME_ORDER.filter((n) => themeAvailable(n)).map((n) => {
             const t = THEMES[n];
-            const active = n === prefs.chosen;
+            const active = n === chosen;
             return (
               <Tap key={n} scaleTo={0.97} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${t.name}: ${t.note}`}
                 onPress={() => { if (!active) { chooseTheme(n); setPrefs(themePrefs()); } }}
@@ -949,7 +951,7 @@ function ThemePicker() {
             );
           })}
         </View>
-        <Text style={T.small}>{THEMES[prefs.chosen].note}. Kept on this device only.</Text>
+        <Text style={T.small}>{THEMES[chosen].note}. Kept on this device only.</Text>
       </View>
       <View style={{ height: 1, backgroundColor: C.line }} />
       <Row last title="Match the phone's dark mode"

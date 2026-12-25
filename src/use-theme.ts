@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Appearance } from 'react-native';
+import { AppState, Appearance } from 'react-native';
 import { applyTheme, resolveTheme, subscribeTheme, themeVersion, type ThemeName } from './theme';
 import { loadThemeFollow, loadThemeName, saveThemeFollow, saveThemeName } from './storage';
 
@@ -23,6 +23,8 @@ export async function initTheme() {
   if (started) return;
   started = true;
   Appearance.addChangeListener(() => { if (follow) show(); });
+  // Coming back to the app checks the date again, so a seasonal theme ends (or starts) without a restart.
+  AppState.addEventListener('change', (s) => { if (s === 'active') show(); });
 }
 
 export const themePrefs = () => ({ chosen, follow });
