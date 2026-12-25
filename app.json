@@ -2,7 +2,7 @@
   "expo": {
     "name": "Earmark",
     "slug": "earmark",
-    "version": "1.3.44",
+    "version": "1.3.45",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#12100D",
@@ -19,7 +19,7 @@
         "WAKE_LOCK",
         "REQUEST_INSTALL_PACKAGES"
       ],
-      "versionCode": 53,
+      "versionCode": 54,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon/adaptive-foreground.png",
         "monochromeImage": "./assets/icon/adaptive-monochrome.png",

@@ -11,7 +11,25 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.44** (24 Dec): a Christmas theme, the entry below.
+- **Current release: 1.3.45** (24 Dec): Ask the book, the entry below.
+- **1.3.45, Ask the book** (24 Dec). Picked by the user from four ideas (with getting the next book of a series ready,
+  notes on clips and listening together) after they were told the app was nearly feature-complete.
+  - In the cover menu under "The story so far". `src/ask-book.ts` is pure: `pickPassages` sends about 11,000 characters
+    from the heard range only (`heardRange`, the quiz's margin): the latest 2,500, where the question's rarest word first
+    appears, then paragraphs scored by the rarer words found in them and their neighbours (stop words, light stemming).
+    A recap question (`isRecent`: "last chapter", "what just happened", "catch me up", "where was I") gets the whole latest
+    stretch instead and asks for 3 to 5 sentences.
+  - The answer quotes the passages; `findQuote` accepts a misnumbered passage or a quote whose first or last five words
+    match. A second request checks the answer against the quoted passages, or all of them when no quote matched; then
+    only an explicit "ok" lets it through. "Not settled yet" is an answer, never a guess.
+  - "Hear where the book says it" plays from the first quote's paragraph (`answerPlace` in `src/ask-book-source.ts`),
+    with Back to … from the jump. The place is taken like the story's (`storyPlace`: after a jump or during a clip, where
+    the listener came from). Answers are kept in memory until the app closes, per heard range.
+  - The first build refused "What happened in the last chapter again?" on the phone: "chapter" was a stop word, so it
+    searched for "last", and any one inexact quote threw the answer out. Both fixed the same evening; the user: "it works now".
+  - Checked: tests (`test/ask-book.test.ts`), a browser with a fake book, read-along and Groq (nothing past the spot was
+    sent; the jump landed about 10 s earlier than the anchors alone suggest, not looked into), and the user on the Pixel 7
+    with a real key. Not seen on a TV or the desktop app.
 - **1.3.44, Christmas theme** (24 Dec). Asked for by the user; a first dark pine version was turned down for "a light mode
   version with animated snow falling and christmas trees", then snow that "stacks" on the player and the search bars.
   - `src/components/Festive.tsx`, drawn from plain Views (no SVG library, no generated artwork): `Snowfall` (flakes on

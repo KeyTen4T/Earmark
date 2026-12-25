@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (24 Dec 2026)
 
-- **Current release: 1.3.44** (versionCode 53): a light Christmas theme with snow and trees, December only
+- **Current release: 1.3.45** (versionCode 54): Ask the book, questions answered from the part heard so far
+  (`src/ask-book.ts`). 1.3.44: a light Christmas theme with snow and trees, December only
   (`src/components/Festive.tsx`). 1.3.43: an optional switch to match the phone's dark mode (`resolveTheme`,
   `src/use-theme.ts`). 1.3.42: five themes picked per device (Settings → Look, `src/theme.ts`) and small
   motions (`src/components/motion.tsx`). 1.3.41: a phone call pauses the book (ExoPlayer owns audio focus, in the expo-audio
@@ -30,7 +31,8 @@ read-along work.
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
-**Ideas**: every earlier one is built. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
+**Ideas**: every earlier one is built. Offered on 24 Dec and not yet picked: getting the next book of a series ready
+near the end of one, a note on a clip shown on the ending page, and sharing progress with one other person. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
@@ -43,6 +45,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
 - 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
+- Ask the book on a TV or the desktop app, and how often its answers are wrong (seen working on the phone only).
 - 1.3.42's motions on a real phone, and the Midnight, Forest and True black themes on any device; none of it on a TV.
 - 1.3.41's call pause in the car (seen with a call on the phone alone). 1.3.40's progress bar on a phone, a TV or with the real read-along server, and for a build by the desktop's own tool:
   tried in a browser against a fake server only.
