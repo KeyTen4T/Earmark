@@ -11,7 +11,23 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.45** (24 Dec): Ask the book, the entry below.
+- **Current release: 1.3.46** (24 Dec): the next book of a series got ready, the entry below.
+- **1.3.46, next in the series** (24 Dec). The second of the four ideas offered with Ask the book.
+  - `src/next-in-series.ts` is pure: `nextInSeries` picks, among books by the same author (`authorsShareSurname`), the one
+    right after the current one: by Audible's series (same series asin or name, a number above and at most one more, so a
+    1.5 novella counts and a gap does not), else by `nameNumber` ("Book 2", "#2", "(Discworld 4)", "02 - ", a trailing
+    number; never a year or "Part 2 of 3") between names that share a word that is not the author's. `readSeries` reads
+    an Audible catalog answer (`response_groups=series`), any matching edition.
+  - `src/next-in-series-source.ts`: `findNextInSeries` looks among the library's not-started books (the Want to listen
+    shelf's rules), looks up the current book and up to six same-author ones on api.audible.com (kept in memory; a
+    failed lookup is not), and keeps the answer per book until the app closes. `readyNextInSeries` runs from the
+    player's `persist` (status reports, so also locked): at 85% of a book's files (`READY_AT`), Android only, only when
+    the current book is downloaded complete on this device, it queues the next one with `queueBook` and toasts. Each book
+    is got ready once per device (`series_readied`, device-local, not synced), so a removed download stays removed.
+  - The ending page offers it first as "Next in the series" (`NextUp.inSeries`), not for a book inside a series download.
+  - Checked: tests (`test/next-in-series.test.ts`) and a browser with a fake library, where the ending page picked "Saga 2"
+    over another same-author book listed first; Audible was offline there, so it went by names. Installed on the Pixel 7
+    but not yet seen downloading, and the real Audible lookup is untried.
 - **1.3.45, Ask the book** (24 Dec). Picked by the user from four ideas (with getting the next book of a series ready,
   notes on clips and listening together) after they were told the app was nearly feature-complete.
   - In the cover menu under "The story so far". `src/ask-book.ts` is pure: `pickPassages` sends about 11,000 characters
