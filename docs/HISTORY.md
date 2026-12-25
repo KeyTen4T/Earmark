@@ -11,7 +11,21 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.43** (24 Dec): matching the phone's dark mode, the entry below.
+- **Current release: 1.3.44** (24 Dec): a Christmas theme, the entry below.
+- **1.3.44, Christmas theme** (24 Dec). Asked for by the user; a first dark pine version was turned down for "a light mode
+  version with animated snow falling and christmas trees", then snow that "stacks" on the player and the search bars.
+  - `src/components/Festive.tsx`, drawn from plain Views (no SVG library, no generated artwork): `Snowfall` (flakes on
+    native-driver loops, over the app and the player), `TreeLine` (pines with snow, stars and baubles in a snow bank
+    above the bottom bars; the screens get `TREES_H` more bottom room, and the page fades out behind it), `SnowCap`
+    (builds up over 30 s on the cover, pills, seek bar and the three search boxes, with a faint top edge so it shows on
+    white), `SnowDome` (a crescent behind the round play button), `SnowDrift` (the player's bottom). Snow and the build-up
+    stay still with `useCalm`; trees and caps still show. A theme's `festive` flag turns all of it on; colours in `FESTIVE`.
+  - December only: a theme's `month` (`themeAvailable`); out of season the picker leaves it out and a choice of it shows
+    as Paper, coming back the next December. The date is checked at start and on every return to the app.
+  - With "Match the phone's dark mode", a light pick (Paper, Christmas) shows by day and Ember at night.
+  - The read-along's unlit words had Ember's cream typed in and vanished on light themes; they take `textWash(0.62)`.
+  - Checked: tests (the December edges in `test/theme.test.ts`), the browser, and the user on the Pixel 7 after two
+    rounds on how the snow sits on the play button and seek bar. Not seen on a TV or the desktop app.
 - **1.3.43, "Match the phone's dark mode"** (24 Dec). The user turned down an "Automatic" theme but asked for it as a
   switch: under Settings → Look, off by default (device-local key `theme_follow`). On, `resolveTheme` (`src/theme.ts`,
   tested) shows Paper while the phone is light and the chosen theme while it is dark (Ember when Paper is the choice);
