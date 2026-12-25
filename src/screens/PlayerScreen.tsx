@@ -27,6 +27,7 @@ import { FinishBar, SeriesEndingCard } from '../components/Ending';
 import { NEAR_END } from '../ending';
 import { BedtimeBar, BedtimeSheet, FadeBar } from '../components/BedtimeSheet';
 import { StorySheet } from '../components/StorySheet';
+import { AskSheet } from '../components/AskSheet';
 import { WhoSheet } from '../components/WhoSheet';
 import type { WhoSpot } from '../whos-this-source';
 import { findCover } from '../covers';
@@ -163,7 +164,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
-  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'story' | 'who' | 'bedtime'>(null);
+  const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'story' | 'who' | 'bedtime' | 'ask'>(null);
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
@@ -838,6 +839,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
             <Button kind="ghost" icon="git-commit-outline" label="The story so far" onPress={() => setSheet('story')} />
+            <Button kind="ghost" icon="chatbubble-ellipses-outline" label="Ask the book" onPress={() => setSheet('ask')} />
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
             <Button kind="ghost" icon="checkmark-circle-outline" label="Mark as finished" onPress={() => { void markFinished(); }} />
@@ -851,6 +853,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
+        {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} />}
         {sheet === 'story' && <StorySheet onClose={() => setSheet(null)} onJump={() => setSheet(null)} />}
         <BedtimeSheet visible={sheet === 'bedtime'} onClose={() => setSheet(null)} />
         {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
