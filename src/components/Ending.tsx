@@ -112,7 +112,7 @@ export function EndingPage({ ending, library, metaOf, onPlaying, onMeta, onLibra
             {next ? (
               <FadeIn index={3}>
                 <View style={{ gap: 10 }}>
-                  <Text style={T.title}>{next.sameAuthor ? `More by ${next.author}` : 'From Want to listen'}</Text>
+                  <Text style={T.title}>{next.inSeries ? 'Next in the series' : next.sameAuthor ? `More by ${next.author}` : 'From Want to listen'}</Text>
                   <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', backgroundColor: C.elevated, borderRadius: R.md, padding: 12 }}>
                     <Cover title={next.title} uri={next.cover} size={56} radius={R.sm} />
                     <View style={{ flex: 1 }}>

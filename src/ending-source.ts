@@ -7,6 +7,7 @@ import { getHcToken, setUserBookRating } from './hardcover';
 import { sortShelves } from './library-shelves';
 import { savedNotStarted } from './saved-books';
 import { rateSeriesBook } from './series-shelf';
+import { findNextInSeries } from './next-in-series-source';
 import { loadClips, loadEnding, loadHiddenBooks, loadListeningLog, loadMeta, loadProgress, loadReadElsewhere, loadSetAside, loadWishlist, saveEnding, saveMeta, type BookMeta } from './storage';
 import { isReady, type TBTorrent } from './torbox';
 import { sameBook } from './year-review';
@@ -32,7 +33,7 @@ export async function restoreEnding() {
   listeners.forEach((l) => l());
 }
 
-export type NextUp = { title: string; author?: string; cover?: string; sameAuthor: boolean; book?: TBTorrent; saved?: CatalogBook };
+export type NextUp = { title: string; author?: string; cover?: string; sameAuthor: boolean; inSeries?: boolean; book?: TBTorrent; saved?: CatalogBook };
 export type EndingDetails = { rating?: number; days: number | null; nth: number; clips: Clip[]; next: NextUp | null };
 
 export async function endingDetails(e: Ending, library: TBTorrent[]): Promise<EndingDetails> {
@@ -51,14 +52,18 @@ export async function endingDetails(e: Ending, library: TBTorrent[]): Promise<En
     ...savedNotStarted(wishlist, [...library.map((b) => ({ title: displayTitle(b.name, metaOf(b)), author: displayAuthor(b.name, metaOf(b)) })), ...elsewhere])
       .map((b) => ({ title: b.title, author: b.author, cover: b.cover, saved: b })),
   ];
-  const next = pickNext(e.author, waiting);
+  // The next book of its series, when it is a download of its own: not for a book inside a series download.
+  const current = e.entryId ? undefined : library.find((b) => b.id === e.bookId);
+  const series = current ? await findNextInSeries(current, library).catch(() => null) : null;
+  const inSeries = series && waiting.find((w) => w.book?.id === series.id);
+  const next = inSeries ? { pick: inSeries, sameAuthor: true } : pickNext(e.author, waiting);
   return {
     rating: e.entryId ? elsewhere.find((x) => x.id === e.entryId)?.rating : own.rating,
     // The log is kept per download, so it can't say how long one book of a series took.
     days: e.entryId ? null : daysListened(log, [...new Set([...(own.torrentIds ?? []), e.bookId])], e.length),
     nth,
     clips: clips.filter((c) => c.hash === e.hash && (!e.entryId || c.fileId === e.fileId)).sort((a, b) => a.fileIndex - b.fileIndex || a.position - b.position),
-    next: next && { ...next.pick, sameAuthor: next.sameAuthor },
+    next: next && { ...next.pick, sameAuthor: next.sameAuthor, ...(inSeries ? { inSeries: true } : {}) },
   };
 }
 

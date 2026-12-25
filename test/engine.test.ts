@@ -430,6 +430,8 @@ import './desktop-updater.test.ts';
 import './whos-this.test.ts';
 // Ask the book: which passages are sent, and which answers survive the checks.
 import './ask-book.test.ts';
+// Getting the next book of a series ready: which download is next, and when.
+import './next-in-series.test.ts';
 // The weekly listening goal: what counts, when it is reached, and how it syncs.
 import './listening-goal.test.ts';
 // Old clips coming back: which one, how often, and what is remembered about it.

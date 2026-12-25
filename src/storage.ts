@@ -272,6 +272,21 @@ export async function applyRemoteMeta(entries: { hash: string; value: BookMeta |
   });
 }
 
+// ---- Next books of a series already got ready on this device (info-hashes), so a download the user removed
+// is never started again. Device-local, not synced: downloads are per device. ----
+const READIED_MAX = 100;
+export const loadSeriesReadied = () => getJSON<string[]>('series_readied', []);
+/** Notes a book as got ready; false when it already was. */
+export async function noteSeriesReadied(hash: string): Promise<boolean> {
+  return serial(async () => {
+    const all = await loadSeriesReadied();
+    const key = hash.toLowerCase();
+    if (all.includes(key)) return false;
+    await setJSON('series_readied', [...all, key].slice(-READIED_MAX));
+    return true;
+  });
+}
+
 // ---- Books the user moved out of the main library (info-hashes). Local only; TorBox is untouched. ----
 export const loadHiddenBooks = () => getJSON<string[]>('hidden_books', []);
 const writeHidden = (hashes: string[]) => setJSON('hidden_books', hashes);

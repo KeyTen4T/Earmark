@@ -29,6 +29,7 @@ import { setBedtime } from '../bedtime-source';
 import { awayFrom, noteOpened, setAway } from '../away';
 import { adoptSaved } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
+import { readyNextInSeries } from '../next-in-series-source';
 
 type PlayerState = {
   book: TBTorrent | null;
@@ -484,6 +485,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     else if (c.duration > 0) {
       syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: at, position: done ? c.duration : c.position, duration: c.duration }, finished, force, c.book.hash);
     }
+    // Saves come with the player's status reports, so this runs with the screen locked too.
+    if (!done) void readyNextInSeries(c.book, c.index, c.chapters.length, c.position, c.duration);
   }, []);
 
   // Writes the in-memory listening deltas to storage and clears them. The snapshot is handed off
