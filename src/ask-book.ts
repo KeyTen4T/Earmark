@@ -12,7 +12,7 @@ export type AskRange = { from: number; to: number };
 export type AskPassage = { text: string; from: number; to: number };
 /** `para`: where the first quote that bears the answer out is, to play it from. */
 export type Answer =
-  | { kind: 'answer'; text: string; para: number; checked: boolean }
+  | { kind: 'answer'; text: string; para: number | null; checked: boolean }
   | { kind: 'unknown' };
 type Ask = (prompt: string, check: boolean) => Promise<any>;
 
@@ -22,7 +22,8 @@ export const ASK_CHARS = 11_000;
 export const LATEST_CHARS = 2_500;
 const WINDOW_CHARS = 1_600;
 export const MAX_QUESTION = 300;
-const MAX_WORDS = 70;
+/** Words of an answer: a recap of the latest stretch may take more. */
+const MAX_WORDS = 60, RECAP_WORDS = 100;
 
 const STOP = new Set((
   'a an the and or but if of to in on at by for from with about into over after before again then than so as is are was were be been being '
@@ -57,6 +58,9 @@ export function weighWords(paragraphs: string[], range: AskRange, question: stri
     .sort((a, b) => b.weight - a.weight);
 }
 
+/** "What just happened?", "the last chapter": answered from the latest stretch alone, as much of it as fits. */
+export const isRecent = (question: string) => /\b(?:last|previous|latest|recent|this) (?:chapter|part|bit|scene|section|few minutes)\b|\bjust (?:happen|heard|listen|said)|\bso far\b|\brecap\b|\bcatch me up\b|\bwhere (?:was|were|am|are) (?:i|we)\b|\bremind me what\b/i.test(question);
+
 /** Passages for a question, in story order and inside `range` only. */
 export function pickPassages(paragraphs: string[], range: AskRange, question: string): AskPassage[] {
   if (range.to <= range.from) return [];
@@ -83,8 +87,11 @@ export function pickPassages(paragraphs: string[], range: AskRange, question: st
   };
 
   // The latest stretch first: it is what the listener is most likely asking about.
+  const recent = isRecent(question);
   let from = range.to, n = 0;
-  while (from > range.from && n < LATEST_CHARS) n += paragraphs[--from].length + 1;
+  while (from > range.from && n < (recent ? ASK_CHARS : LATEST_CHARS)) n += paragraphs[--from].length + 1;
+  // Up to the very spot, so it is counted back from there and not cut at its end, where the newest part is.
+  if (recent) { spans.push({ from, to: range.to }); return out(); }
   take(from, range.to);
 
   // Each paragraph's words, worked out once: a long book has thousands of paragraphs.
@@ -109,9 +116,13 @@ export function pickPassages(paragraphs: string[], range: AskRange, question: st
       if (!used.has(i)) around(i);
     }
   }
-  return spans.sort((a, b) => a.from - b.from).map((s) => ({
-    from: s.from, to: s.to, text: paragraphs.slice(s.from, s.to).map((p) => p.trim()).filter(Boolean).join('\n'),
-  })).filter((p) => p.text);
+  return out();
+
+  function out(): AskPassage[] {
+    return spans.sort((a, b) => a.from - b.from).map((s) => ({
+      from: s.from, to: s.to, text: paragraphs.slice(s.from, s.to).map((p) => p.trim()).filter(Boolean).join('\n'),
+    })).filter((p) => p.text);
+  }
 }
 
 const ONLY = 'Use ONLY the passages. You may know this book: never use, mention or hint at anything that is not in them, because the listener has not heard the rest. Never guess what happens later.';
@@ -119,7 +130,9 @@ const ONLY = 'Use ONLY the passages. You may know this book: never use, mention 
 export function askPrompt(t: Pick<TextTarget, 'title' | 'author'>, question: string, passages: AskPassage[]): string {
   return [
     `A listener of the audiobook "${t.title}"${t.author ? ` by ${t.author}` : ''} asks a question. Below are passages from the part they have heard, in story order, not all of it. The last passage is where they are now.`,
-    `"answer": 1 to 3 short sentences, at most ${MAX_WORDS - 10} words, that answer the question as far as the passages do. Use names instead of "he" or "she" when it is not clear. Plain words, no opinions.`,
+    isRecent(question)
+      ? `"answer": 3 to 5 short sentences in story order, at most ${RECAP_WORDS} words, on what happens in the passage, ending with how things stand at its very end. Use names instead of "he" or "she". Plain words, no opinions.`
+      : `"answer": 1 to 3 short sentences, at most ${MAX_WORDS} words, that answer the question as far as the passages do. Use names instead of "he" or "she" when it is not clear. Plain words, no opinions.`,
     '"found": false when the passages do not answer it, or only by guessing; then "answer" is "". "Not yet known" is a good answer, and a question about what will happen is answered only with what the passages already say.',
     ONLY,
     '"quotes": 1 to 3 that prove the answer, each with the number of its "passage" and "text": 5 to 20 consecutive words copied exactly from that passage.',
@@ -133,26 +146,43 @@ export function askPrompt(t: Pick<TextTarget, 'title' | 'author'>, question: str
 
 export type Draft = { text: string; quotes: { passage: number; text: string }[] };
 
-/** The answer if it says something and every quote it gives really is in the passage it names. */
-export function readAnswer(out: any, passages: AskPassage[]): Draft | null | 'unknown' {
+/**
+ * Which passage a quote is in, or -1. Models misnumber passages and change a word or two, so another passage
+ * counts too, and so does a quote whose first or last five words are there.
+ */
+export function findQuote(passages: AskPassage[], named: number, quote: string): { passage: number; text: string } {
+  const words = plain(quote).split(' ').filter(Boolean);
+  if (words.length < 4) return { passage: -1, text: '' };
+  const hay = passages.map((p) => ` ${plain(p.text)} `);
+  const order = [named, ...hay.keys()].filter((i, k, all) => hay[i] != null && all.indexOf(i) === k);
+  for (const piece of [words, words.slice(0, 5), words.slice(-5)]) {
+    if (piece.length < 4) continue;
+    const at = order.find((i) => hay[i].includes(` ${piece.join(' ')} `));
+    if (at != null) return { passage: at, text: piece.join(' ') };
+  }
+  return { passage: -1, text: '' };
+}
+
+/**
+ * The answer and the quotes of it that are found in the passages. With none found the answer is still kept,
+ * and the second request has to vouch for it against all the passages.
+ */
+export function readAnswer(out: any, passages: AskPassage[], question = ''): Draft | null | 'unknown' {
   if (!out || typeof out !== 'object') return null;
   const text = str(out.answer);
   if (out.found === false || !text) return 'unknown';
-  if (text.split(' ').length > MAX_WORDS) return null;
-  const hay = passages.map((p) => ` ${plain(p.text)} `);
+  if (text.split(' ').length > (isRecent(question) ? RECAP_WORDS : MAX_WORDS) * 1.5) return null;
   const quotes: Draft['quotes'] = [];
   for (const q of Array.isArray(out.quotes) ? out.quotes : []) {
-    const passage = Number(q?.passage) - 1, said = plain(str(q?.text));
-    // A made-up quote means the answer may be made up too.
-    if (said.split(' ').length < 4 || !hay[passage]?.includes(` ${said} `)) return null;
-    quotes.push({ passage, text: str(q.text) });
+    const found = findQuote(passages, Number(q?.passage) - 1, str(q?.text));
+    if (found.passage >= 0) quotes.push(found);
   }
-  return quotes.length ? { text, quotes: quotes.slice(0, 3) } : null;
+  return { text, quotes: quotes.slice(0, 3) };
 }
 
 /** The answer against the passages it quotes, without the question's slant. */
 export function answerCheckPrompt(question: string, d: Draft, passages: AskPassage[]): string {
-  const used = [...new Set(d.quotes.map((q) => q.passage))].sort((a, b) => a - b);
+  const used = d.quotes.length ? [...new Set(d.quotes.map((q) => q.passage))].sort((a, b) => a - b) : [...passages.keys()];
   return [
     'Check an answer to a question about a novel against passages from it.',
     '"ok" is false if a passage contradicts the answer, if the answer mixes up who said or did what, if it adds a fact the passages do not hold, or if it does not answer the question. Otherwise "ok" is true.',
@@ -180,11 +210,16 @@ export async function makeAnswer(t: Pick<TextTarget, 'title' | 'author'>, paragr
   if (terms(q).length === 0 && q.split(/\s+/).length < 3) throw new Error('Ask a little more, such as “Who is Tobin?”');
   const passages = pickPassages(paragraphs, range, q);
   if (!passages.length) throw new Error('You haven’t heard enough of this book yet.');
-  const draft = readAnswer(await ask(askPrompt(t, q, passages), false), passages);
-  if (draft === null) throw new Error('The AI’s answer couldn’t be proved from the book. Try asking another way.');
+  const draft = readAnswer(await ask(askPrompt(t, q, passages), false), passages, q);
+  if (draft === null) throw new Error('The AI’s answer couldn’t be read. Try again.');
   if (draft === 'unknown') return { kind: 'unknown' };
   const check = await ask(answerCheckPrompt(q, draft, passages), true).catch(() => null);
   if (check && check.ok === false) return { kind: 'unknown' };
   const first = draft.quotes[0];
-  return { kind: 'answer', text: draft.text, para: quotePara(paragraphs, passages[first.passage], first.text), checked: check?.ok === true };
+  // Without a quote found, only the second look can vouch for it.
+  if (!first && check?.ok !== true) throw new Error('The AI’s answer couldn’t be checked against the book. Try again in a moment.');
+  return {
+    kind: 'answer', text: draft.text, checked: check?.ok === true,
+    para: first ? quotePara(paragraphs, passages[first.passage], first.text) : null,
+  };
 }

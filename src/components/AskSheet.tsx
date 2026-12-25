@@ -105,8 +105,8 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
                       <>
                         <Text accessibilityLiveRegion="polite" style={{ color: C.sub, fontSize: 15, lineHeight: 23 }}>{x.answer.text}</Text>
                         {!x.answer.checked ? <Text style={T.small}>This one couldn’t be checked a second time.</Text> : null}
-                        {answerPlace(book!, x.answer.para) ? (
-                          <Button kind="ghost" icon="play-outline" label="Hear where the book says it" onPress={() => hear((x.answer as Extract<Answer, { kind: 'answer' }>).para)} />
+                        {x.answer.para != null && answerPlace(book!, x.answer.para) ? (
+                          <Button kind="ghost" icon="play-outline" label="Hear where the book says it" onPress={() => hear((x.answer as Extract<Answer, { kind: 'answer' }>).para!)} />
                         ) : null}
                       </>
                     ) : null}
