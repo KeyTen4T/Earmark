@@ -11,6 +11,7 @@ import { parseEpub, paragraphsSha1 } from './epub';
 import { readalongBridge } from './desktop';
 import { largestEpub } from './scope';
 import type { TBTorrent, TBFile } from '../torbox';
+import { debridName } from '../debrid';
 
 /** A read-along's paragraph list, plus the word -> paragraph map and whether the EPUB still matches. */
 export type ParagraphSource = {
@@ -59,7 +60,7 @@ export function findEpubTorrent(torrents: TBTorrent[], hash: string): TBTorrent 
 async function requireToken(): Promise<string> {
   const { getApiKey } = await import('../storage');
   const token = await getApiKey();
-  if (!token) throw new Error('Add your TorBox API key in Settings to download the EPUB.');
+  if (!token) throw new Error(`Add your ${debridName()} API key in Settings to download the EPUB.`);
   return token;
 }
 
@@ -69,12 +70,12 @@ async function requireToken(): Promise<string> {
  */
 async function epubUrl(record: ReadalongRecord): Promise<string> {
   const token = await requireToken();
-  const { listTorrents, getStreamUrl } = await import('../torbox');
+  const { listTorrents, getStreamUrl } = await import('../debrid');
   const torrent = findEpubTorrent(await listTorrents(token), record.epub.hash);
-  if (!torrent) throw new Error('The EPUB is no longer in your TorBox. Rebuild the read-along on the desktop.');
+  if (!torrent) throw new Error(`The EPUB is no longer in your ${debridName()}. Rebuild the read-along on the desktop.`);
   const files = torrent.files ?? [];
   const file = files.find((f) => f.id === record.epub.fileId) ?? largestEpub(files);
-  if (!file) throw new Error('The EPUB file is missing from TorBox. Rebuild the read-along on the desktop.');
+  if (!file) throw new Error(`The EPUB file is missing from ${debridName()}. Rebuild the read-along on the desktop.`);
   // Never pull anything else into memory: read-alongs saved by 1.3.0-beta.1 pointed at the
   // audiobook torrent, whose file 0 is a whole audiobook.
   if (!isUsableEpub(file)) throw new Error('This read-along points at the wrong file. Rebuild it on the desktop.');
@@ -132,8 +133,8 @@ export async function fetchEpubBytes(
 ): Promise<Uint8Array> {
   const { getApiKey } = await import('../storage');
   const token = await getApiKey();
-  if (!token) throw new Error('Add your TorBox API key in Settings to download the EPUB.');
-  const { getStreamUrl } = await import('../torbox');
+  if (!token) throw new Error(`Add your ${debridName()} API key in Settings to download the EPUB.`);
+  const { getStreamUrl } = await import('../debrid');
   const url = () => getStreamUrl(token, torrent.id, file.id);
 
   const bridge = readalongBridge();

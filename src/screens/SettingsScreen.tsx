@@ -10,7 +10,7 @@ import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
 import { backupSummary, setupSummary, type ImportFile } from '../backup';
-import { usePlayer } from '../player/PlayerContext';
+import { usePlayerActions, usePlayerPrefs } from '../player/PlayerContext';
 import { homePermit, homeServer, permittedHome, setHomePermits } from '../scrapers/home-network';
 import { SourceEditor } from '../components/SourceEditor';
 import { AiProvider, providerFor, providerName, pickModel, cleanKey } from '../recommend';
@@ -37,8 +37,9 @@ import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
+import { debridName } from '../debrid';
 
-export function SettingsScreen({ builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
+function SettingsScreenView({ builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
   builtins: ScraperDef[];
   userScrapers: ScraperDef[];
   disabled: string[];
@@ -56,7 +57,8 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
   bottomPad: number;
 }) {
   const insets = useSafeAreaInsets();
-  const player = usePlayer();
+  const player = usePlayerActions();
+  const prefs = usePlayerPrefs();
   const { y, onScroll } = useScrollY();
   const [editing, setEditing] = useState<{ source: ScraperDef; isNew?: boolean } | null>(null);
   const [importMode, setImportMode] = useState<null | 'url' | 'paste'>(null);
@@ -190,7 +192,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
   };
 
   const signOut = async () => {
-    if (!(await confirmAction('Sign out of TorBox?', 'This removes your API key from this device. Your books stay in TorBox.', 'Sign out'))) return;
+    if (!(await confirmAction(`Sign out of ${debridName()}?`, `This removes your API key from this device. Your books stay in ${debridName()}.`, 'Sign out'))) return;
     onSignOut();
   };
 
@@ -404,18 +406,18 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
           <View style={{ padding: 14, gap: 10 }}>
             <Text style={T.body}>Skip back</Text>
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              {[5, 10, 15, 30, 45].map((n) => <Chip key={n} label={`${n}s`} active={player.skipBack === n} onPress={() => player.setSkips(n, player.skipForward)} />)}
+              {[5, 10, 15, 30, 45].map((n) => <Chip key={n} label={`${n}s`} active={prefs.skipBack === n} onPress={() => player.setSkips(n, prefs.skipForward)} />)}
             </View>
             <Text style={[T.body, { marginTop: 6 }]}>Skip forward</Text>
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              {[10, 15, 30, 45, 60].map((n) => <Chip key={n} label={`${n}s`} active={player.skipForward === n} onPress={() => player.setSkips(player.skipBack, n)} />)}
+              {[10, 15, 30, 45, 60].map((n) => <Chip key={n} label={`${n}s`} active={prefs.skipForward === n} onPress={() => player.setSkips(prefs.skipBack, n)} />)}
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 }}>
               <View style={{ flex: 1 }}>
                 <Text style={T.body}>Rewind after a pause</Text>
                 <Text style={[T.small, { marginTop: 2 }]}>Goes back 2–20 s, longer for longer pauses</Text>
               </View>
-              <FocusSwitch value={player.rewindAfterPause} onValueChange={player.setRewindAfterPause}
+              <FocusSwitch value={prefs.rewindAfterPause} onValueChange={player.setRewindAfterPause}
                 accessibilityLabel="Rewind after a pause"
                 trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
                 {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
@@ -424,13 +426,13 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
               <>
                 <Text style={[T.body, { marginTop: 6 }]}>Seek bar step</Text>
                 <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                  {[5, 10, 15, 30, 60].map((n) => <Chip key={n} label={`${n}s`} active={player.seekStep === n} onPress={() => player.setSeekStep(n)} />)}
+                  {[5, 10, 15, 30, 60].map((n) => <Chip key={n} label={`${n}s`} active={prefs.seekStep === n} onPress={() => player.setSeekStep(n)} />)}
                 </View>
                 <Text style={T.small}>How far Left and Right move the seek bar in the player.</Text>
                 <Text style={[T.body, { marginTop: 6 }]}>Surround sound</Text>
                 <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                  <Chip label="Auto (Dolby Digital 5.1)" active={player.surround === 'auto'} onPress={() => player.setSurround('auto')} />
-                  <Chip label="Stereo" active={player.surround === 'stereo'} onPress={() => player.setSurround('stereo')} />
+                  <Chip label="Auto (Dolby Digital 5.1)" active={prefs.surround === 'auto'} onPress={() => player.setSurround('auto')} />
+                  <Chip label="Stereo" active={prefs.surround === 'stereo'} onPress={() => player.setSurround('stereo')} />
                 </View>
                 <Text style={T.small}>Sends 5.1 books as Dolby Digital when the TV or soundbar takes it. Plays at 1× only; other speeds are stereo.</Text>
               </>
@@ -462,7 +464,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
         )}
 
         <Section title="Account">
-          <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title="Sign out of TorBox" sub="Removes your API key from this device" />
+          <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
         </Section>
 
         <Section title="Updates">
@@ -483,7 +485,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
           )}
         </Section>
 
-        <Text style={[T.small, { textAlign: 'center', marginTop: 8 }]}>Earmark {app.expo.version} · streams from your own TorBox account</Text>
+        <Text style={[T.small, { textAlign: 'center', marginTop: 8 }]}>Earmark {app.expo.version} · streams from your own {debridName()} account</Text>
       </Animated.ScrollView>
       <StickyBar y={y} title="Settings" />
 
@@ -529,6 +531,8 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
     </View>
   );
 }
+/** Drawn again only when something it was given changes. */
+export const SettingsScreen = React.memo(SettingsScreenView);
 
 /** The live state of an in-app update, shown under the Updates row. */
 function UpdateStatus({ install, release, onRetry, onCancel, onRestart, onOpenPage }: {

@@ -20,6 +20,10 @@ import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { isThemeName, type ThemeName } from './theme';
 import { serial } from './write-queue';
+import { forgetDebrid, rememberService, setDebridStore } from './debrid';
+import { packLibrary, unpackLibrary } from './library-copy';
+import { carryProgress } from './progress-carry';
+import type { TBTorrent } from './torbox';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
@@ -30,9 +34,25 @@ import { mergeSettings, syncedSettingsChanged, type Settings } from './settings'
 import { addListeningLog, mergeListening, mergeListeningEstimates, mergeListeningHours, sumListeningHours, type ListeningHours, type ListeningLog, type ListeningEstimate } from './listening-log';
 
 const KEY = 'torbox_api_key';
-export const getApiKey = () => getSecret(KEY);
-export const setApiKey = (k: string) => setSecret(KEY, k);
-export const clearApiKey = () => deleteSecret(KEY);
+// Any debrid service's key, in the form ./debrid/service makes (the name is from when there was only TorBox).
+export const getApiKey = async () => { const k = await getSecret(KEY); rememberService(k); return k; };
+export const setApiKey = async (k: string) => { await setSecret(KEY, k); rememberService(k); };
+export const clearApiKey = async () => { await deleteSecret(KEY); await forgetDebrid(); copied = null; await AsyncStorage.removeItem(LIBRARY_COPY); };
+setDebridStore({ load: () => getJSON<any>('debrid_files', null), save: async (v) => {
+  const text = JSON.stringify(v);
+  if (text.length <= 1_000_000) await AsyncStorage.setItem('debrid_files', text); // else asked for again next time
+} });
+
+// ---- The last library list of this account (src/library-copy.ts), shown at start until the real one arrives. ----
+const LIBRARY_COPY = 'library_copy';
+let copied: string | null = null;
+export const loadLibraryCopy = async (): Promise<TBTorrent[]> => unpackLibrary(await AsyncStorage.getItem(LIBRARY_COPY).catch(() => null));
+export async function saveLibraryCopy(books: TBTorrent[]) {
+  const text = packLibrary(books);
+  if (text === copied) return;
+  await (text ? AsyncStorage.setItem(LIBRARY_COPY, text) : AsyncStorage.removeItem(LIBRARY_COPY));
+  copied = text;
+}
 
 // Key for the AI service behind personal "Surprise me" picks (Gemini, Groq or Grok). Encrypted, like the TorBox key.
 const AI_KEY = 'ai_api_key';
@@ -108,6 +128,15 @@ export async function saveProgress(torrentId: number, p: Progress) {
     const all = await loadProgress();
     all[String(torrentId)] = p;
     await setJSON('progress', all);
+  });
+}
+/** Moves places saved under ids a book no longer has (another debrid service, or added again) to its present one. */
+export async function carryOverProgress(books: TBTorrent[], meta: Record<string, BookMeta>): Promise<Record<string, Progress>> {
+  return serial(async () => {
+    const all = await loadProgress();
+    const next = carryProgress(books, all, (hash) => meta[hash]?.torrentIds);
+    if (next !== all) await setJSON('progress', next);
+    return next;
   });
 }
 /** Writes progress that came from sync, exactly as received (its own `updated` is the stamp). */

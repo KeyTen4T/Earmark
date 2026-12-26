@@ -1,6 +1,6 @@
 // The glue between "Catch me up" and the app: the book's files, read-along, saved position, ebooks in
 // TorBox and the AI key.
-import { chapterList, chapterTitle, isReady, listTorrents, type TBTorrent } from './torbox';
+import { chapterList, chapterTitle, isReady, type TBTorrent } from './torbox';
 import { getAiKey, getApiKey, loadProgress, loadQuizEbooks, loadReadalongEffective, saveQuizEbook, type BookMeta } from './storage';
 import { displayAuthor, displayTitle } from './book-name';
 import { looksLikeSeries } from './readalong/scope';
@@ -11,6 +11,7 @@ import { ensureEpubInTorbox } from './readalong/create';
 import type { EbookCandidate } from './readalong/ebookSearch';
 import { askJson } from './recommend';
 import { makeQuiz, pickEpub, pickedEpub, quizTargets, storyRange, type Quiz, type QuizEbook, type QuizTarget } from './quiz';
+import { debridName, listTorrents } from './debrid';
 
 export type FinishedTarget = Extract<QuizTarget, { kind: 'memory' }>;
 
@@ -87,7 +88,7 @@ async function loadEbook(ebook: QuizEbook): Promise<{ title: string; paragraphs:
   if (!bytes?.length) {
     const torrent = (await listTorrents((await getApiKey()) ?? '')).find((t) => t.hash?.toLowerCase() === ebook.hash);
     const file = torrent?.files?.find((f) => f.id === ebook.fileId);
-    if (!torrent || !file) throw new Error('The ebook is no longer in your TorBox.');
+    if (!torrent || !file) throw new Error(`The ebook is no longer in your ${debridName()}.`);
     bytes = await fetchEpubBytes(torrent, file, id);
   }
   const out = parseEpub(bytes);
@@ -123,7 +124,7 @@ export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise
   let text = null, ebook = null;
   if (target.kind === 'memory') ebook = target.ebook ? await loadEbook(target.ebook) : null;
   else {
-    if (!isTorrent(book)) throw new Error('This book is no longer in your TorBox.');
+    if (!isTorrent(book)) throw new Error(`This book is no longer in your ${debridName()}.`);
     text = await heardText(book);
   }
   // Without passages the prompt is short, so there is room for the model to think longer.

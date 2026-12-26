@@ -11,7 +11,8 @@ import { pickEpub } from './quiz';
 import { savedEpubFile } from './readalong/source';
 import { copyInto } from './surround';
 import { getApiKey, loadQuizEbooks, loadReadalongEffective, type BookMeta } from './storage';
-import { getStreamUrl, isReady, listTorrents, type TBTorrent } from './torbox';
+import { isReady, type TBTorrent } from './torbox';
+import { debridName, getStreamUrl, listTorrents } from './debrid';
 
 export type Saved = { folder: string; audio: number; epubs: number; /** Why an EPUB that exists was not saved. */ epubError?: string };
 
@@ -62,7 +63,7 @@ async function epubToCopy(book: TBTorrent, e: Epub): Promise<{ file: File; tempo
   if (saved) return { file: saved, temporary: false };
   const token = await getApiKey();
   const torrent = token && (await listTorrents(token)).find((t) => t.hash?.toLowerCase() === e.hash);
-  if (!token || !torrent) throw new Error('it is no longer in your TorBox');
+  if (!token || !torrent) throw new Error(`it is no longer in your ${debridName()}`);
   const temp = new File(Paths.cache, `save-${Date.now()}-${e.fileId}.epub`);
   await File.downloadFileAsync(await getStreamUrl(token, torrent.id, e.fileId), temp, { idempotent: true });
   return { file: temp, temporary: true };

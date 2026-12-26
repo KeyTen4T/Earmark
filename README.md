@@ -1,15 +1,17 @@
-# Earmark: TorBox audiobook player for Android and Linux
+# Earmark: debrid audiobook player for Android and Linux
 
-Streams audiobooks straight from your TorBox account, on an Android phone or a Linux desktop. It finds books through search sources you choose, remembers where you stopped, and can track your listening on Hardcover.
+Streams audiobooks straight from your TorBox account (or Real-Debrid, AllDebrid, Premiumize or Debrid-Link), on an Android phone or a Linux desktop. It finds books through search sources you choose, remembers where you stopped, and can track your listening on Hardcover.
 
 ## Install and set up
 
-You need a [TorBox](https://torbox.app) account. Everything else is optional.
+You need a [TorBox](https://torbox.app) account, or one with Real-Debrid, AllDebrid, Premiumize or Debrid-Link. Everything else is optional.
+
+Earmark is made and used with TorBox. The other four were written from the services' documentation and have not been tried with real accounts. With them there are no narrator previews, no check for seeders before a torrent is added, and read-alongs can't be built; only Premiumize still says what it has cached. This page says TorBox throughout; the app names the service you picked.
 
 1. **Install.** Get the latest version from the [Releases page](https://github.com/KeyTen4T/Earmark/releases/latest).
    - **Android**: download `Earmark-x.y.z.apk` on the phone and open it. Android will ask you to allow installs from your browser the first time.
    - **Linux**: install `earmark-desktop_x.y.z_amd64.deb`, or make `Earmark-x.y.z.AppImage` executable and run it.
-2. **Sign in.** On first launch, paste your TorBox API key. You'll find it at torbox.app → Settings → API. Every audiobook already in your TorBox account appears in the Library.
+2. **Sign in.** On first launch, pick your service and paste its API key. For TorBox you'll find it at torbox.app → Settings → API; the app says where for the others. Every audiobook already in your TorBox account appears in the Library.
 3. **Find a book.** Open **Discover** and search. Results marked **INSTANT** are already cached on TorBox and play straight away; others have to download to TorBox first, and the app warns you if nobody is seeding one. Tap a result to add it to your account.
 4. **Listen.** Tap a book in the Library. Playback continues in the background with lock-screen controls, and your position is saved as you go.
 
@@ -106,6 +108,7 @@ App.tsx                      tabs, mini player, data loading
 src/player/PlayerContext.tsx playback engine (expo-audio), resume, sleep, Hardcover sync hook
 src/screens/                 Setup, Library, Discover, Settings, Player
 src/components/              UI kit (covers, buttons, sheets, toasts), tab bar, scrubber
+src/debrid/                  Which service the key is for, and the APIs of the ones other than TorBox
 src/torbox.ts                TorBox API
 src/hardcover.ts             Hardcover GraphQL client and progress sync
 src/sync/                    cross-device sync: pure merge, GitHub gist client, coordinator

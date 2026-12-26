@@ -10,9 +10,9 @@ import { ScraperDef, SearchResult, runSearch, resolveMagnet, dedupeResults, fetc
 import { isFullCast, selectSourceResults } from '../scrapers/cast';
 import { splitNarrators, isFavourite, resultFavourites, toggleNarrator, favouriteFirst } from '../narrators';
 import { hashFromMagnet } from '../scrapers/bencode';
-import { addMagnet, checkCached, torrentHealth, listTorrents, getStreamUrl, deleteTorrent } from '../torbox';
+import { addMagnet, canCheckSeeders, canPreviewNarrator, checkCached, debridName, deleteTorrent, getStreamUrl, listTorrents, torrentHealth } from '../debrid';
 import { createPreviewController, canPreview, magnetFor, type PreviewController, type PreviewState } from '../preview';
-import { usePlayer } from '../player/PlayerContext';
+import { usePlayerActions } from '../player/PlayerContext';
 import { saveMeta } from '../storage';
 import { CatalogSearch, type OpenRequest } from './CatalogSearch';
 import { useLayout } from '../layout';
@@ -26,7 +26,7 @@ type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrape
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
-export function DiscoverScreen(props: Props) {
+function DiscoverScreenView(props: Props) {
   const [mode, setMode] = useState<Mode>('catalog');
   const [seed, setSeed] = useState<{ q: string; n: number } | null>(null);
   useEffect(() => { if (props.openRequest) setMode('catalog'); }, [props.openRequest]);
@@ -55,6 +55,8 @@ export function DiscoverScreen(props: Props) {
     </View>
   );
 }
+/** Drawn again only when something it was given changes. */
+export const DiscoverScreen = React.memo(DiscoverScreenView);
 
 function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, narrators, onNarrators, modeToggle, seed, readElsewhere, onReadElsewhere }: Props & {
   modeToggle: React.ReactNode; seed: { q: string; n: number } | null; // seed: a search handed over from the catalogue
@@ -79,7 +81,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   // The sheet reads the live row, so filling in the narrator updates the sheet and the list at once.
   const detail = detailId ? results.find((r) => r.id === detailId) ?? null : null;
 
-  const player = usePlayer();
+  const player = usePlayerActions();
   const [previewState, setPreviewState] = useState<PreviewState>({ phase: 'off', elapsed: 0 });
   // TorBox can only stream what the account already has, so a preview adds the torrent (and removes it
   // again unless the user taps Add). The controller owns that decision; see src/preview.ts.
@@ -187,8 +189,9 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       const known = hashFromMagnet(magnet);
       const isCached = !!known && (cached.has(known) || (await checkCached(token, [known])).has(known));
       let status = 'ready now';
-      if (!isCached) {
-        toast('Not cached on TorBox. Checking that it’s being seeded, which can take half a minute…');
+      if (!isCached && !canCheckSeeders(token)) status = 'it joins the library when it’s ready';
+      else if (!isCached) {
+        toast(`Not cached on ${debridName()}. Checking that it’s being seeded, which can take half a minute…`);
         let health: { seeds: number; peers: number } | null = null;
         let failed = false;
         try { health = await torrentHealth(token, magnet); } catch { failed = true; }
@@ -197,8 +200,8 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
           const noSeeders = !failed;
           const title = noSeeders ? 'Nobody seems to be seeding this' : 'Couldn’t check for seeders';
           const why = noSeeders
-            ? 'It isn’t cached on TorBox and TorBox couldn’t find anyone sharing it, so it would probably never download. Another result may work better.'
-            : 'TorBox didn’t answer, so it’s unknown whether this will download. It may still work, but another result may be safer.';
+            ? `It isn’t cached on ${debridName()} and ${debridName()} couldn’t find anyone sharing it, so it would probably never download. Another result may work better.`
+            : `${debridName()} didn’t answer, so it’s unknown whether this will download. It may still work, but another result may be safer.`;
           // Alert does nothing on the desktop build, so ask with the window's own confirm box there.
           const go = Platform.OS === 'web' ? !!(globalThis as any).confirm?.(`${title}.\n\n${why}\n\nAdd anyway?`) : await new Promise<boolean>((done) => Alert.alert(
             title,
@@ -214,7 +217,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       if (hash) await saveMeta(hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover, detailsSource: 'discover' });
       setAdding((a) => ({ ...a, [r.id]: 'added' }));
       haptic('bump');
-      if (res?.queued_id && !res.torrent_id) toast(`“${r.title}” is queued on TorBox: your download slots are full. It joins the library when it starts.`);
+      if (res?.queued_id && !res.torrent_id) toast(`“${r.title}” is queued on ${debridName()}: your download slots are full. It joins the library when it starts.`);
       else toast(`Added “${r.title}” · ${status}`);
       onAdded(hash);
     } catch (e: any) {
@@ -296,7 +299,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
           ) : searched ? (
             <Empty icon="sad-outline" title="No results" body={`Nothing matched “${searched}”. Try fewer words or another source.`} />
           ) : (
-            <Empty icon="sparkles-outline" title="Search your sources" body={`Searching ${scrapers.map((s) => s.name).join(', ')}. Tap a result for details, or + to send it to TorBox.`} />
+            <Empty icon="sparkles-outline" title="Search your sources" body={`Searching ${scrapers.map((s) => s.name).join(', ')}. Tap a result for details, or + to send it to ${debridName()}.`} />
           )
         }
         renderItem={({ item: r, index }) => (
@@ -335,9 +338,9 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
               {detail.duration ? <Meta icon="time-outline" text={detail.duration} /> : null}
               {seedText(detail, 'seeders') ? <Meta icon="people-outline" text={seedText(detail, 'seeders')} /> : null}
               {isFullCast(detail) ? <Meta icon="people-circle-outline" text="Full cast" /> : null}
-              {detail.infoHash && cached.has(detail.infoHash) ? <Meta icon="flash" text="Cached on TorBox" accent /> : null}
+              {detail.infoHash && cached.has(detail.infoHash) ? <Meta icon="flash" text={`Cached on ${debridName()}`} accent /> : null}
             </View>
-            <Button label={adding[detail.id] === 'added' ? 'Added to library' : 'Send to TorBox'}
+            <Button label={adding[detail.id] === 'added' ? 'Added to library' : `Send to ${debridName()}`}
               icon={adding[detail.id] === 'added' ? 'checkmark' : 'cloud-download-outline'}
               loading={adding[detail.id] === 'adding'} disabled={adding[detail.id] === 'added'} onPress={() => add(detail)} />
             {previewState.phase === 'preparing' ? (
@@ -356,7 +359,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
                   <Text style={{ color: C.danger, fontWeight: '700', fontSize: 13 }}>Stop</Text>
                 </Tap>
               </View>
-            ) : canPreview(detail, !!detail.infoHash && cached.has(detail.infoHash)) ? (
+            ) : canPreviewNarrator(token) && canPreview(detail, !!detail.infoHash && cached.has(detail.infoHash)) ? (
               <Button kind="ghost" icon="play" label="Preview narrator" onPress={() => startPreview(detail)} />
             ) : null}
             {detail.title && detail.author ? (() => {
@@ -414,7 +417,7 @@ function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchR
           <Text numberOfLines={1} style={[T.small, { flex: 1 }]}>{r.icon ? `${r.icon} ` : ''}{bits || r.scraperName}</Text>
         </View>
       </View>
-      <Tap onPress={onAdd} hitSlop={8} scaleTo={0.85} accessibilityLabel={state === 'added' ? `Sent ${r.title} to TorBox` : `Send ${r.title} to TorBox`} style={{
+      <Tap onPress={onAdd} hitSlop={8} scaleTo={0.85} accessibilityLabel={state === 'added' ? `Sent ${r.title} to ${debridName()}` : `Send ${r.title} to ${debridName()}`} style={{
         width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
         backgroundColor: state === 'added' ? 'rgba(74,222,128,0.15)' : C.elevated, borderWidth: 1, borderColor: state === 'added' ? C.good : C.line,
       }}>

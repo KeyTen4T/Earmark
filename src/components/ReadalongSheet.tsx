@@ -30,6 +30,7 @@ import {
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
 import { pendingError, clearPendingError } from '../readalong/background';
 import { serverState } from '../readalong/build-progress';
+import { debridId, debridName } from '../debrid';
 
 /** Subscribes to the shared build job (in ReadalongSheet.tsx so job.ts stays React-free). */
 const NO_JOB: ReadalongJobState = { status: 'idle' };
@@ -332,6 +333,11 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           <ActivityIndicator color={C.accent} />
           <Text style={T.body}>Checking what can build this…</Text>
         </View>
+      ) : debridId() !== 'torbox' ? (
+        <View style={{ paddingHorizontal: 20 }}>
+          <Notice icon="cloud-offline-outline" title="Building needs TorBox"
+            body={`The read-along builder can only fetch audio from TorBox so far, and this device uses ${debridName()}.`} />
+        </View>
       ) : path === 'none' ? (
         bridge ? (
           <Notice icon="construct-outline" title="The read-along tool isn’t set up"
@@ -451,8 +457,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           {record ? <Button kind="danger" icon="trash-outline" label="Remove" onPress={remove} /> : null}
           <Text style={[T.small, { textAlign: 'center', paddingBottom: 4 }]}>
             {path === 'server'
-              ? 'Searches your EPUB source for the book, then builds it on your read-along server. Nothing is added to TorBox until you confirm.'
-              : 'Searches your EPUB source for the book. Nothing is added to TorBox until you confirm.'}
+              ? `Searches your EPUB source for the book, then builds it on your read-along server. Nothing is added to ${debridName()} until you confirm.`
+              : `Searches your EPUB source for the book. Nothing is added to ${debridName()} until you confirm.`}
           </Text>
         </View>
       )}
@@ -513,9 +519,9 @@ function Confirm({ candidate, count, onCancel, onConfirm }: { candidate: EbookCa
   return (
     <View style={{ marginTop: 12, gap: 12, padding: 14, borderRadius: R.md, borderWidth: 1, borderColor: C.line, backgroundColor: C.elevated }}>
       <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>
-        {candidate.inAccount ? `Use “${candidate.title}”, already in your TorBox` : `Add “${candidate.title}” to your TorBox?`}
+        {candidate.inAccount ? `Use “${candidate.title}”, already in your ${debridName()}` : `Add “${candidate.title}” to your ${debridName()}?`}
       </Text>
-      <Text style={T.small}>{candidate.inAccount ? 'Nothing new is added to TorBox.' : candidate.cached ? 'TorBox has it cached, so it is ready at once.' : 'TorBox will fetch it, which can take a few minutes.'} {count === 1 ? 'Building one file.' : `Building all ${count} files.`}</Text>
+      <Text style={T.small}>{candidate.inAccount ? `Nothing new is added to ${debridName()}.` : candidate.cached ? `${debridName()} has it cached, so it is ready at once.` : `${debridName()} will fetch it, which can take a few minutes.`} {count === 1 ? 'Building one file.' : `Building all ${count} files.`}</Text>
       <Button icon="download-outline" label={candidate.inAccount ? 'Build' : 'Add & build'} onPress={onConfirm} />
       <Button kind="ghost" label="Keep browsing" onPress={onCancel} />
     </View>

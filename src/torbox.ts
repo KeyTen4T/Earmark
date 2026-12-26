@@ -1,4 +1,5 @@
 import { byBookNumber } from './chapter-names';
+import { debridName } from './debrid/service';
 import { fetchWithTimeout } from './fetch-timeout';
 import { formatBytes } from './scrapers/template';
 
@@ -30,19 +31,19 @@ export const isReady = (t: TBTorrent) => t.download_finished && t.download_prese
 export const isStuck = (t: TBTorrent) => !isReady(t) && /^(expired|incomplete|failed|error|reported missing|missing)/i.test(t.download_state ?? '');
 
 // TorBox's download_state is free text; these prefixes are the states seen in the wild.
-// "downloading" is a sentinel: the text is built below from download_speed and eta.
+// "downloading", "queue" and "paused" are sentinels: their text is built below.
 const PREP_STATES: [prefix: string, text: string][] = [
   ['metadl', 'Looking for the torrent'],
   ['checkingresumedata', 'Looking for the torrent'],
   ['checking', 'Looking for the torrent'],
-  ['queueddl', "Waiting in TorBox's queue"],
-  ['queued', "Waiting in TorBox's queue"],
+  ['queueddl', 'queue'],
+  ['queued', 'queue'],
   ['forceddl', 'downloading'],
   ['downloading', 'downloading'],
   ['stalleddl', 'Nobody is sharing it right now'],
   ['stalled', 'Nobody is sharing it right now'],
-  ['pauseddl', 'Paused in TorBox'],
-  ['paused', 'Paused in TorBox'],
+  ['pauseddl', 'paused'],
+  ['paused', 'paused'],
   ['uploading', 'Ready'],
   ['completed', 'Ready'],
   ['cached', 'Ready'],
@@ -82,7 +83,9 @@ export function prepStatus(t: TBTorrent, now: number): { text: string; notMoving
     if (t.eta && t.eta > 0 && t.eta < ETA_MAX) bits.push(etaText(t.eta));
     return { text: bits.join(' · '), notMoving: false };
   }
-  const text = mapped ?? (state ? state.charAt(0).toUpperCase() + state.slice(1) : "Waiting in TorBox's queue");
+  if (mapped === 'paused') return { text: `Paused in ${debridName()}`, notMoving: false };
+  if (mapped === 'queue' || !state) return { text: `Waiting in ${debridName()}'s queue`, notMoving: false };
+  const text = mapped ?? state.charAt(0).toUpperCase() + state.slice(1);
   return { text, notMoving: false };
 }
 
@@ -131,7 +134,12 @@ export function looksLikeAudiobook(t: TBTorrent): boolean {
     return audio.length > 0 && bytes(isAudio) >= bytes((f) => isVideo(f) && !isAudio(f));
   }
   if (isReady(t)) return false; // finished with no files listed: nothing to play
-  const name = t.name.replace(/[._]+/g, ' ');
+  return nameFitsAudiobook(t.name);
+}
+
+/** Whether a name alone leaves room for an audiobook: it says audio, or does not say video. */
+export function nameFitsAudiobook(raw: string): boolean {
+  const name = raw.replace(/[._]+/g, ' ');
   return AUDIO_NAME.test(name) || !VIDEO_NAME.test(name);
 }
 

@@ -15,7 +15,7 @@ import { loadWishlist, setWanted, getAiKey } from '../storage';
 import { onSyncApplied } from '../sync';
 import { HistoryItem, KnownBook, isKnownBook, noKeyPick, recommend } from '../recommend';
 import { loadHcLinks } from '../hardcover';
-import { usePlayer } from '../player/PlayerContext';
+import { usePlayerActions } from '../player/PlayerContext';
 import { useLayout, isTV } from '../layout';
 import { MarkReadSheet } from '../components/MarkReadSheet';
 import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
@@ -45,7 +45,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   const { height } = useWindowDimensions();
   const { wide, contentWidth } = useLayout();
   const listCols = wide && contentWidth >= 980 ? 2 : 1; // two columns of rows once there's room
-  const player = usePlayer();
+  const player = usePlayerActions();
   const [q, setQ] = useState('');
   const [searched, setSearched] = useState('');
   const [results, setResults] = useState<CatalogBook[]>([]);

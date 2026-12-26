@@ -24,7 +24,7 @@ index 992239b..38e758f 100644
      }
  
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index c76a9fd..c57b9ed 100644
+index c76a9fd..16d847a 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 @@ -26,6 +26,20 @@ private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
@@ -62,6 +62,27 @@ index c76a9fd..c57b9ed 100644
      .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .apply {
+@@ -51,6 +69,20 @@ class AudioPlayer(
+             )
+             .build()
+         )
++      } else {
++        // Earmark: what was just heard stays in memory, so skipping back is instant and needs no network, and
++        // sound starts once one second is there.
++        setLoadControl(
++          DefaultLoadControl.Builder()
++            .setBackBuffer(60_000, true)
++            .setBufferDurationsMs(
++              DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
++              DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
++              1_000,
++              DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
++            )
++            .build()
++        )
+       }
+     }
+     .build(),
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
 index f3536d5..f040432 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt

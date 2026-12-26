@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptSaved } from '../src/player/adopt';
+import { adoptSaved, spotAfterOpening } from '../src/player/adopt';
 
 // Adopting newer saved progress from another device is pure: only a newer, unfinished record that
 // moves to another file or by more than 5 s wins, and the target carries the resume rewind.
@@ -89,4 +89,21 @@ test('adoptSaved: the rewound position never goes below the start of the file', 
     adoptSaved(input({ saved: { position: 5, updated: NOW - 2 * 60 * 60_000 } })),
     { fileIndex: 1, position: 0 },
   );
+});
+
+test('after opening: a newer spot is taken, an older one or one of a finished book is not', () => {
+  const at = { lastSave: 1000, fileIds: [1, 2, 3], currentIndex: 0, currentPosition: 10, now: 2000, rewindAfterPause: false };
+  assert.deepEqual(spotAfterOpening({ ...at, saved: { fileId: 2, position: 100, updated: 1500 } }, false), { fileIndex: 1, position: 97 });
+  assert.equal(spotAfterOpening({ ...at, saved: { fileId: 2, position: 100, updated: 1000 } }, false), null);
+  assert.equal(spotAfterOpening({ ...at, saved: undefined }, false), null);
+  const done = { fileId: 3, position: 100, updated: 1500, finished: true };
+  assert.deepEqual(spotAfterOpening({ ...at, saved: done }, false), { fileIndex: 0, position: 0 });
+  assert.equal(spotAfterOpening({ ...at, saved: done }, true), null);
+});
+
+test('a spot from a device on another debrid service is found by its chapter number', () => {
+  const at = { lastSave: 0, fileIds: [71, 72], currentIndex: 0, currentPosition: 0, now: 2000, rewindAfterPause: false };
+  const saved = { fileId: 5, position: 100, updated: 1500, chapterIndex: 1 };
+  assert.deepEqual(adoptSaved({ ...at, saved: { ...saved, chapterCount: 2 } }), { fileIndex: 1, position: 97 });
+  assert.equal(adoptSaved({ ...at, saved: { ...saved, chapterCount: 9 } }), null);
 });

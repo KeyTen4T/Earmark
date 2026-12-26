@@ -48,7 +48,7 @@ export function FadeIn({ index = 0, delay = 0, y = 16, style, children }: { inde
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     // Only the first screenful waits its turn; rows that scroll in later shouldn't lag behind the finger.
-    Animated.timing(v, { toValue: 1, duration: 360, delay: delay + (index < 9 ? index * 45 : 0), easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(v, { toValue: 1, duration: 220, delay: delay + (index < 9 ? index * 18 : 0), easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, []);
   return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [y, 0] }) }] }]}>{children}</Animated.View>;
 }
@@ -397,7 +397,7 @@ export function Sheet({ visible, onClose, title, book, children }: { visible: bo
       drag.setValue(0);
       Animated.spring(open, { toValue: 1, useNativeDriver: true, damping: 24, stiffness: 260, mass: 0.9 }).start();
     } else {
-      Animated.timing(open, { toValue: 0, duration: 210, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(({ finished }) => { if (finished) setMounted(false); });
+      Animated.timing(open, { toValue: 0, duration: 150, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(({ finished }) => { if (finished) setMounted(false); });
     }
   }, [visible]);
 

@@ -10,6 +10,7 @@ import { loadClips, onClips, removeClip, updateClip, type BookMeta } from '../st
 import { chapterList, chapterTitle, type TBTorrent } from '../torbox';
 import { tidyChapterNames } from '../chapter-names';
 import { isTV } from '../layout';
+import { debridName } from '../debrid';
 
 /** How long the button offers a note for the clip just saved, before it saves a new one again. */
 const NOTE_OFFER_MS = 8000;
@@ -107,7 +108,7 @@ export function ClipsSheet({ visible, onClose, books, metaOf, only, edit, onPlay
   };
   const play = async (c: Clip) => {
     const book = books.find((b) => clipHash(b) === c.hash);
-    if (!book) { setMessage('This book is no longer in your TorBox, so the clip can’t be played.'); return; }
+    if (!book) { setMessage(`This book is no longer in your ${debridName()}, so the clip can’t be played.`); return; }
     if (!(await playClip(c, book, metaOf(book), p, p.positionNow()))) { setMessage('That part of the book is missing from the download.'); return; }
     onClose();
     onPlay?.(book);

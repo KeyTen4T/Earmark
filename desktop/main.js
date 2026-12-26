@@ -98,6 +98,8 @@ ipcMain.handle('readalong:run', async (event, opts = {}) => {
   const fileIds = assertFileIds(opts.fileIds);
   const torboxKey = readSecret('torbox_api_key');
   if (!torboxKey) throw new Error('readalong: TorBox API key is not set');
+  // Another service's key is stored with its name in front (src/debrid/service.ts); it must not be sent to TorBox.
+  if (torboxKey.includes(':')) throw new Error('readalong: building read-alongs works with TorBox only');
   const sender = event.sender;
   const job = readalong.runJob({
     python: READALONG_PYTHON(),

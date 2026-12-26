@@ -6,10 +6,11 @@ import { authorsShareSurname } from './hardcover-api';
 import { sortShelves } from './library-shelves';
 import { ReadyAttempts, nextInSeries, readSeries, shouldGetReady, type SeriesInfo } from './next-in-series';
 import { getApiKey, loadHiddenBooks, loadMeta, loadProgress, loadSeriesReadied, loadSetAside, noteSeriesReadied, type BookMeta } from './storage';
-import { isReady, listBooks, type TBTorrent } from './torbox';
+import { isReady, type TBTorrent } from './torbox';
 import { getDownloads, queueBook, waitsForWifi } from './downloads';
 import { bookKey, isComplete } from './downloads/state';
 import { toast } from './components/ui';
+import { listBooks } from './debrid';
 
 const TIMEOUT_MS = 8_000;
 /** Same-author books looked up on Audible for one search; the rest go by their names. */

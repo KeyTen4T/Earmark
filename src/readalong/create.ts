@@ -9,10 +9,7 @@ import {
   searchEbooks, looksLikeEpub, rankCandidates,
   type EbookCandidate, type EbookResult,
 } from './ebookSearch';
-import {
-  listTorrents, addMagnet, checkCached, getStreamUrl, isReady,
-  type TBTorrent, type TBFile,
-} from '../torbox';
+import { isReady, type TBTorrent, type TBFile } from '../torbox';
 import { parseEpub, paragraphsSha1 } from './epub';
 import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
@@ -24,6 +21,7 @@ import { cancelJob, submitJob } from './server';
 import { addPending } from './pending';
 import { notifyPartial } from './partials';
 import * as job from './job';
+import { addMagnet, checkCached, debridName, debridSite, getStreamUrl, listTorrents } from '../debrid';
 
 const EPUB_POLL_MS = 3_000;
 const EPUB_WAIT_MS = 3 * 60 * 1000;
@@ -41,7 +39,7 @@ const stopIfCancelled = (run: number) => { if (run !== currentRun) throw new Err
 
 async function requireKey(): Promise<string> {
   const token = await getApiKey();
-  if (!token) throw new Error('Add your TorBox API key in Settings first.');
+  if (!token) throw new Error(`Add your ${debridName()} API key in Settings first.`);
   return token;
 }
 
@@ -117,7 +115,7 @@ export async function ensureEpubInTorbox(
 ): Promise<{ torrent: TBTorrent; file: TBFile; added: boolean }> {
   const token = await requireKey();
   let hash = candidate.infoHash?.toLowerCase();
-  say('Checking your TorBox…');
+  say(`Checking your ${debridName()}…`);
 
   let all = await listTorrents(token);
   check();
@@ -126,8 +124,8 @@ export async function ensureEpubInTorbox(
   let addedId: number | undefined;
 
   if (!torrent) {
-    if (!candidate.magnet) throw new Error('That result has no magnet, so it can’t be added to TorBox.');
-    say(`Adding “${candidate.title}” to your TorBox…`);
+    if (!candidate.magnet) throw new Error(`That result has no magnet, so it can’t be added to ${debridName()}.`);
+    say(`Adding “${candidate.title}” to your ${debridName()}…`);
     const res = await addMagnet(token, candidate.magnet, candidate.title);
     added = true;
     addedId = res?.torrent_id;
@@ -147,7 +145,7 @@ export async function ensureEpubInTorbox(
     const file = torrent?.files ? largestEpub(torrent.files) : null;
     if (torrent && isReady(torrent) && file) return { torrent, file, added };
     if (Date.now() >= deadline) break;
-    say(torrent ? 'Waiting for TorBox to finish the EPUB…' : 'Waiting for TorBox to add the EPUB…');
+    say(torrent ? `Waiting for ${debridName()} to finish the EPUB…` : `Waiting for ${debridName()} to add the EPUB…`);
     await sleep(EPUB_POLL_MS);
     check();
     if (torrent) {
@@ -156,7 +154,7 @@ export async function ensureEpubInTorbox(
       torrent = findTorrent(all, hash, addedId) ?? torrent;
     }
   }
-  throw new Error('TorBox didn’t finish the EPUB in three minutes. Check torbox.app, then try again.');
+  throw new Error(`${debridName()} didn’t finish the EPUB in three minutes. Check ${debridSite()}, then try again.`);
 }
 
 /**

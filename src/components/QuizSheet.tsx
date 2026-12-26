@@ -9,6 +9,7 @@ import { loadQuizTargets, loadShelfTargets, createQuiz, type ShelfBook, useEbook
 import { searchEpubCandidates } from '../readalong/create';
 import type { EbookCandidate } from '../readalong/ebookSearch';
 import { severalBooks, type Quiz, type QuizTarget } from '../quiz';
+import { debridName } from '../debrid';
 
 type Phase = 'loading' | 'choose' | 'ebooks' | 'making' | 'question' | 'done' | 'recaps';
 
@@ -91,7 +92,7 @@ export function QuizSheet(props: { onClose: () => void } & (
   };
 
   const pickEbook = async (t: FinishedTarget, c: EbookCandidate) => {
-    if (!c.inAccount && !(await confirmAction('Add to TorBox?', `“${c.title}” will be added to your TorBox account, to make better questions from.`, 'Add'))) return;
+    if (!c.inAccount && !(await confirmAction(`Add to ${debridName()}?`, `“${c.title}” will be added to your ${debridName()} account, to make better questions from.`, 'Add'))) return;
     const my = ++run.current;
     const check = () => { if (my !== run.current) throw new Error('cancelled'); };
     setStatus('Getting the ebook…');
@@ -159,7 +160,7 @@ export function QuizSheet(props: { onClose: () => void } & (
             <View key={t.key} style={{ gap: 4 }}>
               <Button kind="ghost" label={t.label} onPress={() => void startQuiz(t)} />
               <Text style={T.small}>
-                {t.kind === 'text' ? "From the book's text, only what you've heard." : t.ebook ? 'From the ebook in your TorBox.' : "From the AI's memory, so it can be wrong or shallow."}
+                {t.kind === 'text' ? "From the book's text, only what you've heard." : t.ebook ? `From the ebook in your ${debridName()}.` : "From the AI's memory, so it can be wrong or shallow."}
               </Text>
               {t.kind === 'memory' && !t.ebook ? (
                 <Button kind="ghost" icon="search" label="Find the ebook for better questions" onPress={() => void findEbook(t)} />
@@ -182,7 +183,7 @@ export function QuizSheet(props: { onClose: () => void } & (
             </Text>
           ) : null}
           {found?.map((c, i) => {
-            const about = [c.inAccount ? 'In your TorBox' : c.cached ? 'Ready in TorBox' : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
+            const about = [c.inAccount ? `In your ${debridName()}` : c.cached ? `Ready in ${debridName()}` : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
             return (
               <Tap key={c.infoHash ?? i} onPress={() => void pickEbook(target, c)} accessibilityLabel={`${c.title}, ${about}`}
                 style={{ backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 12, gap: 3 }}>

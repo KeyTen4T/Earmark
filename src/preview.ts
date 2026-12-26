@@ -12,6 +12,7 @@
 import type { TBTorrent, TBFile } from './torbox';
 import { chapterList, isReady } from './torbox';
 import { hashFromMagnet } from './scrapers/bencode';
+import { debridName, debridSite } from './debrid';
 
 export const PREVIEW_POLL_MS = 2_000;
 /** How long to wait for TorBox to finish preparing the added torrent. */
@@ -150,7 +151,7 @@ export function createPreviewController(deps: PreviewDeps): PreviewController {
   const inflight = new Map<PreviewInput['id'], { kept: boolean }>();
   const removeStray = (id: number, title: string) => {
     deps.deleteTorrent(id).catch(() => {
-      deps.toast(`Couldn’t remove the preview of “${title}”. Remove it at torbox.app.`, 'err');
+      deps.toast(`Couldn’t remove the preview of “${title}”. Remove it at ${debridSite()}.`, 'err');
     });
   };
 
@@ -175,7 +176,7 @@ export function createPreviewController(deps: PreviewDeps): PreviewController {
     if (!shouldDeleteOnCleanup({ listOk, wasListed, torrentId, kept })) return;
     const title = input?.title ?? 'this book';
     deps.deleteTorrent(torrentId!).catch(() => {
-      deps.toast(`Couldn’t remove the preview of “${title}”. Remove it at torbox.app.`, 'err');
+      deps.toast(`Couldn’t remove the preview of “${title}”. Remove it at ${debridSite()}.`, 'err');
     });
   };
 
@@ -219,7 +220,7 @@ export function createPreviewController(deps: PreviewDeps): PreviewController {
       try { list = await deps.listTorrents(); }
       catch (e: any) {
         if (my !== gen) return;
-        deps.toast(e?.message ?? 'Could not reach TorBox.', 'err');
+        deps.toast(e?.message ?? `Could not reach ${debridName()}.`, 'err');
         stop();
         return;
       }
@@ -242,7 +243,7 @@ export function createPreviewController(deps: PreviewDeps): PreviewController {
           return;
         }
         if (res.queued_id && !res.torrent_id) {
-          deps.toast(`“${r.title}” is queued on TorBox: your download slots are full, so the preview can’t start.`);
+          deps.toast(`“${r.title}” is queued on ${debridName()}: your download slots are full, so the preview can’t start.`);
           stop(); // held in TorBox's queue, not as a torrent, so there is nothing to delete
           return;
         }
@@ -255,7 +256,7 @@ export function createPreviewController(deps: PreviewDeps): PreviewController {
       const started = timer.now();
       while (!ready(target)) {
         if (my !== gen) throw CANCELLED;
-        if (pollExpired(started, timer.now())) throw new Error('TorBox didn’t have the preview ready in time.');
+        if (pollExpired(started, timer.now())) throw new Error(`${debridName()} didn’t have the preview ready in time.`);
         await sleep(PREVIEW_POLL_MS);
         if (my !== gen) throw CANCELLED;
         target = (await deps.listTorrents()).find(matches);

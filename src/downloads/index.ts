@@ -5,7 +5,7 @@
 import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { DownloadTask } from 'expo-file-system';
-import { chapterList, getStreamUrl, type TBTorrent } from '../torbox';
+import { chapterList, type TBTorrent } from '../torbox';
 import { loadDownloads, loadWifiOnly, saveDownloads, saveWifiOnly } from '../storage';
 import { onWifi, watchWifi } from '../network';
 import { formatBytes } from '../scrapers/template';
@@ -15,6 +15,7 @@ import {
   remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, start, takeIds, totalBytes, upsert, verifyFiles,
   DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net,
 } from './state';
+import { getStreamUrl } from '../debrid';
 
 const BOOKS_DIR = 'books';
 

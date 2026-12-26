@@ -18,6 +18,7 @@ import { ClipsSheet } from './ClipsSheet';
 import { Stars } from './Stars';
 import { Lift } from './motion';
 import { Button, Cover, FadeIn, IconButton, Tap } from './ui';
+import { debridName } from '../debrid';
 
 export function useEnding(): Ending | null {
   const [e, set] = useState(getEnding());
@@ -117,7 +118,7 @@ export function EndingPage({ ending, library, metaOf, onPlaying, onMeta, onLibra
                     <Cover title={next.title} uri={next.cover} size={56} radius={R.sm} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={2} style={[bookFont(16), { color: C.text }]}>{next.title}</Text>
-                      <Text numberOfLines={1} style={T.small}>{next.book ? next.author : 'Saved, not in TorBox yet'}</Text>
+                      <Text numberOfLines={1} style={T.small}>{next.book ? next.author : `Saved, not in ${debridName()} yet`}</Text>
                     </View>
                   </View>
                 </View>

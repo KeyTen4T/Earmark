@@ -20,10 +20,13 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { PlayerScreen } from './src/screens/PlayerScreen';
 import { EndingPage, useEnding } from './src/components/Ending';
 import { restoreEnding } from './src/ending-source';
-import { TBTorrent, listBooks, isReady, isStuck } from './src/torbox';
+import { TBTorrent, chapterList, isReady, isStuck } from './src/torbox';
+import { streamLinks } from './src/player/stream-links';
+import { placeIndex } from './src/progress-carry';
+import { keepSame } from './src/library-copy';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
-  getApiKey, clearApiKey, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadHomePermits, loadSettings, takeCorruptKeys,
+  getApiKey, clearApiKey, carryOverProgress, loadLibraryCopy, saveLibraryCopy, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadHomePermits, loadSettings, takeCorruptKeys,
   loadUpdateCheckedAt, saveUpdateCheckedAt, loadDismissedUpdate, saveDismissedUpdate, loadLastVersion, saveLastVersion,
   loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany,
   Progress, BookMeta,
@@ -37,7 +40,7 @@ import { fillMissingCovers } from './src/covers';
 import { fillMissingDetails } from './src/details';
 import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
-import { initDownloads, noteLibrary, cachedBooks } from './src/downloads';
+import { initDownloads, localUriFor, noteLibrary, cachedBooks } from './src/downloads';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
 import { maybeCreateListeningEstimate } from './src/listening-estimate';
 import { getHcToken, reconcileFinished } from './src/hardcover';
@@ -45,6 +48,7 @@ import { reconcilePendingJobs } from './src/readalong/background';
 import { BUILTIN_SCRAPERS } from './src/scrapers/builtin';
 import type { ScraperDef } from './src/scrapers/engine';
 import { tasteHistory, type HistoryItem, type KnownBook } from './src/recommend';
+import { listBooks } from './src/debrid';
 
 // Readable names for the stored keys that can go corrupt; anything else is shown as its raw key.
 const CORRUPT_LABELS: Record<string, string> = {
@@ -95,7 +99,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [playerSheet, setPlayerSheet] = useState<PlayerBarSheet | undefined>();
 
   const [books, setBooks] = useState<TBTorrent[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(false); // the account's list has been asked for (or could not be reached)
+  const [copyShown, setCopyShown] = useState(false); // the list kept from last time is on screen meanwhile
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [meta, setMeta] = useState<Record<string, BookMeta>>({});
@@ -137,12 +142,17 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       // newer answer does not count as applied, so an older good one still lands.
       if (my < appliedSeq.current) return;
       if (usedCache && !b.length && !quiet) toast(failure, 'err');
+      const listed = appliedSeq.current > 0; // a real list is on screen, not the one kept from last time
       if (!usedCache) appliedSeq.current = my;
       const sorted = b.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
       // A transient failure while books are already on screen shouldn't replace them with the smaller cache.
-      setBooks((prev) => (usedCache && prev.length ? prev : sorted));
-      if (!usedCache) { setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); }
-      setProgress(p); setMeta(m); setLastBookId(s.lastBookId);
+      // The list kept from last time does give way to the downloads: offline, those are what can be played.
+      const settled = sorted.every(isReady); // one being prepared changes in ways worth drawing
+      setBooks((prev) => (usedCache && prev.length && (listed || !b.length) ? prev : settled ? keepSame(prev, sorted) : sorted));
+      const places = usedCache ? p : await carryOverProgress(sorted, m).catch(() => p);
+      if (!mounted.current) return;
+      if (!usedCache) { void saveLibraryCopy(sorted).catch(() => {}); setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); }
+      setProgress((was) => keepSame(was, places)); setMeta((was) => keepSame(was, m)); setLastBookId(s.lastBookId);
       fillMissingDetails(b, m, setMeta).catch(() => {});
       fillMissingCovers(b, m, setMeta).catch(() => {});
       // Poll while anything is still downloading so it flips to ready on its own.
@@ -163,6 +173,13 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 
   useEffect(() => {
     mounted.current = true;
+    // What was there last time is shown at once; the real list replaces it when it comes.
+    void Promise.all([loadLibraryCopy(), loadProgress(), loadMeta(), loadSettings()]).then(([b, p, m, s]) => {
+      if (!mounted.current || appliedSeq.current > 0 || !b.length) return;
+      setSyncLibrary(b, false);
+      setBooks((prev) => (prev.length ? prev : b)); setProgress(p); setMeta(m); setLastBookId(s.lastBookId);
+      setCopyShown(true);
+    }).catch(() => {});
     refresh(true);
     Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere(), loadHomePermits()]).then(([s, d, n, r, home]) => {
       setHomePermits(home);
@@ -224,6 +241,17 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       } catch { /* a failed check is silent */ }
     })();
   }, [loaded]);
+
+  // The book on the Continue card is the likeliest tap: its link is made ready, so it starts sooner.
+  const nothingOpen = !player.book;
+  useEffect(() => {
+    const b = nothingOpen && books.find((x) => x.id === lastBookId && isReady(x));
+    if (!b) return;
+    const files = chapterList(b), p = progress[b.id];
+    const at = p && !p.finished ? placeIndex(files.map((f) => f.id), p) : 0;
+    const file = files[Math.max(0, at)];
+    if (file && !localUriFor(b.hash, file.id)) streamLinks.warm(token, b.id, file.id);
+  }, [books, lastBookId, nothingOpen, token]);
 
   // Offline downloads are device-local; load the queue once the token is known.
   useEffect(() => { void initDownloads(token); }, [token]);
@@ -317,7 +345,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }, [loaded, estimateReady, books]);
 
   // Progress changes while listening; re-read it when returning to the library.
-  useEffect(() => { if (tab === 'library' && !playerOpen) loadProgress().then(setProgress); }, [tab, playerOpen]);
+  useEffect(() => { if (tab === 'library' && !playerOpen) loadProgress().then((p) => setProgress((was) => keepSame(was, p))); }, [tab, playerOpen]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -422,7 +450,22 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }, [player.toggle, player.skip, player.skipBack, player.skipForward]);
 
   const builtins = BUILTIN_SCRAPERS;
-  const enabledScrapers = [...builtins, ...userScrapers].filter((s) => !disabled.includes(s.id));
+  const enabledScrapers = useMemo(() => [...builtins, ...userScrapers].filter((s) => !disabled.includes(s.id)), [userScrapers, disabled]);
+  const changeNarrators = useCallback((l: string[]) => { setNarrators(l); saveFavNarrators(l); }, []);
+  const changeScrapers = useCallback((s: ScraperDef[]) => { setUserScrapers(s); saveUserScrapers(s); }, []);
+  const changeDisabled = useCallback((d: string[]) => { setDisabled(d); saveDisabled(d); }, []);
+  const imported = useCallback(() => { void refresh(true); }, [refresh]);
+  const leave = useRef(onSignOut);
+  leave.current = onSignOut;
+  const signOut = useCallback(() => { player.stop(); leave.current(); }, [player.stop]);
+  // Discover and Settings are made a moment after the Library is up, so they do not hold it back, or at the first tap.
+  const [early, setEarly] = useState(0);
+  const up = loaded || copyShown;
+  useEffect(() => {
+    if (!up || early > 1) return;
+    const id = setTimeout(() => setEarly((n) => n + 1), early ? 800 : 2000);
+    return () => clearTimeout(id);
+  }, [up, early]);
   const miniH = player.book ? 72 : 0;
   // On desktop the navigation and player bar sit beside and below the screens, not on top of them.
   // A festive theme's trees stand above the bottom bars, so the screens leave room for them too.
@@ -450,24 +493,24 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       {wide ? <Sidebar tab={tab} onChange={setTab} onAdd={() => { setTab('library'); setAddRequest((n) => n + 1); }} /> : null}
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>
       <TabPane active={tab === 'library'}>
-        <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded}
+        <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded || copyShown}
           lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
-      <TabPane active={tab === 'search'}>
+      <TabPane active={tab === 'search'} ready={early > 0}>
         <DiscoverScreen token={token} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
-          narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
+          narrators={narrators} onNarrators={changeNarrators}
           readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} onRequestCleared={clearSavedRequest} />
       </TabPane>
-      <TabPane active={tab === 'sources'}>
+      <TabPane active={tab === 'sources'} ready={early > 1}>
         <SettingsScreen builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}
           narrators={narrators}
           library={library} books={books} meta={meta} readElsewhere={readElsewhere}
-          onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
-          onScrapers={(s) => { setUserScrapers(s); saveUserScrapers(s); }}
-          onDisabled={(d) => { setDisabled(d); saveDisabled(d); }}
+          onNarrators={changeNarrators}
+          onScrapers={changeScrapers}
+          onDisabled={changeDisabled}
           onReadElsewhere={setReadElsewhere}
-          onImported={() => { void refresh(true); }}
-          onSignOut={() => { player.stop(); onSignOut(); }} />
+          onImported={imported}
+          onSignOut={signOut} />
       </TabPane>
 
       </View>
@@ -508,17 +551,24 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   );
 }
 
-/** One tab's screen. All three stay mounted; the one being switched to fades and rises into place. */
-function TabPane({ active, children }: { active: boolean; children: React.ReactNode }) {
+/**
+ * One tab's screen; the one being switched to fades and rises into place. Once made it stays, and while hidden it keeps
+ * what it last showed: it is brought up to date when it is opened, not on every change behind the other tab.
+ */
+function TabPane({ active, ready = true, children }: { active: boolean; ready?: boolean; children: React.ReactNode }) {
+  const wasActive = useRef(false);
+  const kept = useRef<React.ReactNode>(null);
+  if (active || wasActive.current || (ready && kept.current === null)) kept.current = children;
+  wasActive.current = active;
   const v = useRef(new Animated.Value(active ? 1 : 0)).current;
   useEffect(() => {
     if (!active) return;
     v.setValue(0);
-    Animated.timing(v, { toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(v, { toValue: 1, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [active]);
   return (
     <Animated.View style={{ flex: 1, display: active ? 'flex' : 'none', opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
-      {children}
+      {kept.current}
     </Animated.View>
   );
 }

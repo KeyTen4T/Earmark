@@ -2,6 +2,7 @@
 // runner can exercise it (test/library-shelves.test.ts).
 
 import { isSetAside, type SetAside } from './set-aside';
+import { debridName } from './debrid/service';
 
 export type ShelfKey = 'listening' | 'new' | 'done';
 
@@ -36,6 +37,6 @@ export function torboxLine(preparing: { title: string; progress?: number }[], un
     const [b] = preparing;
     bits.push(`Preparing ${b.title}${b.progress ? ` · ${Math.round(b.progress * 100)}%` : ''}`);
   } else if (preparing.length) bits.push(`Preparing ${preparing.length} books`);
-  if (unavailable) bits.push(`${unavailable} unavailable in TorBox`);
+  if (unavailable) bits.push(`${unavailable} unavailable in ${debridName()}`);
   return bits.join(' · ');
 }

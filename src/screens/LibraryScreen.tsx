@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
-import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
+import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
@@ -16,7 +16,7 @@ import { savedNotStarted, sameSaved } from '../saved-books';
 import type { CatalogBook } from '../catalog';
 import type { KnownBook } from '../recommend';
 import { formatBytes } from '../scrapers/template';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { useNowPlayingId, usePlayer, usePlayerActions, usePlayerTick } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
@@ -46,6 +46,7 @@ import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
 import { Stars, StarsShown } from '../components/Stars';
 import { isSetAside, type SetAside } from '../set-aside';
+import { addMagnet, debridName, deleteTorrent, reannounceTorrent } from '../debrid';
 
 /** A shelf opened to fill the screen, or the books hidden from the library. Null is the page with all the shelves. */
 type OpenShelf = ShelfKey | 'hidden' | null;
@@ -84,7 +85,7 @@ const finishedKey = (item: FinishedItem) =>
 
 const rowKey = (row: { key: string }) => row.key;
 
-export function LibraryScreen(props: {
+function LibraryScreenView(props: {
   token: string;
   books: TBTorrent[];
   progress: Record<string, Progress>;
@@ -109,7 +110,8 @@ export function LibraryScreen(props: {
   const { progress, meta, refreshing, refresh, onOpen } = props;
   const insets = useSafeAreaInsets();
   const { wide, contentWidth } = useLayout();
-  const player = usePlayer();
+  const player = usePlayerActions();
+  const nowPlayingId = useNowPlayingId();
   // Offline downloads for this device. On the desktop/web build nothing is ever recorded, so the
   // indicators and menu entries below stay hidden.
   const [downloads, setDownloads] = useState<Downloads>(() => getDownloads());
@@ -186,7 +188,7 @@ export function LibraryScreen(props: {
 
   const remove = async (b: TBTorrent) => {
     const unhide = () => setRemoving((h) => h.filter((id) => id !== b.id));
-    if (player.book?.id === b.id) player.stop();
+    if (nowPlayingId === b.id) player.stop();
     setRemoving((h) => [...h, b.id]);
     try {
       await deleteTorrent(props.token, b.id);
@@ -200,7 +202,7 @@ export function LibraryScreen(props: {
       // Don't leave a book TorBox won't delete sitting on the shelf: put it in Hidden instead.
       if (!isHidden(b) && b.hash) {
         setBookHidden(b, true);
-        toast('TorBox wouldn’t delete it, so it’s been moved to Hidden', 'err');
+        toast(`${debridName()} wouldn’t delete it, so it’s been moved to Hidden`, 'err');
       } else {
         toast(`Couldn’t remove: ${e?.message ?? 'unknown error'}`, 'err');
       }
@@ -250,7 +252,7 @@ export function LibraryScreen(props: {
   // that comes first: a later save would count as playing it again.
   const putBack = async (b: TBTorrent) => {
     if (!b.hash) return;
-    if (player.book?.id === b.id) player.stop();
+    if (nowPlayingId === b.id) player.stop();
     await setBookAside(b.hash, progress[b.id]?.updated ?? 0);
     const [all, next] = await Promise.all([loadProgress(), loadSetAside()]);
     props.onProgress(all);
@@ -326,8 +328,8 @@ export function LibraryScreen(props: {
   const authorOf = (b: TBTorrent) => (nameless(b) ? undefined : displayAuthor(b.name, m(b)));
 
   const retry = async (b: TBTorrent) => {
-    try { await reannounceTorrent(props.token, b.id); toast('Asked TorBox to look again'); }
-    catch { toast('TorBox could not retry this one', 'err'); }
+    try { await reannounceTorrent(props.token, b.id); toast(`Asked ${debridName()} to look again`); }
+    catch { toast(`${debridName()} could not retry this one`, 'err'); }
     refresh();
   };
 
@@ -341,13 +343,13 @@ export function LibraryScreen(props: {
       let res: Awaited<ReturnType<typeof add>>;
       try { res = await add(); } catch (e: any) {
         if (!/exist|already|duplicate/i.test(e?.message ?? '')) throw e;
-        if (!(await confirmAction('Replace the old entry?', `TorBox still lists “${titleOf(b)}”, so the unavailable copy has to be deleted before it can be added again.`, 'Replace'))) return;
+        if (!(await confirmAction('Replace the old entry?', `${debridName()} still lists “${titleOf(b)}”, so the unavailable copy has to be deleted before it can be added again.`, 'Replace'))) return;
         await deleteTorrent(props.token, b.id);
         res = await add();
       }
       // TorBox can answer with the entry it already had: deleting that would undo the add.
       if ((res?.torrent_id && res.torrent_id !== b.id) || res?.queued_id) await deleteTorrent(props.token, b.id).catch(() => {});
-      toast('Added to TorBox again');
+      toast(`Added to ${debridName()} again`);
       props.onAdded(b.hash);
     } catch (e: any) {
       toast(e?.message ?? 'Could not add it again', 'err');
@@ -417,7 +419,7 @@ export function LibraryScreen(props: {
   const avail = wide && gridW ? gridW : contentWidth;
   // A TV is only 540 units tall, so its covers are smaller, and smaller again while the player bar
   // takes the bottom of the screen: otherwise barely one row of the grid is visible.
-  const coverTarget = isTV ? (player.book ? 112 : 132) : 190;
+  const coverTarget = isTV ? (nowPlayingId !== undefined ? 112 : 132) : 190;
   const cols = wide ? Math.max(2, Math.floor((avail - 40 + gap) / (coverTarget + gap))) : 2;
   const col = Math.floor((avail - 20 * 2 - gap * (cols - 1)) / cols);
   // A shelf's covers: on a phone two and a half across, so it is plain that the row scrolls. A desktop window has no
@@ -434,7 +436,6 @@ export function LibraryScreen(props: {
 
   // The per-book numbers, computed once per change of the underlying data rather than per render, so
   // an unrelated state change (a sheet opening, say) does not redo this work.
-  const nowPlayingId = player.book?.id;
   const metrics = useMemo(() => {
     const map = new Map<number, BookMetrics>();
     for (const b of ready) {
@@ -482,12 +483,12 @@ export function LibraryScreen(props: {
   const renderTile = (x: GridItem | FinishedItem) => {
     if (x.kind === 'saved') {
       return <ShelfCover key={x.id} title={x.book.title} uri={x.book.cover} size={tile} saved
-        label={[x.book.title, x.book.author, 'saved, not in TorBox yet'].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
+        label={[x.book.title, x.book.author, `saved, not in ${debridName()} yet`].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
     }
     if (x.kind === 'gone') {
       const show = () => setGoneMenu({ hash: x.hash, meta: x.meta });
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, 'finished, not in TorBox', ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} onPress={show} onMenu={show} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} onPress={show} onMenu={show} />;
     }
     if (x.kind === 'elsewhere') {
       const show = () => setElsewhereMenu(x.entry);
@@ -542,20 +543,20 @@ export function LibraryScreen(props: {
       return (
         <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined }}>
           {e.kind === 'book' ? (
-            <FadeIn index={row.index} delay={80}>
+            <FadeIn index={row.index}>
               <FinishedRow book={e.book} meta={m(e.book)} finishedAt={e.finishedAt}
                 onOpen={() => { onOpen(e.book); player.open(e.book, m(e.book), { autoplay: true }); }}
                 onMenu={() => setMenu(e.book)}
                 onRate={(star) => rate(e.book, star)} />
             </FadeIn>
           ) : e.kind === 'gone' ? (
-            <FadeIn index={row.index} delay={80}>
+            <FadeIn index={row.index}>
               <GoneRow meta={e.meta} finishedAt={e.finishedAt}
                 onMenu={() => setGoneMenu({ hash: e.hash, meta: e.meta })}
                 onRate={(star) => rateGone(e.hash, star)} />
             </FadeIn>
           ) : (
-            <FadeIn index={row.index} delay={80}>
+            <FadeIn index={row.index}>
               <ElsewhereRow entry={e.entry} inSeries={seriesOf.has(e.entry.id)} onMenu={() => setElsewhereMenu(e.entry)} onRate={(star) => rateElsewhere(e.entry, star)} />
             </FadeIn>
           )}
@@ -719,7 +720,7 @@ export function LibraryScreen(props: {
 
   const empty = !loaded ? null : nothing && !open ? (
     <Empty icon="headset-outline" title="Nothing on the shelf yet"
-      body="Find a book in Discover, or add a magnet link with the + button. Anything with audio files in your TorBox shows up here."
+      body={`Find a book in Discover, or add a magnet link with the + button. Anything with audio files in your ${debridName()} shows up here.`}
       action={<Button label="Discover books" icon="search" onPress={props.goDiscover} />} />
   ) : q ? (
     <Text style={[T.body, { textAlign: 'center', marginTop: 30, paddingHorizontal: 32 }]}>Nothing matches “{q}”.</Text>
@@ -811,7 +812,7 @@ export function LibraryScreen(props: {
               <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
                 onPress={() => { const b = menu; setMenu(null); void putBack(b); }} />
             )}
-            {isReady(menu) && player.book?.id !== menu.id && (
+            {isReady(menu) && nowPlayingId !== menu.id && (
               progress[menu.id]?.finished ? (<>
                 {menu.hash ? <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const b = menu; setMenu(null); void dateBook(b); }} /> : null}
                 <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
@@ -856,10 +857,10 @@ export function LibraryScreen(props: {
               <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
                 onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
             )}
-            <Button kind="danger" icon="trash-outline" label="Remove from TorBox"
+            <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
               onPress={async () => {
                 const b = menu;
-                if (!(await confirmAction('Remove from TorBox?', `“${titleOf(b)}” will be deleted from your TorBox account. You would have to add it again to listen to it.`, 'Remove'))) return;
+                if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;
                 setMenu(null); remove(b);
               }} />
           </View>
@@ -869,7 +870,7 @@ export function LibraryScreen(props: {
       <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''} book>
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : 'Read elsewhere · not in your TorBox library, so there is nothing to play.'}</Text>
+            <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · not in your ${debridName()} library, so there is nothing to play.`}</Text>
             <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} />
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
@@ -881,7 +882,7 @@ export function LibraryScreen(props: {
       <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'} book>
         {goneMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Text style={T.small}>Finished book · not in your TorBox library, so there is nothing to play.</Text>
+            <Text style={T.small}>Finished book · not in your {debridName()} library, so there is nothing to play.</Text>
             {goneMenu.meta.title ? (
               <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
             ) : null}
@@ -904,6 +905,8 @@ export function LibraryScreen(props: {
     </View>
   );
 }
+/** Drawn again only when something it was given changes. */
+export const LibraryScreen = React.memo(LibraryScreenView);
 
 /** The Continue card's play/pause circle, isolated so the live `playing` tick never re-renders the
  * whole Library screen. */
@@ -951,8 +954,8 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
   book: CatalogBook; col: number; index: number; tv: boolean; onPress: (b: CatalogBook) => void;
 }) {
   return (
-    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 18 }}>
-      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, 'saved, not in TorBox yet'].filter(Boolean).join(', ')}
+    <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
+      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, `saved, not in ${debridName()} yet`].filter(Boolean).join(', ')}
         hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={book.title} uri={book.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
@@ -962,7 +965,7 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
         </View>
         <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{book.title}</Text>
         {book.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{book.author}</Text> : null}
-        <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>Not in TorBox yet</Text>
+        <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>Not in {debridName()} yet</Text>
       </Tap>
     </FadeIn>
   );
@@ -988,7 +991,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
     </Tap>
   );
   return (
-    <FadeIn index={index} delay={80} style={{ width: col, marginBottom: 18 }}>
+    <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
       <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={metric.label} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
@@ -1024,7 +1027,7 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
     const v = text.trim();
     if (!/^magnet:\?/i.test(v)) return toast('That doesn’t look like a magnet link', 'err');
     setBusy(true);
-    try { const dn = magnetDisplayName(v); const res = await addMagnet(token, v, dn); await saveName(res?.hash, dn).catch(() => {}); toast('Sent to TorBox'); setText(''); onClose(); onAdded(res?.hash); }
+    try { const dn = magnetDisplayName(v); const res = await addMagnet(token, v, dn); await saveName(res?.hash, dn).catch(() => {}); toast(`Sent to ${debridName()}`); setText(''); onClose(); onAdded(res?.hash); }
     catch (e: any) { toast(e.message, 'err'); }
     finally { setBusy(false); }
   };
@@ -1039,7 +1042,7 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
       const t = torrentToMagnet(bytes);
       const res = await addMagnet(token, t.magnet, t.name);
       await saveName(res?.hash, t.name).catch(() => {});
-      toast(`Sent “${t.name || file.name}” to TorBox`); onClose(); onAdded(res?.hash);
+      toast(`Sent “${t.name || file.name}” to ${debridName()}`); onClose(); onAdded(res?.hash);
     } catch (e: any) {
       toast(/bencode|torrent|unexpected|invalid/i.test(e?.message ?? '') ? 'That file isn’t a valid .torrent' : e?.message ?? 'Could not add that file', 'err');
     } finally { setBusy(false); }
@@ -1050,9 +1053,9 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
         <Input value={text} onChangeText={setText} placeholder="magnet:?xt=urn:btih:…" placeholderTextColor={C.faint} accessibilityLabel="Magnet link"
           autoCapitalize="none" autoCorrect={false} multiline
           style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, minHeight: 90, maxHeight: 160, textAlignVertical: 'top', borderWidth: 1, borderColor: C.line }} />
-        <Button label="Add to TorBox" icon="cloud-download-outline" onPress={add} loading={busy} disabled={!text.trim()} />
+        <Button label={`Add to ${debridName()}`} icon="cloud-download-outline" onPress={add} loading={busy} disabled={!text.trim()} />
         {!isTV && <Button kind="ghost" label="Choose a .torrent file" icon="document-attach-outline" onPress={addFile} disabled={busy} />}
-        <Text style={[T.small, { textAlign: 'center' }]}>Or find one in Discover → My sources and send it straight to TorBox.</Text>
+        <Text style={[T.small, { textAlign: 'center' }]}>Or find one in Discover → My sources and send it straight to {debridName()}.</Text>
       </View>
     </Sheet>
   );
@@ -1133,7 +1136,7 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
   if (meta.author) bits.push(meta.author);
   if (finishedAt) bits.push(`finished ${formatFinishedDate(finishedAt)}`);
   if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
-  bits.push('Not in TorBox');
+  bits.push(`Not in ${debridName()}`);
   return (
     <Tap onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
@@ -1143,7 +1146,7 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text numberOfLines={1} style={[T.title, bookFont(15), { flex: 1 }]}>{title}</Text>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
-            <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>Not in TorBox</Text>
+            <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>Not in {debridName()}</Text>
           </View>
         </View>
         {meta.author || finishedAt ? (

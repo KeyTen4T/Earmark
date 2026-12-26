@@ -75,7 +75,8 @@ export function initSync(): Promise<void> {
 }
 
 /** The library (torrent id <-> info-hash) is how local progress is translated to the gist. */
-export function setSyncLibrary(books: TBTorrent[]): void {
+export function setSyncLibrary(books: TBTorrent[], known = true): void {
+  if (!known && libraryKnown) return; // the list kept from last time never replaces the real one
   const idTo = new Map<number, string>();
   const hashTo = new Map<string, number>();
   for (const b of books) {
@@ -86,7 +87,7 @@ export function setSyncLibrary(books: TBTorrent[]): void {
   }
   idToHash = idTo;
   hashToId = hashTo;
-  libraryKnown = true;
+  libraryKnown ||= known;
 }
 
 /**
