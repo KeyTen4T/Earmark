@@ -64,7 +64,10 @@ function assertStart(start) {
 let activeRun = null;
 const epubFetches = new Set(); // a build starts with its EPUB, so cancelling has to stop that too
 
-const backups = require('./backups')(() => path.join(app.getPath('documents'), 'Earmark backups'));
+const createBackups = require('./backups');
+const backups = createBackups(() => path.join(createBackups.documentsFolder({
+  documents: app.getPath('documents'), home: app.getPath('home'), flatpak: !!process.env.FLATPAK_ID, exists: fs.existsSync,
+}), 'Earmark backups'));
 ipcMain.handle('backup:save', (_e, day, text) => backups.save(day, text));
 ipcMain.handle('backup:remove', (_e, day) => backups.remove(day));
 ipcMain.handle('window:capture', async (event, rect) => (await event.sender.capturePage(rect)).toPNG());

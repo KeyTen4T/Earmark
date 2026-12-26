@@ -57,3 +57,12 @@ test('the desktop writes whole files into its one folder and removes only its ow
   for (const bad of ['../../x', '2026-12-26/../x', '', null]) await assert.rejects(async () => b.save(bad, '{}'), /Not a day/);
   await assert.rejects(async () => b.save('2026-12-26', ''), /Not a backup/);
 });
+
+test('a Flatpak without a Documents folder refuses, instead of saving where it is lost', () => {
+  const { documentsFolder } = createRequire(import.meta.url)('../desktop/backups.js');
+  const at = { documents: '/home/me/Documents', home: '/home/me', flatpak: true, exists: () => true };
+  assert.equal(documentsFolder(at), at.documents);
+  assert.equal(documentsFolder({ ...at, flatpak: false, exists: () => false }), at.documents);
+  assert.throws(() => documentsFolder({ ...at, exists: () => false }), /no Documents folder/);
+  assert.throws(() => documentsFolder({ ...at, documents: '/home/me/' }), /no Documents folder/);
+});

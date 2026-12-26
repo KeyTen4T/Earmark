@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    env:
+      SAVE: earmarkDesktop.backup.save('2026-01-02', 'made-up\n').then((f) => 'saved ' + f, (e) => 'refused ' + e.message)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,19 +35,24 @@ jobs:
           path: |
             desktop/dist/*.deb
             desktop/dist/*.flatpak
+      # Each start takes a picture and saves a made-up backup through the app's own code.
       - name: Start the .deb
         run: |
-          sudo apt-get install -y ./desktop/dist/*_arm64.deb
+          sudo apt-get install -y ./desktop/dist/*_arm64.deb xdg-user-dirs
           grep Exec /usr/share/applications/earmark-desktop.desktop
-          EARMARK_SHOT=$PWD/deb.png timeout 90 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' /opt/Earmark/earmark-desktop | tee deb.txt
+          EARMARK_SHOT=$PWD/deb.png EARMARK_EVAL="$SAVE" timeout 60 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' /opt/Earmark/earmark-desktop | tee deb.txt
           test -s deb.png
       - name: Start the Flatpak
         run: |
           flatpak --user install -y --noninteractive flathub org.freedesktop.Platform//25.08 > /dev/null
           flatpak --user install -y --noninteractive desktop/dist/*.flatpak
-          mkdir -p ~/Documents
-          timeout 120 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' flatpak run --env=EARMARK_SHOT=$HOME/Documents/flatpak.png app.earmark.audiobooks | tee flatpak.txt
-          mv ~/Documents/flatpak.png . && test -s flatpak.png
+          start() { timeout 60 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' flatpak run --filesystem="$PWD" --env=EARMARK_SHOT="$PWD/$1.png" --env=EARMARK_EVAL="$SAVE" app.earmark.audiobooks | tee "$1.txt"; test -s "$1.png"; }
+          rm -rf ~/Documents ~/.config/user-dirs.dirs
+          start flatpak-without-documents
+          grep -q 'no Documents folder' flatpak-without-documents.txt
+          LC_ALL=C.UTF-8 xdg-user-dirs-update && test -d ~/Documents
+          start flatpak
+          grep -x made-up "$HOME/Documents/Earmark backups/earmark-auto-2026-01-02.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

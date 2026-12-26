@@ -4,6 +4,17 @@ const path = require('path');
 
 const MAX_CHARS = 200 * 1024 * 1024;
 
+/**
+ * The documents folder, or an error when what is written there would not last: inside a Flatpak a home folder without
+ * one is temporary, and a backup saved to it would be gone at the next start.
+ */
+function documentsFolder({ documents, home, flatpak, exists }) {
+  if (flatpak && (path.resolve(documents) === path.resolve(home) || !exists(documents))) {
+    throw new Error('There is no Documents folder to save backups in. Make one, run xdg-user-dirs-update, and start Earmark again.');
+  }
+  return documents;
+}
+
 module.exports = function backups(folder) {
   const fileFor = (day) => {
     if (typeof day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('Not a day');
@@ -21,6 +32,7 @@ module.exports = function backups(folder) {
       await fs.rename(next, file);
       return file;
     },
-    remove: (day) => fs.rm(fileFor(day), { force: true }),
+    remove: async (day) => fs.rm(fileFor(day), { force: true }),
   };
 };
+module.exports.documentsFolder = documentsFolder;
