@@ -20,7 +20,7 @@ in the private `KeyTen4T/Earmark-private`.
   server (scheme, name and port of `search.url`) and nothing else at home, not even covers (they sync to devices
   elsewhere). The permission is kept on the device (`sources_home`), outside the definition and tied to its text
   (`homePermit`), so a file cannot grant it and an import that changes the source ends it. Android refuses plain http
-  for the whole app, and the user chose to keep it so: there only an https:// source at home can be allowed. The switch was tried in a browser. Left open: a
+  for the whole app, and the user chose to keep it so: there only an https:// source at home can be allowed. The switch was tried in a browser and in the packaged desktop app. Left open: a
   public name whose owner points it at a home address, and on Android a redirect is followed before its answer is refused.
   Tried in the real desktop app with stand-in servers; Android by tests only.
 - **1.3.48: 38 fixes from a scan by opencode** (25 Dec), 16 by Claude and 22 by opencode. Tried in a browser with made-up

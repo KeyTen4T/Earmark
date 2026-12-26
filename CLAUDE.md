@@ -39,7 +39,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- 1.3.49's block and switch on a phone or TV, and the switch in the desktop app or with a real source at home.
+- 1.3.49's block and switch on a phone or TV, and the switch with a real source at home.
 - 1.3.48's fixes on a phone, a TV, a real account or a real build on the read-along server (which runs 1.3.48's code).
 - 1.3.47's fixes, Wi-Fi-only downloads and saving to a folder on a real phone or TV (installed on the phone, not tried), and
   its desktop app updating itself from Electron 38.
