@@ -16,10 +16,11 @@ import { clipMemory, parseClipMemory } from './clip-memory';
 import { parseBedtime, type Bedtime } from './bedtime';
 import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening-goal';
 import { sizeWeightedFraction } from './book-math';
+import { bookStore } from './book-store';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { isThemeName, type ThemeName } from './theme';
-import { serial } from './write-queue';
+import { currentTask, serial } from './write-queue';
 import { forgetDebrid, rememberService, setDebridStore } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
 import { carryProgress } from './progress-carry';
@@ -46,7 +47,11 @@ setDebridStore({ load: () => getJSON<any>('debrid_files', null), save: async (v)
 // ---- The last library list of this account (src/library-copy.ts), shown at start until the real one arrives. ----
 const LIBRARY_COPY = 'library_copy';
 let copied: string | null = null;
-export const loadLibraryCopy = async (): Promise<TBTorrent[]> => unpackLibrary(await AsyncStorage.getItem(LIBRARY_COPY).catch(() => null));
+export const loadLibraryCopy = async (): Promise<TBTorrent[]> => {
+  const text = await AsyncStorage.getItem(LIBRARY_COPY).catch(() => null);
+  copied ??= text; // the same list coming in again needs no saving
+  return unpackLibrary(text);
+};
 export async function saveLibraryCopy(books: TBTorrent[]) {
   const text = packLibrary(books);
   if (text === copied) return;
@@ -71,18 +76,38 @@ export function takeCorruptKeys(): string[] {
   return corruptKeys.splice(0, corruptKeys.length);
 }
 
+/** Keeps the unreadable text under a backup key, so the next write does not silently destroy it. */
+async function keepCorrupt(key: string, raw: string) {
+  const label = key.split(':')[0]; // a read-along's key ends in its book's hash
+  if (!corruptKeys.includes(label)) corruptKeys.push(label);
+  await AsyncStorage.setItem(`corrupt:${key}`, raw);
+}
+
+// A read that failed is not an empty value. What is shown makes do with the fallback, but a queued change that
+// started from it must not be saved (it would replace everything that is there), and sync must not send it.
+const unread = new Map<string, number>(); // key -> the queued function during which reading it failed
+let failures = 0;
+/** Goes up each time something stored could not be read. */
+export const readFailures = (): number => failures;
+function couldNotRead(key: string) {
+  failures++;
+  unread.set(key, currentTask());
+}
+
+const readItem = (key: string) => AsyncStorage.getItem(key).catch(() => AsyncStorage.getItem(key));
+
 async function getJSON<T>(key: string, fallback: T): Promise<T> {
   let raw: string | null;
-  try { raw = await AsyncStorage.getItem(key); } catch { return fallback; }
+  try { raw = await readItem(key); } catch { couldNotRead(key); return fallback; }
   const { value, corrupt } = parseStored(raw, fallback);
-  if (corrupt && raw) {
-    if (!corruptKeys.includes(key)) corruptKeys.push(key);
-    // Keep the unreadable text under a backup key, so the next write does not silently destroy it.
-    try { await AsyncStorage.setItem(`corrupt:${key}`, raw); } catch { /* best effort */ }
-  }
+  if (corrupt && raw) await keepCorrupt(key, raw).catch(() => { /* best effort */ });
   return value;
 }
-const setJSON = (key: string, v: unknown) => AsyncStorage.setItem(key, JSON.stringify(v));
+async function setJSON(key: string, v: unknown): Promise<void> {
+  const task = currentTask();
+  if (task && unread.get(key) === task) throw new Error('Saved data couldn’t be read, so this change was not saved.');
+  await AsyncStorage.setItem(key, JSON.stringify(v));
+}
 
 // ---- The gist Earmark found or created. Cached so the token alone is enough to reconnect. ----
 export const loadGistId = () => getJSON<string | null>('sync_gist_id', null);
@@ -184,6 +209,17 @@ export async function applyRemoteSetAside(remote: SetAside) {
 // ---- Offline downloads (device-local; deliberately absent from the sync document) ----
 export const loadDownloads = () => getJSON<Downloads>('downloads', {});
 export const saveDownloads = (d: Downloads) => setJSON('downloads', d);
+/** The saved queue and how it was read. Anything but `ok` says nothing about which files are on the disk. */
+export async function readDownloads(): Promise<{ downloads: Downloads; read: 'ok' | 'gone' | 'failed' }> {
+  let raw: string | null;
+  try { raw = await readItem('downloads'); } catch { return { downloads: {}, read: 'failed' }; }
+  const { value, corrupt } = parseStored<Downloads | null>(raw, null);
+  if (corrupt && raw) await keepCorrupt('downloads', raw).catch(() => { /* best effort */ });
+  return value ? { downloads: value, read: 'ok' } : { downloads: {}, read: 'gone' };
+}
+/** Folders of downloads that fell off the list when it could not be read; they are not cleared away. */
+export const loadStrayDownloads = () => getJSON<string[]>('downloads_stray', []);
+export const saveStrayDownloads = (hashes: string[]) => setJSON('downloads_stray', hashes);
 /** "Download on Wi-Fi only": on unless turned off. */
 export const loadWifiOnly = async () => (await getJSON<unknown>('downloads_wifi_only', true)) !== false;
 export const saveWifiOnly = (on: boolean) => setJSON('downloads_wifi_only', on);
@@ -392,48 +428,36 @@ export async function applyRemoteWishlist(entries: { id: string; value: CatalogB
   });
 }
 
-// ---- Read-along records (anchors from tools/readalong), keyed by info-hash ----
-export const loadAllReadalong = () => getJSON<Record<string, ReadalongRecord>>('readalong', {});
+// ---- Read-along records (anchors from tools/readalong), one entry per info-hash ----
+const readalongs = bookStore<ReadalongRecord>(AsyncStorage, 'readalong', keepCorrupt);
+// Partial records: the anchors computed so far while a build is still running, shown until the final record
+// arrives (which clears them). Device-local, never in a backup, and stored apart from `readalong` so that they
+// can never reach the sync document.
+const partials = bookStore<ReadalongRecord>(AsyncStorage, 'readalong_partial', keepCorrupt);
+
+export const loadAllReadalong = (): Promise<Record<string, ReadalongRecord>> =>
+  readalongs.all().catch(() => { couldNotRead('readalong'); return {}; });
 /** The stored read-along record for one book, or null. */
-export async function loadReadalong(hash: string): Promise<ReadalongRecord | null> {
-  const all = await loadAllReadalong();
-  return all[hash.toLowerCase()] ?? null;
-}
+export const loadReadalong = (hash: string): Promise<ReadalongRecord | null> => readalongs.get(hash).catch(() => null);
 /** Saves a record for one book, stamps it now and tells sync there is a local change. */
 export async function saveReadalong(hash: string, record: ReadalongRecord) {
   await serial(async () => {
-    const all = await loadAllReadalong();
     const stamps = await loadStamps();
-    const key = hash.toLowerCase();
-    all[key] = stripPartial(record);   // a partial must never enter the synced store
-    stamps.readalong[key] = Date.now();
-    await setJSON('readalong', all);
+    await readalongs.set(hash, stripPartial(record)); // a partial must never enter the synced store
+    stamps.readalong[hash.toLowerCase()] = Date.now();
     await saveStamps(stamps);
-    // The final record supersedes any device-local partial for this book.
-    const partials = await loadAllReadalongPartials();
-    if (key in partials) {
-      delete partials[key];
-      await setJSON(READALONG_PARTIAL_KEY, partials);
-    }
+    await partials.remove(hash); // the final record supersedes it
     emitLocalChange();
   });
 }
 /** Deletes a book's record; the local stamp acts as a tombstone so the delete syncs. */
 export async function deleteReadalong(hash: string) {
   await serial(async () => {
-    const all = await loadAllReadalong();
     const stamps = await loadStamps();
-    const key = hash.toLowerCase();
-    delete all[key];
-    stamps.readalong[key] = Date.now();
-    await setJSON('readalong', all);
+    await readalongs.remove(hash);
+    stamps.readalong[hash.toLowerCase()] = Date.now();
     await saveStamps(stamps);
-    // Removing the record also drops the device-local partial.
-    const partials = await loadAllReadalongPartials();
-    if (key in partials) {
-      delete partials[key];
-      await setJSON(READALONG_PARTIAL_KEY, partials);
-    }
+    await partials.remove(hash);
     emitLocalChange();
   });
 }
@@ -441,67 +465,43 @@ export async function deleteReadalong(hash: string) {
 export async function applyRemoteReadalong(entries: { hash: string; value: ReadalongRecord | null; updated: number }[]) {
   if (!entries.length) return;
   await serial(async () => {
-    const all = await loadAllReadalong();
     const stamps = await loadStamps();
-    const partials = await loadAllReadalongPartials();
     let changed = false;
     for (const e of entries) {
       const key = e.hash.toLowerCase();
       if (!shouldApplyRemoteStamp(stamps.readalong[key], e.updated)) continue;
-      if (e.value === null) delete all[key];
-      else all[key] = stripPartial(e.value);
-      // Any applied entry (a final record or a delete) supersedes the local partial.
-      if (key in partials) delete partials[key];
+      if (e.value === null) await readalongs.remove(key);
+      else await readalongs.set(key, stripPartial(e.value));
+      await partials.remove(key); // superseded by a final record and by a delete alike
       stamps.readalong[key] = e.updated;
       changed = true;
     }
-    if (changed) {
-      await setJSON('readalong', all);
-      await saveStamps(stamps);
-      await setJSON(READALONG_PARTIAL_KEY, partials);
-    }
+    if (changed) await saveStamps(stamps);
   });
 }
 
-// ---- Device-local partial read-along records, keyed by info-hash (never synced, never in a backup).
-// A partial is the anchors computed so far while a build is still running; the player shows it until
-// the final record arrives (which clears it). Stored separately from `readalong` so it can never
-// reach the sync document.
-const READALONG_PARTIAL_KEY = 'readalong_partial';
-export const loadAllReadalongPartials = () => getJSON<Record<string, ReadalongRecord>>(READALONG_PARTIAL_KEY, {});
 /** The stored partial for one book, or null. */
-export async function loadReadalongPartial(hash: string): Promise<ReadalongRecord | null> {
-  const all = await loadAllReadalongPartials();
-  return all[hash.toLowerCase()] ?? null;
-}
-/** Saves a partial for one book. No stamp, no sync change, not in backups. */
-/** `jobId` is the server build it came from: false, and nothing saved, when that was cancelled or ended while it was
- * being fetched. Nothing would come after it to replace a partial saved then. */
+export const loadReadalongPartial = (hash: string): Promise<ReadalongRecord | null> => partials.get(hash).catch(() => null);
+/**
+ * Saves a partial for one book. No stamp, no sync change, not in backups.
+ * `jobId` is the server build it came from: false, and nothing saved, when that was cancelled or ended while it was
+ * being fetched. Nothing would come after it to replace a partial saved then.
+ */
 export async function saveReadalongPartial(hash: string, record: ReadalongRecord, jobId?: string): Promise<boolean> {
   return serial(async () => {
     if (jobId && (await loadPendingJobs())[hash.toLowerCase()]?.jobId !== jobId) return false;
-    const all = await loadAllReadalongPartials();
-    all[hash.toLowerCase()] = record;
-    await setJSON(READALONG_PARTIAL_KEY, all);
+    await partials.set(hash, record);
     return true;
   });
 }
 /** Drops a book's partial. */
 export async function clearReadalongPartial(hash: string) {
-  await serial(async () => {
-    const all = await loadAllReadalongPartials();
-    const key = hash.toLowerCase();
-    if (key in all) {
-      delete all[key];
-      await setJSON(READALONG_PARTIAL_KEY, all);
-    }
-  });
+  await serial(() => partials.remove(hash));
 }
 /** The record the player should use: see `effectiveReadalong`. */
 export async function loadReadalongEffective(hash: string): Promise<ReadalongRecord | null> {
-  const key = hash.toLowerCase();
-  const all = await loadAllReadalong();
-  return effectiveReadalong(all[key] ?? null, await loadReadalongPartial(key));
+  const [record, partial] = await Promise.all([loadReadalong(hash), loadReadalongPartial(hash)]);
+  return effectiveReadalong(record, partial);
 }
 
 // ---- Listening log: seconds listened per device, local day and book. Syncs and rides a backup. ----

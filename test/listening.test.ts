@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   plausibleBookSeconds, listeningAdvance, addListening, addListeningLog,
-  parseListening, mergeListening, listeningStats, statsBookInfo, formatListening, formatListeningHours,
+  parseListening, mergeListening, listeningStats, statsBookInfo, formatListening, formatListeningHours, aboutListeningHours,
   guessedBitrate, secondsFromBytes, DEFAULT_BITRATE_BPS,
   estimateBookSeconds, buildListeningEstimate, buildHistoryEstimate, reconstructHistory,
   mergeListeningEstimates, parseListeningEstimate, HISTORY_DAY_CAP,
@@ -267,6 +267,14 @@ test('listening: formatListeningHours rounds a total that includes an estimate t
   assert.equal(formatListeningHours(60), 'under 1 h');
   assert.equal(formatListeningHours(46 * 3600 + 20 * 60), '46 h');
   assert.equal(formatListeningHours(12 * 3600 + 40 * 60), '13 h');
+});
+
+test('listening: aboutListeningHours leaves out "about" before "under 1 h"', () => {
+  assert.equal(aboutListeningHours(0), 'About 0 h');
+  assert.equal(aboutListeningHours(60), 'under 1 h');
+  assert.equal(aboutListeningHours(60, true), 'under 1 h');
+  assert.equal(aboutListeningHours(2 * 3600 + 10 * 60), 'About 2 h');
+  assert.equal(aboutListeningHours(2 * 3600 + 10 * 60, true), 'about 2 h');
 });
 
 // ---- The sync document ----

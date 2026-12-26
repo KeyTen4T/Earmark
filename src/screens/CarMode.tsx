@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { C, R, fmtTime, paletteFor, bookFont } from '../theme';
+import { bestInk } from '../contrast';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Tap, Bar, SkipIcon } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -90,7 +91,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
                   <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 18, fontWeight: '600' }}>{p.error}</Text>
                   <Tap onPress={p.retry} haptic scaleTo={0.94} accessibilityLabel="Retry"
                     style={{ height: 48, paddingHorizontal: 18, borderRadius: R.pill, backgroundColor: C.danger, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: '#1A0505', fontWeight: '800', fontSize: 16 }}>Retry</Text>
+                    <Text style={{ color: bestInk(C.danger), fontWeight: '800', fontSize: 16 }}>Retry</Text>
                   </Tap>
                 </View>
               ) : null}

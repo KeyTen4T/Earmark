@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewToken } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, accentWash, textWash, SERIF } from '../theme';
+import { C, R, T, accentWash, textWash, readalongDim, SERIF } from '../theme';
 import { Bar, Button, Tap } from './ui';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
@@ -168,7 +168,9 @@ export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek,
   // The paragraph under the playhead, recomputed every HIGHLIGHT_TICK_MS from an extrapolated
   // position (not on every status tick). The 0.3 s lead moves the highlight on as the narrator
   // starts a paragraph. While the app is not active the tick is stopped, then resumed with an
-  // immediate recompute.
+  // immediate recompute. While paused the playhead only moves by a jump, so each new place is looked up once.
+  const ticking = clock.playing;
+  const stillAt = ticking ? -1 : clock.position;
   useEffect(() => {
     if (!source || phase !== 'ready' || !hasAnchors) { setCurrent(null); setLocated(false); return; }
     if (!appActive) return;
@@ -180,9 +182,10 @@ export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek,
       setLocated(true);
     };
     compute();
+    if (!ticking) return;
     const id = setInterval(compute, HIGHLIGHT_TICK_MS);
     return () => clearInterval(id);
-  }, [source, phase, hasAnchors, record, fileId, appActive]);
+  }, [source, phase, hasAnchors, record, fileId, appActive, ticking, stillAt]);
 
   // Going back to the current paragraph rebuilds the slice around it and remounts the list, the
   // same path a seek takes. The remount drops the row measurements taken against the browsed slice
@@ -571,7 +574,7 @@ const Paragraph = React.memo(function Paragraph({ text, index, current, onPress,
           fontFamily: SERIF,
           fontSize: 18,
           lineHeight: 30,
-          color: current ? C.accent : textWash(0.62),
+          color: current ? C.accent : textWash(readalongDim()),
         }}
       >
         {text}

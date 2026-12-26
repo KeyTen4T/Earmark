@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFonts } from 'expo-font';
 import { catchUpSeries, onSeriesShelf } from './src/series-shelf';
 import { View, AppState, BackHandler, Animated, Easing, Platform, Text, ScrollView } from 'react-native';
+import { playbackKeysFree } from './src/escape';
 import { useLayout, applyDesktopStyles, DESKTOP_GUTTER } from './src/layout';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +17,7 @@ import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components
 import { SetupScreen } from './src/screens/SetupScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { DiscoverScreen } from './src/screens/DiscoverScreen';
-import { SettingsScreen } from './src/screens/SettingsScreen';
+import { SettingsScreen, type SettingsJump } from './src/screens/SettingsScreen';
 import { PlayerScreen } from './src/screens/PlayerScreen';
 import { EndingPage, useEnding } from './src/components/Ending';
 import { restoreEnding } from './src/ending-source';
@@ -49,6 +50,8 @@ import { BUILTIN_SCRAPERS } from './src/scrapers/builtin';
 import type { ScraperDef } from './src/scrapers/engine';
 import { tasteHistory, type HistoryItem, type KnownBook } from './src/recommend';
 import { listBooks } from './src/debrid';
+
+const readLocal = () => Promise.all([loadProgress(), loadMeta(), loadSettings()]);
 
 // Readable names for the stored keys that can go corrupt; anything else is shown as its raw key.
 const CORRUPT_LABELS: Record<string, string> = {
@@ -102,6 +105,9 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [loaded, setLoaded] = useState(false); // the account's list has been asked for (or could not be reached)
   const [copyShown, setCopyShown] = useState(false); // the list kept from last time is on screen meanwhile
   const [refreshing, setRefreshing] = useState(false);
+  // Why the account's list could not be read. `brief`: the first miss, tried again in a moment before it is mentioned.
+  const [listProblem, setListProblem] = useState<{ text: string; brief: boolean } | null>(null);
+  const misses = useRef(0);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [meta, setMeta] = useState<Record<string, BookMeta>>({});
   const [lastBookId, setLastBookId] = useState<number | undefined>();
@@ -120,11 +126,11 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const hcReconciled = useRef(false);
   const legacyFinishedChecked = useRef(false);
 
-  const refresh = useCallback(async (quiet = false) => {
+  const refresh = useCallback(async (quiet = false, reading = readLocal()) => {
     const my = ++refreshSeq.current;
     if (!quiet) setRefreshing(true);
     try {
-      const [p, m, s] = await Promise.all([loadProgress(), loadMeta(), loadSettings()]);
+      const [p, m, s] = await reading;
       if (!mounted.current) return;
       let b: TBTorrent[];
       let usedCache = false;
@@ -141,7 +147,9 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       // An older answer than a fresh TorBox list already applied must not overwrite it; a failed or cached
       // newer answer does not count as applied, so an older good one still lands.
       if (my < appliedSeq.current) return;
-      if (usedCache && !b.length && !quiet) toast(failure, 'err');
+      const brief = usedCache && quiet && misses.current === 0;
+      misses.current = usedCache ? misses.current + 1 : 0;
+      setListProblem(usedCache ? { text: failure, brief } : null);
       const listed = appliedSeq.current > 0; // a real list is on screen, not the one kept from last time
       if (!usedCache) appliedSeq.current = my;
       const sorted = b.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
@@ -159,7 +167,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       if (pollTimer.current) clearTimeout(pollTimer.current);
       // A book that was just added is looked for more often until it shows up.
       if (!usedCache) awaited.current = settleAwaited(awaited.current, b.map((t) => t.hash), Date.now());
-      if (stillWaiting(awaited.current, Date.now())) pollTimer.current = setTimeout(() => refresh(true), ADD_POLL_MS);
+      if (brief) pollTimer.current = setTimeout(() => refresh(true), 5000);
+      else if (stillWaiting(awaited.current, Date.now())) pollTimer.current = setTimeout(() => refresh(true), ADD_POLL_MS);
       else if (!usedCache && b.some((t) => !isReady(t) && !isStuck(t))) pollTimer.current = setTimeout(() => refresh(true), 15000);
     } catch (e: any) {
       if (mounted.current && !quiet && my >= appliedSeq.current) toast(e.message ?? 'Could not load library', 'err');
@@ -174,13 +183,14 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   useEffect(() => {
     mounted.current = true;
     // What was there last time is shown at once; the real list replaces it when it comes.
-    void Promise.all([loadLibraryCopy(), loadProgress(), loadMeta(), loadSettings()]).then(([b, p, m, s]) => {
+    const reading = readLocal(); // once for both
+    void Promise.all([loadLibraryCopy(), reading]).then(([b, [p, m, s]]) => {
       if (!mounted.current || appliedSeq.current > 0 || !b.length) return;
       setSyncLibrary(b, false);
       setBooks((prev) => (prev.length ? prev : b)); setProgress(p); setMeta(m); setLastBookId(s.lastBookId);
       setCopyShown(true);
     }).catch(() => {});
-    refresh(true);
+    refresh(true, reading);
     Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere(), loadHomePermits()]).then(([s, d, n, r, home]) => {
       setHomePermits(home);
       // An import from before a source became built-in would otherwise show up twice.
@@ -362,7 +372,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const openPlayer = useCallback(() => { setPlayerSheet(undefined); setPlayerOpen(true); }, []);
   const doRefresh = useCallback(() => { refresh(); }, [refresh]);
   const goDiscover = useCallback(() => setTab('search'), []);
-  const goSources = useCallback(() => setTab('sources'), []);
+  const [settingsJump, setSettingsJump] = useState<SettingsJump | null>(null);
+  const goSources = useCallback((to: SettingsJump['to'] = 'Sources') => { setSettingsJump({ to }); setTab('sources'); }, []);
   // A saved book tapped in the Library opens its details in Discover; closing them comes back here.
   const [savedRequest, setSavedRequest] = useState<{ book: CatalogBook; n: number } | null>(null);
   const openSaved = useCallback((book: CatalogBook) => { setSavedRequest({ book, n: Date.now() }); setTab('search'); }, []);
@@ -436,11 +447,11 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const clearAddRequest = useCallback((handled: number) => setAddRequest((cur) => (cur === handled ? 0 : cur)), []);
   useEffect(applyDesktopStyles, []);
 
-  // Desktop keyboard: space plays and pauses, the arrows skip. Typing in a field is left alone.
+  // Desktop keyboard: space plays and pauses, the arrows skip. Typing in a field is left alone, and so is an open sheet.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKey = (e: any) => {
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || !playbackKeysFree()) return;
       if (e.code === 'Space') { e.preventDefault(); player.toggle(); }
       else if (e.code === 'ArrowLeft') player.skip(-player.skipBack);
       else if (e.code === 'ArrowRight') player.skip(player.skipForward);
@@ -493,7 +504,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       {wide ? <Sidebar tab={tab} onChange={setTab} onAdd={() => { setTab('library'); setAddRequest((n) => n + 1); }} /> : null}
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>
       <TabPane active={tab === 'library'}>
-        <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded || copyShown}
+        <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded || copyShown} problem={listProblem}
           lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
       <TabPane active={tab === 'search'} ready={early > 0}>
@@ -502,7 +513,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} onRequestCleared={clearSavedRequest} />
       </TabPane>
       <TabPane active={tab === 'sources'} ready={early > 1}>
-        <SettingsScreen builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}
+        <SettingsScreen jump={settingsJump} builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}
           narrators={narrators}
           library={library} books={books} meta={meta} readElsewhere={readElsewhere}
           onNarrators={changeNarrators}

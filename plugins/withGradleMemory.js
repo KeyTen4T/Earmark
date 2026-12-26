@@ -5,6 +5,9 @@
 // - Gradle's own JVM: 2 GB heap, metaspace capped.
 // - The Kotlin compile daemon is a separate JVM that otherwise sizes itself; capped at 1.5 GB.
 // - At most 3 Gradle workers at once (the apk:local script also passes --max-workers=3).
+//
+// And one limit of the app itself: AsyncStorage keeps at most 6 MB on Android unless told otherwise. The read-alongs,
+// the listening history and the library copy together can reach that, and then nothing more can be saved.
 const { withGradleProperties } = require('expo/config-plugins');
 
 const LIMITS = {
@@ -12,6 +15,7 @@ const LIMITS = {
   'kotlin.daemon.jvmargs': '-Xmx1536m -XX:MaxMetaspaceSize=512m',
   'org.gradle.workers.max': '3',
   'org.gradle.parallel': 'true',
+  'AsyncStorage_db_size_in_MB': '50',
 };
 
 function applyGradleMemory(properties) {

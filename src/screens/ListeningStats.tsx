@@ -1,8 +1,8 @@
 // The Listening stats sheet: where the phone, the TV and the desktop add up. It loads the synced
 // listening log and renders the pure numbers from src/listening-log.ts. No chart library: the seven
 // day bars are plain Views.
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, bookFont } from '../theme';
 import { displayTitle } from '../book-name';
@@ -10,7 +10,7 @@ import { Button, Sheet, Cover, Empty } from '../components/ui';
 import { GoalCard } from '../components/ListeningGoal';
 import { loadListeningEstimate, loadListeningLog } from '../storage';
 import { onSyncApplied } from '../sync';
-import { listeningStats, statsBookInfo, formatListening, formatListeningHours, type ListeningLog, type ListeningEstimate } from '../listening-log';
+import { listeningStats, statsBookInfo, formatListening, formatListeningHours, aboutListeningHours, type ListeningLog, type ListeningEstimate } from '../listening-log';
 import { isTV } from '../layout';
 import { reviewYear } from '../year-review';
 import { YearReviewScreen } from './YearReview';
@@ -44,7 +44,7 @@ function TinyStat({ label, book, wall, est }: { label: string; book: number; wal
     <View style={{ flex: 1, minWidth: 100, backgroundColor: C.surface, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 12, gap: 3 }}>
       <Text style={T.label}>{label}</Text>
       <Text numberOfLines={1} style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>{est > 0 ? formatListeningHours(book) : formatListening(book)}</Text>
-      <Text style={T.small}>{est > 0 ? `About ${formatListeningHours(est)} estimated` : `${formatListening(wall)} listened`}</Text>
+      <Text style={T.small}>{est > 0 ? `${aboutListeningHours(est)} estimated` : `${formatListening(wall)} listened`}</Text>
     </View>
   );
 }
@@ -62,19 +62,24 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
   const [log, setLog] = useState<ListeningLog | null>(null);
   const [yearOpen, setYearOpen] = useState<number | null>(null);
   const [estimate, setEstimate] = useState<ListeningEstimate | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const loaded = useRef(false);
 
   // Reload whenever it opens, and again after a sync (another device's listening may have arrived).
   useEffect(() => {
     if (!visible) return;
     let alive = true;
+    // A reload with stats already shown keeps them on screen; only the first read or a retry spins.
+    setStatus((s) => (loaded.current && s === 'ready' ? s : 'loading'));
     const load = () => Promise.all([loadListeningLog(), loadListeningEstimate()]).then(
-      ([l, e]) => { if (alive) { setLog(l); setEstimate(e); } },
-      () => { if (alive) { setLog({}); setEstimate(null); } },
+      ([l, e]) => { if (alive) { loaded.current = true; setLog(l); setEstimate(e); setStatus('ready'); } },
+      () => { if (alive) setStatus('error'); },
     );
     load();
     const off = onSyncApplied(load);
     return () => { alive = false; off(); };
-  }, [visible]);
+  }, [visible, attempt]);
 
   const bookInfo = useMemo(() => statsBookInfo(books, meta, (name) => displayTitle(name)), [books, meta]);
 
@@ -90,16 +95,23 @@ export function ListeningStatsSheet({ visible, onClose, books, meta }: {
     <Sheet visible={visible} onClose={onClose} title="Listening stats">
       <ScrollView focusable={isTV} style={{ paddingHorizontal: 20 }} contentContainerStyle={{ gap: 20, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
         <GoalCard />
-        {!stats || !hasData ? (
+        {status === 'loading' && !loaded.current ? (
+          <View style={{ alignItems: 'center', paddingVertical: 30 }}><ActivityIndicator size="small" color={C.accent} /></View>
+        ) : status === 'error' ? (
+          <View style={{ alignItems: 'center', gap: 12, paddingVertical: 26 }}>
+            <Text style={T.body}>Couldn’t read your stats</Text>
+            <Button kind="ghost" icon="refresh" label="Try again" onPress={() => setAttempt((n) => n + 1)} />
+          </View>
+        ) : !stats || !hasData ? (
           <Empty icon="stats-chart-outline" title="No stats yet" body="Listen to something and your stats will show up here." />
         ) : (
           <>
             <Button icon="sparkles" label={`Your ${reviewYear(Date.now())} in review`} onPress={() => setYearOpen(reviewYear(Date.now()))} />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
               <BigStat label="This week" value={stats.estWeek > 0 ? formatListeningHours(stats.weekBook) : formatListening(stats.weekBook)}
-                sub={stats.estWeek > 0 ? `Includes about ${formatListeningHours(stats.estWeek)} estimated from before tracking started` : `${formatListening(stats.weekWall)} of listening`} />
+                sub={stats.estWeek > 0 ? `Includes ${aboutListeningHours(stats.estWeek, true)} estimated from before tracking started` : `${formatListening(stats.weekWall)} of listening`} />
               <BigStat label="This year" value={stats.estYear > 0 ? formatListeningHours(stats.yearBook) : formatListening(stats.yearBook)}
-                sub={stats.estYear > 0 ? `Includes about ${formatListeningHours(stats.estYear)} estimated from before tracking started` : `${formatListening(stats.yearWall)} of listening`} />
+                sub={stats.estYear > 0 ? `Includes ${aboutListeningHours(stats.estYear, true)} estimated from before tracking started` : `${formatListening(stats.yearWall)} of listening`} />
             </View>
 
             <View>

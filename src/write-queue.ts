@@ -6,13 +6,18 @@
 // that touches the same keys (storage, hardcover, …) shares this one chain.
 
 let tail: Promise<void> = Promise.resolve();
+let count = 0;
+let current = 0;
+
+/** The number of the function running now, or 0 when none is. */
+export const currentTask = (): number => current;
 
 export function serial<T>(fn: () => Promise<T> | T): Promise<T> {
-  const result = tail.then(fn);
+  const result = tail.then(() => { current = ++count; return fn(); });
   // Only the caller sees a rejection; the chain carries on regardless.
   tail = result.then(
-    () => undefined,
-    () => undefined,
+    () => { current = 0; },
+    () => { current = 0; },
   );
   return result;
 }

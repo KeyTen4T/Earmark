@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get, hold,
+  adopt, backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get, hold,
   isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, progressFraction, reconcileAfterRestart,
   remainingBytes, remove, resume, settleFile, settleStoppedFile, start, takeIds, upsert, usedBytes, verifyFiles,
   type Downloads,
@@ -224,4 +224,13 @@ test('takeIds: a book added to TorBox again gets its new number and keeps its fi
   const next = takeIds(all, [{ id: 8, hash: 'ab'.repeat(20) }]);
   assert.equal(get(next, book.hash)?.id, 8);
   assert.deepEqual(get(next, book.hash)?.files, book.files);
+});
+
+test('downloads: files still on the disk put a lost book back on the list', () => {
+  const fresh = createBook({ id: 1, hash: 'a', name: 'A', files: files(100, 200) });
+  assert.equal(adopt(fresh, { 1: 100, 2: 200 })?.status, 'complete');
+  const part = adopt(fresh, { 1: 100, 2: 50 });
+  assert.equal(part?.status, 'paused'); // nothing starts by itself
+  assert.deepEqual(part?.files.map((f) => f.status), ['done', 'pending']);
+  assert.equal(adopt(fresh, { 1: -1, 2: 50 }), null);
 });

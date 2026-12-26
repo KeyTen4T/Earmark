@@ -2,7 +2,7 @@ import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, THEMES, THEME_ORDER, themeAvailable } from '../theme';
+import { C, R, T, THEMES, THEME_ORDER, themeAvailable, badgeColor } from '../theme';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
 import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
@@ -39,7 +39,11 @@ import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
 import { debridName } from '../debrid';
 
-function SettingsScreenView({ builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
+/** A section to show, for a link from another screen. A new object each time, so the same one can be asked for again. */
+export type SettingsJump = { to: 'Sources' | 'Recommendations' };
+
+function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
+  jump?: SettingsJump | null;
   builtins: ScraperDef[];
   userScrapers: ScraperDef[];
   disabled: string[];
@@ -68,6 +72,22 @@ function SettingsScreenView({ builtins, userScrapers, disabled, narrators, libra
   const [hcUser, setHcUser] = useState<HcUser | null>(null);
   const [hcOpen, setHcOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const page = useRef<ScrollView>(null);
+  const tops = useRef<Partial<Record<SettingsJump['to'], number>>>({});
+  const wanted = useRef<SettingsJump['to'] | null>(null);
+  const goThere = () => {
+    const at = wanted.current && tops.current[wanted.current];
+    if (at == null) return; // not laid out yet: onTop comes back here
+    wanted.current = null;
+    page.current?.scrollTo({ y: Math.max(0, Number(at) - insets.top - 60), animated: true });
+  };
+  const onTop = (section: SettingsJump['to']) => (at: number) => { tops.current[section] = at; if (wanted.current === section) setTimeout(goThere, 50); };
+  useEffect(() => {
+    if (!jump) return;
+    wanted.current = jump.to;
+    const id = setTimeout(goThere, 300); // once the page is on screen again
+    return () => clearTimeout(id);
+  }, [jump]);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiProvider, setAiProvider] = useState<AiProvider | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -285,121 +305,11 @@ function SettingsScreenView({ builtins, userScrapers, disabled, narrators, libra
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: bottomPad + 24, paddingHorizontal: 20, maxWidth: 720 }}>
+      <Animated.ScrollView ref={page} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: bottomPad + 24, paddingHorizontal: 20, maxWidth: 720 }}>
         <HeroHeader y={y} label="Make it yours" title="Settings" style={{ marginBottom: 22 }} />
 
         <Section title="Look">
           <ThemePicker />
-        </Section>
-
-        <Section title="Sources" action={<Tap onPress={() => setFormatOpen(true)}><Text style={{ color: C.accent, fontWeight: '700' }}>Format guide</Text></Tap>}>
-          {all.map((s, i) => {
-            const on = !disabled.includes(s.id);
-            return (
-              <Row key={s.id} last={i === all.length - 1} onPress={() => setEditing({ source: s })}
-                left={<View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: C.elevated, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontSize: 18 }}>{s.icon ?? '🔎'}</Text></View>}
-                title={s.name}
-                sub={`${builtinIds.has(s.id) ? 'Built-in' : 'Imported'} · ${s.type.toUpperCase()}${s.version ? ` · v${s.version}` : ''}`}
-                right={<FocusSwitch value={on} onValueChange={(v) => toggle(s.id, v)} accessibilityLabel={`Enable ${s.name}`}
-                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
-                  {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />} />
-            );
-          })}
-        </Section>
-        <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Tap a source to edit it and test searches.</Text>
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-          {!isTV && <Button label="Import file" icon="document-attach-outline" onPress={importFile} style={{ flex: 1 }} />}
-          <Button kind="ghost" label="New" icon="add" onPress={newSource} style={{ flex: 1 }} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 26 }}>
-          <Button kind="ghost" label="From URL" icon="link-outline" onPress={() => setImportMode('url')} style={{ flex: 1 }} />
-          <Button kind="ghost" label="Paste" icon="clipboard-outline" onPress={() => setImportMode('paste')} style={{ flex: 1 }} />
-        </View>
-
-        <Section title="Tracking">
-          <Row onPress={() => setHcOpen(true)}
-            left={<Badge icon="bookmarks" color={C.hc} />}
-            title="Hardcover"
-            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row onPress={() => setHistoryOpen(true)}
-            left={<Badge icon="time-outline" color={C.hc} />}
-            title="Import reading history"
-            sub="Books you finished elsewhere, for the Finished shelf"
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row last onPress={() => setNarratorsOpen(true)}
-            left={<Badge icon="heart" color="#FF6B6B" />}
-            title="Narrators you follow"
-            sub={narrators.length ? `${narrators.length} followed` : 'Follow narrators from a search result'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
-        <Section title="Listening">
-          <Row last onPress={() => setStatsOpen(true)}
-            left={<Badge icon="stats-chart" color={C.accent} />}
-            title="Listening stats"
-            sub="Time listened this week and this year, streaks and top books"
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
-        <Section title="Sync">
-          <Row last onPress={() => setSyncOpen(true)}
-            left={<Badge icon="sync-outline" color="#3D7BFF" />}
-            title="Phone ⇄ desktop"
-            sub={!syncStatus.connected ? 'Sync progress across your devices'
-              : syncStatus.versionTooNew ? 'Update the app to sync'
-              : syncStatus.error ? syncStatus.error
-              : syncStatus.lastSyncAt ? `Synced ${relativeTime(syncStatus.lastSyncAt)}` : 'Connected'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
-        <Section title="Backup">
-          {isTV ? (
-            <Text style={[T.body, { padding: 14 }]}>Backups are made from the phone or desktop app.</Text>
-          ) : (
-            <>
-              <Row onPress={exportData}
-                left={<Badge icon="download-outline" color="#4ADE80" />}
-                title="Export data"
-                sub="Save progress, ratings, sources and settings to a file"
-                right={backupBusy === 'export' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-              <Row onPress={shareSetup}
-                left={<Badge icon="share-social-outline" color="#4ADE80" />}
-                title="Share my setup"
-                sub="A file with your sources and search address, for another person"
-                right={backupBusy === 'setup' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-              <Row last onPress={pickImport}
-                left={<Badge icon="cloud-upload-outline" color="#4ADE80" />}
-                title="Import data"
-                sub="Restore from a backup or setup file"
-                right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-            </>
-          )}
-        </Section>
-        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
-
-        <Section title="Read-along">
-          <Row onPress={() => setRaOpen(true)}
-            left={<Badge icon="book-outline" color="#E08D3C" />}
-            title="Read-along server"
-            sub={raServer?.url && raServer.token ? 'Connected — books build on the server'
-              : raServer?.url ? 'Add the token to finish setup'
-              : 'Not set — books build on the computer'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row last onPress={() => setEbookOpen(true)}
-            left={<Badge icon="search" color="#E08D3C" />}
-            title="EPUB search address"
-            sub={ebookUrl ? 'Set — searches this address for EPUBs' : 'Not set — read-alongs can’t search for EPUBs'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
-        <Section title="Recommendations">
-          <Row last onPress={() => setAiOpen(true)}
-            left={<Badge icon="sparkles" color="#2BB673" />}
-            title="Personal picks"
-            sub={aiProvider ? `Using ${providerName(aiProvider)} for Surprise me` : 'Add a Gemini, Groq or Grok key'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
         <Section title="Playback">
@@ -463,6 +373,116 @@ function SettingsScreenView({ builtins, userScrapers, disabled, narrators, libra
           </Section>
         )}
 
+        <Section title="Listening">
+          <Row last onPress={() => setStatsOpen(true)}
+            left={<Badge icon="stats-chart" color={C.accent} />}
+            title="Listening stats"
+            sub="Time listened this week and this year, streaks and top books"
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+        </Section>
+
+        <Section title="Tracking">
+          <Row onPress={() => setHcOpen(true)}
+            left={<Badge icon="bookmarks" color={C.hc} />}
+            title="Hardcover"
+            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row onPress={() => setHistoryOpen(true)}
+            left={<Badge icon="time-outline" color={C.hc} />}
+            title="Import reading history"
+            sub="Books you finished elsewhere, for the Finished shelf"
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row last onPress={() => setNarratorsOpen(true)}
+            left={<Badge icon="heart" color="#FF6B6B" />}
+            title="Narrators you follow"
+            sub={narrators.length ? `${narrators.length} followed` : 'Follow narrators from a search result'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+        </Section>
+
+        <Section title="Sync">
+          <Row last onPress={() => setSyncOpen(true)}
+            left={<Badge icon="sync-outline" color="#3D7BFF" />}
+            title="Sync between devices"
+            sub={!syncStatus.connected ? 'Sync progress across your devices'
+              : syncStatus.versionTooNew ? 'Update the app to sync'
+              : syncStatus.error ? syncStatus.error
+              : syncStatus.lastSyncAt ? `Synced ${relativeTime(syncStatus.lastSyncAt)}` : 'Connected'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+        </Section>
+
+        <Section title="Sources" onTop={onTop('Sources')} action={<Tap onPress={() => setFormatOpen(true)}><Text style={{ color: C.accent, fontWeight: '700' }}>Format guide</Text></Tap>}>
+          {all.map((s, i) => {
+            const on = !disabled.includes(s.id);
+            return (
+              <Row key={s.id} last={i === all.length - 1} onPress={() => setEditing({ source: s })}
+                left={<View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: C.elevated, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 18 }}>{s.icon ?? '🔎'}</Text></View>}
+                title={s.name}
+                sub={`${builtinIds.has(s.id) ? 'Built-in' : 'Imported'} · ${s.type.toUpperCase()}${s.version ? ` · v${s.version}` : ''}`}
+                right={<FocusSwitch value={on} onValueChange={(v) => toggle(s.id, v)} accessibilityLabel={`Enable ${s.name}`}
+                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
+                  {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />} />
+            );
+          })}
+        </Section>
+        <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Tap a source to edit it and test searches.</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+          {!isTV && <Button label="Import file" icon="document-attach-outline" onPress={importFile} style={{ flex: 1 }} />}
+          <Button kind="ghost" label="New" icon="add" onPress={newSource} style={{ flex: 1 }} />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 26 }}>
+          <Button kind="ghost" label="From URL" icon="link-outline" onPress={() => setImportMode('url')} style={{ flex: 1 }} />
+          <Button kind="ghost" label="Paste" icon="clipboard-outline" onPress={() => setImportMode('paste')} style={{ flex: 1 }} />
+        </View>
+
+        <Section title="Recommendations" onTop={onTop('Recommendations')}>
+          <Row last onPress={() => setAiOpen(true)}
+            left={<Badge icon="sparkles" color="#2BB673" />}
+            title="Personal picks"
+            sub={aiProvider ? `Using ${providerName(aiProvider)} for Surprise me` : 'Add a Gemini, Groq or Grok key'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+        </Section>
+
+        <Section title="Read-along">
+          <Row onPress={() => setRaOpen(true)}
+            left={<Badge icon="book-outline" color="#E08D3C" />}
+            title="Read-along server"
+            sub={raServer?.url && raServer.token ? 'Connected — books build on the server'
+              : raServer?.url ? 'Add the token to finish setup'
+              : 'Not set — books build on the computer'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row last onPress={() => setEbookOpen(true)}
+            left={<Badge icon="search" color="#E08D3C" />}
+            title="EPUB search address"
+            sub={ebookUrl ? 'Set — searches this address for EPUBs' : 'Not set — read-alongs can’t search for EPUBs'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+        </Section>
+
+        <Section title="Backup">
+          {isTV ? (
+            <Text style={[T.body, { padding: 14 }]}>Backups are made from the phone or desktop app.</Text>
+          ) : (
+            <>
+              <Row onPress={exportData}
+                left={<Badge icon="download-outline" color="#4ADE80" />}
+                title="Export data"
+                sub="Save progress, ratings, sources and settings to a file"
+                right={backupBusy === 'export' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+              <Row onPress={shareSetup}
+                left={<Badge icon="share-social-outline" color="#4ADE80" />}
+                title="Share my setup"
+                sub="A file with your sources and search address, for another person"
+                right={backupBusy === 'setup' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+              <Row last onPress={pickImport}
+                left={<Badge icon="cloud-upload-outline" color="#4ADE80" />}
+                title="Import data"
+                sub="Restore from a backup or setup file"
+                right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+            </>
+          )}
+        </Section>
+        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
+
         <Section title="Account">
           <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
         </Section>
@@ -493,8 +513,10 @@ function SettingsScreenView({ builtins, userScrapers, disabled, narrators, libra
         <SourceEditor source={editing.source} isNew={editing.isNew} readOnly={builtinIds.has(editing.source.id) && !editing.isNew}
           takenIds={all.map((x) => x.id).filter((id) => editing.isNew || id !== editing.source.id)}
           onClose={() => setEditing(null)} onSave={saveSource} homeAllowed={homePermits >= 0 && !!permittedHome(editing.source)} onAllowHome={allowHome} onDuplicate={duplicateSource}
-          onRemove={editing.isNew || builtinIds.has(editing.source.id) ? undefined : () => {
-            onScrapers(userScrapers.filter((x) => x.id !== editing.source.id)); void saveHomePermit(editing.source.id, null).then(setHomePermits); setEditing(null); toast('Source removed');
+          onRemove={editing.isNew || builtinIds.has(editing.source.id) ? undefined : async () => {
+            const source = editing.source;
+            if (!(await confirmAction(`Remove ${source.name}?`, 'This removes the source from this device. Books already in your library stay.', 'Remove'))) return;
+            onScrapers(userScrapers.filter((x) => x.id !== source.id)); void saveHomePermit(source.id, null).then(setHomePermits); setEditing(null); toast('Source removed');
           }} />
       )}
 
@@ -765,7 +787,7 @@ function SyncSheet({ visible, onClose, status }: { visible: boolean; onClose: ()
           </>
         ) : (
           <>
-            <Text style={T.body}>Sync listening progress, covers, hidden books, your Want to listen list and playback settings between this device and your other one.</Text>
+            <Text style={T.body}>Sync listening progress, covers, hidden books, your Want to listen list and playback settings between your devices.</Text>
             <Input value={token} onChangeText={setToken} placeholder="GitHub token (gist scope)" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="GitHub token"
               style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
             <Button icon="link" label="Connect" onPress={connect} loading={busy} disabled={!token.trim()} />
@@ -970,6 +992,8 @@ function relativeTime(ms: number, now = Date.now()) {
  */
 function ThemePicker() {
   const [prefs, setPrefs] = useState(themePrefs());
+  const device = isTV ? 'TV' : Platform.OS === 'web' ? 'computer' : 'phone';
+  const matchTitle = `Match the ${device}'s dark mode`;
   // A seasonal theme out of season is neither listed nor shown; a choice of it counts as Paper until it comes back.
   const chosen = themeAvailable(prefs.chosen) ? prefs.chosen : 'paper';
   const light = !THEMES[chosen].dark;
@@ -999,18 +1023,18 @@ function ThemePicker() {
         <Text style={T.small}>{THEMES[chosen].note}. Kept on this device only.</Text>
       </View>
       <View style={{ height: 1, backgroundColor: C.line }} />
-      <Row last title="Match the phone's dark mode"
-        sub={prefs.follow ? `${THEMES[dayPick].name} while the phone is light, ${THEMES[nightPick].name} while it is dark` : 'Off: always the look picked above'}
-        right={<FocusSwitch value={prefs.follow} onValueChange={(v) => { setFollowPhone(v); setPrefs(themePrefs()); }} accessibilityLabel="Match the phone's dark mode"
+      <Row last title={matchTitle}
+        sub={prefs.follow ? `${THEMES[dayPick].name} while the ${device} is light, ${THEMES[nightPick].name} while it is dark` : 'Off: always the look picked above'}
+        right={<FocusSwitch value={prefs.follow} onValueChange={(v) => { setFollowPhone(v); setPrefs(themePrefs()); }} accessibilityLabel={matchTitle}
           trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
           {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />} />
     </View>
   );
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, action, onTop, children }: { title: string; action?: React.ReactNode; onTop?: (y: number) => void; children: React.ReactNode }) {
   return (
-    <View style={{ marginBottom: 22 }}>
+    <View onLayout={onTop ? (e) => { const l = e.nativeEvent.layout; if (l.height) onTop(l.y); /* a hidden page is laid out as nothing */ } : undefined} style={{ marginBottom: 22 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <Text style={T.label}>{title}</Text>{action}
       </View>
@@ -1033,9 +1057,10 @@ function Row({ left, title, sub, right, onPress, last }: { left?: React.ReactNod
 }
 
 function Badge({ icon, color }: { icon: IconName; color: string }) {
+  const ink = badgeColor(color);
   return (
-    <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: color + '26', alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name={icon} size={19} color={color} />
+    <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: ink + '26', alignItems: 'center', justifyContent: 'center' }}>
+      <Ionicons name={icon} size={19} color={ink} />
     </View>
   );
 }

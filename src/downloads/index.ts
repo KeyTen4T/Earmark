@@ -6,11 +6,11 @@ import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { DownloadTask } from 'expo-file-system';
 import { chapterList, type TBTorrent } from '../torbox';
-import { loadDownloads, loadWifiOnly, saveDownloads, saveWifiOnly } from '../storage';
+import { loadDownloads, loadStrayDownloads, loadWifiOnly, readDownloads, saveDownloads, saveStrayDownloads, saveWifiOnly } from '../storage';
 import { onWifi, watchWifi } from '../network';
 import { formatBytes } from '../scrapers/template';
 import {
-  activeBook, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get, hold,
+  activeBook, adopt, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get, hold,
   isComplete, markForRedownload, mayDownload, nextQueued, pause, recordBytes, reconcileAfterRestart,
   remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, start, takeIds, totalBytes, upsert, verifyFiles,
   DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net,
@@ -25,6 +25,10 @@ let ready = false;
 let initPromise: Promise<void> | null = null;
 const listeners = new Set<(d: Downloads) => void>();
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let emitTimer: ReturnType<typeof setTimeout> | null = null;
+// Folders with no record because the list could not be read. They are kept until their book is in the library again.
+let stray = new Set<string>();
+let mayPersist = true; // false when the saved list is there but could not be read: it must not be overwritten
 
 // Only one book and one file download at a time. `runToken` invalidates a running loop when the
 // active book is removed, so a late status callback can't resurrect it.
@@ -36,17 +40,25 @@ let activeHash = '';
 let wake: (() => void) | null = null;
 let net: Net = { wifiOnly: true, wifi: null };
 
-const emit = () => { for (const l of listeners) l(state); };
+function emit() {
+  if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
+  for (const l of listeners) l(state);
+}
 function setState(next: Downloads) { state = next; emit(); }
+/** For bytes coming in, which are reported far more often than is worth drawing. Not saved: a restart begins the file again. */
+function setBytes(next: Downloads) {
+  state = next;
+  emitTimer ??= setTimeout(emit, 250);
+}
 
 function persistNow() {
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
-  void saveDownloads(state);
+  if (mayPersist) void saveDownloads(state);
 }
-// Progress fires often; coalesce writes during a transfer.
+// Several changes in a row are one write.
 function persistSoon() {
   if (persistTimer) return;
-  persistTimer = setTimeout(() => { persistTimer = null; void saveDownloads(state); }, 700);
+  persistTimer = setTimeout(persistNow, 700);
 }
 
 // ---- Public read API ----
@@ -106,12 +118,22 @@ async function ensureLoaded(): Promise<void> {
 
 async function initOnce(): Promise<void> {
   try {
-    const [saved, wifiOnly] = await Promise.all([loadDownloads(), loadWifiOnly()]);
+    const [saved, wifiOnly, strays] = await Promise.all([readList(), loadWifiOnly(), loadStrayDownloads()]);
     net = { wifiOnly, wifi: onWifi() };
     watchWifi((wifi) => setNet({ wifi }));
-    const { downloads, resume: resumeHashes } = reconcileAfterRestart(saved);
+    const { downloads, resume: resumeHashes } = reconcileAfterRestart(saved.downloads);
     let next = verifyOnDisk(downloads);
-    cleanupFolders(next);
+    stray = new Set(strays);
+    mayPersist = saved.read !== 'failed';
+    if (saved.read === 'ok') {
+      for (const name of strays) if (get(next, name)) stray.delete(name); // back on the list
+      if (stray.size < strays.length) await saveStrayDownloads([...stray]);
+      cleanupFolders(next);
+    } else {
+      // An empty list now says nothing about the files: clearing up by it would delete every download.
+      for (const name of bookFolders()) stray.add(name);
+      if (stray.size > strays.length) await saveStrayDownloads([...stray]); // before a new list can be saved
+    }
     for (const hash of resumeHashes) {
       const b = get(next, hash);
       if (b && !isComplete(b)) next = upsert(next, resume(b));
@@ -120,10 +142,42 @@ async function initOnce(): Promise<void> {
     persistNow();
     void pump(); // the one that was running, or one that was waiting for Wi-Fi
   } catch {
-    // File system unavailable: leave downloads empty rather than break the app.
+    // File system unavailable: leave downloads empty rather than break the app, and the saved list as it is.
+    mayPersist = false;
   } finally {
     ready = true;
   }
+}
+
+/** A read can fail once and work a moment later, so it is tried a few times before the list counts as unreadable. */
+async function readList() {
+  for (const pause of [300, 1500]) {
+    const list = await readDownloads();
+    if (list.read !== 'failed') return list;
+    await new Promise((resolve) => setTimeout(resolve, pause));
+  }
+  return readDownloads();
+}
+
+function bookFolders(): string[] {
+  const root = new Directory(Paths.document, BOOKS_DIR);
+  return root.exists ? root.list().filter((e) => e instanceof Directory).map((e) => e.name) : [];
+}
+
+/** Puts books back on the list whose files were still here when the list could not be read. */
+function adoptStrays(downloads: Downloads, books: TBTorrent[]): Downloads {
+  let out = downloads;
+  for (const book of books) {
+    const key = book.hash ? bookKey(book.hash) : '';
+    if (!stray.has(key) || get(out, key)) continue;
+    const fresh = createBook({
+      id: book.id, hash: key, name: book.name,
+      files: chapterList(book).map((f) => ({ id: f.id, name: f.name, size: f.size, mimetype: f.mimetype })),
+    });
+    const found = adopt(fresh, sizesOnDisk(fresh));
+    if (found) out = upsert(out, found);
+  }
+  return out;
 }
 
 function fileFor(book: DownloadBook, fileId: number): File {
@@ -143,17 +197,19 @@ function hasSpace(book: DownloadBook): boolean {
   return enoughSpace(freeSpace(), remainingBytes(book), DISK_MARGIN_BYTES);
 }
 
+function sizesOnDisk(book: DownloadBook): Record<number, number> {
+  const onDisk: Record<number, number> = {};
+  for (const f of book.files) {
+    try { const file = fileFor(book, f.id); onDisk[f.id] = file.exists ? file.size : -1; }
+    catch { onDisk[f.id] = -1; }
+  }
+  return onDisk;
+}
+
 /** Re-checks every "done" file against its real size; a short file is queued to download again. */
 function verifyOnDisk(downloads: Downloads): Downloads {
   let out = downloads;
-  for (const book of Object.values(downloads)) {
-    const onDisk: Record<number, number> = {};
-    for (const f of book.files) {
-      try { const file = fileFor(book, f.id); onDisk[f.id] = file.exists ? file.size : -1; }
-      catch { onDisk[f.id] = -1; }
-    }
-    out = upsert(out, verifyFiles(book, onDisk));
-  }
+  for (const book of Object.values(downloads)) out = upsert(out, verifyFiles(book, sizesOnDisk(book)));
   return out;
 }
 
@@ -167,7 +223,7 @@ function cleanupFolders(downloads: Downloads): void {
   for (const entry of entries) {
     if (entry instanceof Directory) {
       const book = get(downloads, entry.name);
-      if (!book) { try { entry.delete(); } catch { /* ignore */ } }
+      if (!book) { if (!stray.has(entry.name)) { try { entry.delete(); } catch { /* ignore */ } } }
       else cleanupBookDir(entry, book);
     } else {
       try { entry.delete(); } catch { /* ignore */ }
@@ -225,11 +281,11 @@ function stopTransfer(key: string): void {
 
 // ---- Actions ----
 
-/** Called with each fresh list from TorBox: see `takeIds`. */
+/** Called with each fresh list from TorBox: see `takeIds` and `adoptStrays`. */
 export async function noteLibrary(books: TBTorrent[]): Promise<void> {
   if (Platform.OS === 'web') return;
   await ensureLoaded();
-  const next = takeIds(state, books);
+  const next = takeIds(stray.size ? adoptStrays(state, books) : state, books);
   if (next === state) return;
   setState(next);
   persistNow();
@@ -307,7 +363,10 @@ export async function removeAllDownloads(): Promise<void> {
   if (activeTask) { try { activeTask.cancel(); } catch { /* ignore */ } activeTask = null; activeHash = ''; }
   wake?.();
   setState({});
+  mayPersist = true; // nothing is left that the saved list could say more about
   persistNow();
+  stray.clear();
+  void saveStrayDownloads([]);
   try { const root = new Directory(Paths.document, BOOKS_DIR); if (root.exists) root.delete(); } catch { /* ignore */ }
 }
 
@@ -391,8 +450,7 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
         if (my !== runToken) return;
         const cur = get(state, key);
         if (!cur || cur.status !== 'downloading') return;
-        setState(upsert(state, recordBytes(cur, fileId, bytesWritten)));
-        persistSoon();
+        setBytes(upsert(state, recordBytes(cur, fileId, bytesWritten)));
       },
     });
     activeTask = task;

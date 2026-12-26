@@ -21,7 +21,7 @@ function PlayClip({ clip, book, meta, onPlay }: { clip: Clip; book: TBTorrent; m
   };
   if (missing) return <Text style={T.small}>That part of the book is missing from the download.</Text>;
   return (
-    <Tap onPress={() => { void play(); }} accessibilityLabel={`Play the clip from ${clip.book}`} haptic
+    <Tap onPress={() => { void play(); }} hitSlop={4} accessibilityLabel={`Play the clip from ${clip.book}`} haptic
       style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, height: 36 }}>
       <Ionicons name="play" size={14} color={C.accent} />
       <Text style={{ color: C.text, fontSize: 13, fontWeight: '700' }}>Listen again</Text>

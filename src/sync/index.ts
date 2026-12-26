@@ -14,7 +14,7 @@ import {
   loadProgress, applyRemoteProgress, removeProgress, loadMeta, applyRemoteMeta,
   loadHiddenBooks, applyRemoteHidden, loadWishlist, applyRemoteWishlist,
   loadSettings, applyRemoteSettings, loadEbookSearchUrl, applyRemoteEbookSearch,
-  loadStamps, loadAllReadalong, applyRemoteReadalong,
+  loadStamps, readFailures, loadAllReadalong, applyRemoteReadalong,
   loadReadElsewhere, applyRemoteReadElsewhere, loadClips, applyRemoteClips,
   loadListeningLog, applyRemoteListening, loadListeningHours, applyRemoteListeningHours, loadListeningGoal, applyRemoteListeningGoal, loadSetAside, applyRemoteSetAside, loadListeningEstimate, applyRemoteListeningEstimate,
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
@@ -240,9 +240,12 @@ const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing 
 
 /** Local storage -> sync document. Progress is keyed by info-hash via the library list. */
 export async function buildLocalDoc(): Promise<SyncDoc> {
+  const failed = readFailures();
   const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate, listeningHours, clips, goal, setAside] = await Promise.all([
     loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(), loadListeningHours(), loadClips(), loadListeningGoal(), loadSetAside(),
   ]);
+  // A stamp without its record means "removed": what could not be read must not be sent as that.
+  if (readFailures() !== failed) throw new Error('Some saved data couldn’t be read');
   const doc = emptyDoc();
 
   // Skip progress for torrents not in the library; those never leave the gist from this device.

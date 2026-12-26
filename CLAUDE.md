@@ -86,6 +86,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Pure logic** goes in modules without react-native/expo imports, tested with Node's runner.
 - **Storage** (`src/storage.ts`): every read-modify-write goes through `serial` (`src/write-queue.ts`). A queued
   function must never call another queued one: it would wait on itself.
+  "Couldn't read" is not "empty": never delete or send anything because a stored value came back empty. What grows per book gets
+  an entry per book (`src/book-store.ts`), as Android can't read one over about 2 MB.
 - **Sync** (`src/sync/merge.ts`): stamped per entry, last write wins; a removal needs a tombstone. New data
   gets its own top-level key, because older versions carry unknown top-level keys through but drop unknown
   fields inside a record. Partial read-along records never enter the `readalong` key.
@@ -104,13 +106,13 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a
-  bold weight. Take colours from `C`, `accentWash`, `bgWash` and `tint`, never typed in, and read them while rendering: themes
+  bold weight. Take colours from `C`, `accentWash` (accent text on it: `accentOnWash()`), `bgWash` and `tint`, never typed in, and read them while rendering: themes
   change `C` in place, so a colour copied out at load time stays in the old theme. Motion goes through
   `src/components/motion.tsx` (still on a TV and with reduced motion). Fade pictures in with `FadeInImage`.
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.
-- **Toasts** show above the player (it mounts its own `ToastHost`), but not above a `Sheet` open on top of it:
-  a sheet shows its own feedback.
+- **Toasts** show above the player and any `Sheet`, which mount their own `ToastHost`. Any other full-screen `Modal` needs one too.
+- **Desktop keys**: a screen that registers with `useEscape` stops space and the arrows from controlling the book, unless it passes `playbackKeys`.
 - **Player reads**: an action that needs the position only when it runs uses `positionNow()`, not `usePlayerTick()`.
 - **Read-along server**: the token goes only to https, or plain http on this computer or the home network
   (`insecureServerUrl`).

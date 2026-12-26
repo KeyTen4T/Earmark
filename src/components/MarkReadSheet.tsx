@@ -115,11 +115,11 @@ export function MarkReadSheet({ visible, book, onClose, onSaved, edit }: {
             <>
               <View style={{ gap: 8 }}>
                 <Text style={[T.small, { color: C.sub, fontWeight: '700' }]}>Date finished</Text>
-                {edit ? null : <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Tap onPress={() => setToday(true)} accessibilityLabel="Today" accessibilityState={{ selected: today }} style={choice(today)}>
+                {edit ? null : <View style={{ flexDirection: 'row', gap: 8, height: 44, marginVertical: -1, alignItems: 'center' }}>
+                  <Tap onPress={() => setToday(true)} hitSlop={1} accessibilityLabel="Today" accessibilityState={{ selected: today }} style={choice(today)}>
                     <Text style={{ color: today ? C.hcText : C.text, fontWeight: '700' }}>Today</Text>
                   </Tap>
-                  <Tap onPress={() => setToday(false)} accessibilityLabel="Earlier" accessibilityState={{ selected: !today }} style={choice(!today)}>
+                  <Tap onPress={() => setToday(false)} hitSlop={1} accessibilityLabel="Earlier" accessibilityState={{ selected: !today }} style={choice(!today)}>
                     <Text style={{ color: !today ? C.hcText : C.text, fontWeight: '700' }}>Earlier</Text>
                   </Tap>
                 </View>}

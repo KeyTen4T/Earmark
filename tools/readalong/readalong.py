@@ -63,6 +63,7 @@ FAIL_FAST_CLIPS = 5  # abort after this many consecutive clips fail to cut
 MIN_ANCHOR_RUN = 3        # aligned tokens must form a run this long before any becomes an anchor
 ANCHOR_GAP_SECONDS = 6.0  # emit two anchors from one clip when candidates span at least this
 CACHE_VERSION = 2         # transcript cache entries before this had no word timestamps
+CACHE_SAVE_EVERY = 10     # fresh transcripts between cache writes
 
 # Dense mode: transcribe the whole file in contiguous chunks and anchor every paragraph.
 DENSE_CHUNK_SECONDS = 120.0    # target chunk length; consecutive chunks start this far apart
@@ -167,16 +168,8 @@ def build_shingle_index(words: list[str], k: int = SHINGLE) -> dict[tuple, list[
     return dict(index)
 
 
-def enforce_order(items, key="word"):
-    """Keep a longest strictly-increasing subsequence.
-
-    Returns ``(kept_indices, dropped_indices)`` as lists of positions into ``items``.
-    Used to drop false anchors (e.g. the wrong copy of a repeated passage).
-
-    Items that are dicts carrying both ``t`` and ``word`` (i.e. anchors) are ordered on *both*:
-    the timeline (``file_i`` then ``t``) and the word index must each increase, which is what keeps
-    two anchors emitted from one clip in the right order. Anything else is ordered on ``key`` alone.
-    """
+def _enforce_order_quadratic(items, key="word"):
+    """Reference O(n^2) implementation of :func:`enforce_order` (also used for unsorted input)."""
     n = len(items)
     if n == 0:
         return [], []
@@ -227,6 +220,87 @@ def enforce_order(items, key="word"):
         prev[i] = bj
     longest = max(dp)
     k = max(i for i, length in enumerate(dp) if length == longest)
+    kept: list[int] = []
+    while k != -1:
+        kept.append(k)
+        k = prev[k]
+    kept.reverse()
+    keep = set(kept)
+    dropped = [i for i in range(n) if i not in keep]
+    return kept, dropped
+
+
+def enforce_order(items, key="word"):
+    """Keep a longest strictly-increasing subsequence.
+
+    Returns ``(kept_indices, dropped_indices)`` as lists of positions into ``items``.
+    Used to drop false anchors (e.g. the wrong copy of a repeated passage).
+
+    Items that are dicts carrying both ``t`` and ``word`` (i.e. anchors) are ordered on *both*:
+    the timeline (``file_i`` then ``t``) and the word index must each increase, which is what keeps
+    two anchors emitted from one clip in the right order. Anything else is ordered on ``key`` alone.
+    """
+    n = len(items)
+    if n == 0:
+        return [], []
+
+    def field(item, name, default=0):
+        if isinstance(item, dict):
+            return item.get(name, default)
+        return item if name == key else default
+
+    two_d = all(isinstance(x, dict) and "t" in x and "word" in x for x in items)
+    if not two_d:
+        return _enforce_order_quadratic(items, key)
+
+    # A timeline stamp orders anchors within a file and across files; word index must also rise.
+    def stamp(item):
+        return (field(item, "file_i"), item["t"])
+
+    stamps = [stamp(item) for item in items]
+    if any(stamps[i] > stamps[i + 1] for i in range(n - 1)):
+        return _enforce_order_quadratic(items, key)
+
+    # Sorted timeline: process equal-stamp groups query-first/insert-after, with a Fenwick tree
+    # over compressed word ranks storing the best (dp, -index) prefix maximum.
+    words = sorted({item["word"] for item in items})
+    rank = {word: i + 1 for i, word in enumerate(words)}
+    m = len(words)
+    tree = [(0, 0)] * (m + 1)
+
+    def query(pos):
+        best = (0, 0)
+        while pos > 0:
+            if tree[pos] > best:
+                best = tree[pos]
+            pos -= pos & -pos
+        return best
+
+    def update(pos, val):
+        while pos <= m:
+            if val > tree[pos]:
+                tree[pos] = val
+            pos += pos & -pos
+
+    dp = [1] * n
+    prev = [-1] * n
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and stamps[j] == stamps[i]:
+            j += 1
+        pending = []
+        for k in range(i, j):
+            w = items[k]["word"]
+            best_dp, neg_idx = query(rank[w] - 1)
+            dp[k] = best_dp + 1
+            prev[k] = -neg_idx if best_dp > 0 else -1
+            pending.append((rank[w], (dp[k], -k)))
+        for pos, val in pending:
+            update(pos, val)
+        i = j
+    longest = max(dp)
+    k = max(idx for idx, length in enumerate(dp) if length == longest)
     kept: list[int] = []
     while k != -1:
         kept.append(k)
@@ -1405,6 +1479,27 @@ def save_cache(path: str, cache: dict):
     os.replace(tmp, path)
 
 
+class CacheSaver:
+    """Batch fresh cache entries and write them periodically, per file and on exit."""
+
+    def __init__(self, path: str, cache: dict, every: int = CACHE_SAVE_EVERY):
+        self.path = path
+        self.cache = cache
+        self.every = every
+        self.unsaved = 0
+
+    def add(self):
+        self.unsaved += 1
+        if self.unsaved >= self.every:
+            self.flush()
+
+    def flush(self):
+        if not self.unsaved:
+            return
+        save_cache(self.path, self.cache)
+        self.unsaved = 0
+
+
 def cache_get(cache: dict, key: str):
     """Return a cached transcript with word times, or None.
 
@@ -1671,6 +1766,7 @@ def cmd_anchors(args) -> int:
 
     cache_file = cache_path_for(args.out)
     cache = load_cache(cache_file)
+    cache_saver = CacheSaver(cache_file, cache)
 
     threads = getattr(args, "threads", None)
     if threads is None:
@@ -1841,7 +1937,7 @@ def cmd_anchors(args) -> int:
                         try:
                             transcript = cut_and_transcribe(src, start, length)
                             cache_put(cache, ckey, transcript)
-                            save_cache(cache_file, cache)
+                            cache_saver.add()
                         except Exception as e:  # noqa: BLE001
                             if args.download:
                                 # A local file cannot be repaired by a fresh remote link.
@@ -1853,7 +1949,7 @@ def cmd_anchors(args) -> int:
                                     src = fresh_url()
                                     transcript = cut_and_transcribe(src, start, length)
                                     cache_put(cache, ckey, transcript)
-                                    save_cache(cache_file, cache)
+                                    cache_saver.add()
                                 except Exception as e2:  # noqa: BLE001
                                     log(f"    t={start:.0f}s: giving up ({redact(e2, key)[:120]})")
 
@@ -1905,7 +2001,7 @@ def cmd_anchors(args) -> int:
                         try:
                             transcript = cut_and_transcribe(src, t, args.clip)
                             cache_put(cache, ckey, transcript)
-                            save_cache(cache_file, cache)
+                            cache_saver.add()
                         except Exception as e:  # noqa: BLE001
                             if args.download:
                                 # A local file cannot be repaired by a fresh remote link.
@@ -1917,7 +2013,7 @@ def cmd_anchors(args) -> int:
                                     src = fresh_url()
                                     transcript = cut_and_transcribe(src, t, args.clip)
                                     cache_put(cache, ckey, transcript)
-                                    save_cache(cache_file, cache)
+                                    cache_saver.add()
                                 except Exception as e2:  # noqa: BLE001
                                     log(f"    t={t:.0f}s: giving up ({redact(e2, key)[:120]})")
 
@@ -1948,6 +2044,7 @@ def cmd_anchors(args) -> int:
                             "conf": hit["conf"],
                             "transcript": transcript.get("text", ""),
                         })
+            cache_saver.flush()
 
         # ----- order enforcement across the whole book -----
         if args.mode == "dense":
@@ -2000,7 +2097,15 @@ def cmd_anchors(args) -> int:
                     pass
         return 0
     finally:
-        tmpdir_obj.cleanup()
+        original_exc = sys.exc_info()[0]
+        try:
+            cache_saver.flush()
+        except Exception as e:  # noqa: BLE001
+            if original_exc is None:
+                raise
+            log(f"warning: could not save transcript cache: {redact(e, key)[:120]}")
+        finally:
+            tmpdir_obj.cleanup()
 
 
 def cmd_seekmap(args) -> int:

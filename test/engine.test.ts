@@ -447,10 +447,13 @@ import './ai-errors.test.ts';
 import './ending.test.ts';
 import './calendar.test.ts';
 import './theme.test.ts';
+import './contrast.test.ts';
+import './scrub.test.ts';
 import './debrid.test.ts';
 import './links.test.ts';
 import './unsure.test.ts';
 import './library-copy.test.ts';
+import './book-store.test.ts';
 
 test('a source cannot read files of this computer', async () => {
   const asked: string[] = [];
@@ -462,3 +465,4 @@ test('a source cannot read files of this computer', async () => {
   await assert.rejects(resolveMagnet(undefined, { id: '1', scraperId: 'x', scraperName: 'X', title: 't', torrentUrl: 'file:///etc/passwd', vars: {} }, fetcher), /http/);
   assert.deepEqual(asked, []);
 });
+import './finish-place.test.ts';

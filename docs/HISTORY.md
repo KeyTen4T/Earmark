@@ -12,6 +12,32 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.51** (25 Dec): the entry below.
+- **Not released yet: safer storage and less background work** (26 Dec), from an optimisation scan by opencode.
+  - A failed read no longer counts as an empty value: a queued change started from one is not saved (`setJSON` in
+    `src/storage.ts`), and sync stops instead of sending the missing records as removed. Before, an unreadable downloads list
+    deleted every download at the next start; now the folders are kept (`downloads_stray`) and go back on the list when their book is in the library.
+  - Read-alongs have one stored entry per book (`src/book-store.ts`; the old map is split on first use), because Android can't
+    read an entry over about 2 MB. AsyncStorage's own limit goes from 6 to 50 MB (`plugins/withGradleMemory.js`).
+  - Less work: download bytes are not saved and drawn at most 4 times a second, unchanged Library cards are reused, a closed player
+    and car mode are not built, the highlight rests while paused and its timing data is kept, saved data is read once at start,
+    an old saved EPUB is checked once, and cards do not fade in on a TV.
+  - The read-along tool saves its transcripts every 10 pieces and sorts anchors in n log n. The server still runs the old tool.
+  - Tried in a browser with a made-up account (the split, the text, a failing read, the player and car mode). Not on a phone, a TV
+    or the desktop app; the downloads part only by its pure tests.
+- **Not released yet: 16 interface fixes** (26 Dec), from a scan by Claude (screens) and opencode (code), all picked by the user.
+  - Marking a book finished keeps its place, so taking the mark off brings it back (`src/finish-place.ts`). A book of several files that
+    stands in its last one starts over, because older versions moved every book marked by hand there. The Library's menu asks first, as do
+    "Remove from shelf", "Remove download" and "Remove source".
+  - Every `Sheet` has its own `ToastHost`; one that closes hands a message still showing to the host below. Toasts are read out by TalkBack.
+  - When the account's list can't be read, the Library says so with "Try again" (`listProblem` in `App.tsx`; the first miss is retried after
+    5 s before it is mentioned if books are on screen). Discover has "Try again" too.
+  - The player has a "⋯" button for the menu that only the cover opened. On a TV, covers on the shelves have an options button.
+  - Desktop: space and the arrows rest while a sheet is open (`playbackKeysFree` in `src/escape.ts`), a switch no longer opens its row, and
+    the keyboard's focus ring takes the theme's accent. A ring on text fields was tried and dropped: it drew a box inside the rounded field.
+  - Settings starts with Look, Playback and Downloads; links to Sources or the AI key scroll there (`SettingsJump`).
+  - Contrast: sign-in page, badges, faint text and accent text on light themes (`accentOnWash`, `badgeColor`, `src/contrast.ts`). The seek bar
+    can be touched over 44 dp and moved with TalkBack; larger day cells; speed and sleep buttons make room for large text.
+  - Tried in a browser with a made-up account, at phone and desktop size. Not on a phone, a TV or the desktop app, nor with TalkBack or large text.
 - **1.3.51: a slow sync no longer loses the place** (25 Dec), asked for by the user. Before, a sync that took over
   2.5 s or failed counted as "nothing newer", and the next save here overwrote the other device's place. Now
   `syncNow` says whether the other devices' data was read, and `checkOtherDevices` tries again until it was. Meanwhile places are

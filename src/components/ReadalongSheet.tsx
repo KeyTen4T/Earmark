@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, bookFont, accentWash } from '../theme';
+import { C, R, T, bookFont, accentWash, accentOnWash } from '../theme';
 import { displayTitle } from '../book-name';
 import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
@@ -371,7 +371,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
             {searching ? <ActivityIndicator color={C.accent} /> : null}
           </View>
           {chapters.length > 1 ? (
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 5, marginBottom: -5, height: 44, alignItems: 'center' }}>
               <Seg active={scope === 'all'} label={`All ${chapters.length}`} onPress={() => pickScope('all')} />
               <Seg active={scope === 'current'} label="This file" onPress={() => pickScope('current')} />
             </View>
@@ -476,9 +476,9 @@ function Choice({ title, sub, selected, onPress }: { title: string; sub: string;
       flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: R.md, borderWidth: 1,
       borderColor: selected ? C.accent : C.line, backgroundColor: selected ? accentWash(0.1) : C.elevated,
     }}>
-      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20} color={selected ? C.accent : C.faint} />
+      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20} color={selected ? accentOnWash() : C.faint} />
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ color: selected ? C.accent : C.text, fontWeight: '700', fontSize: 14 }}>{title}</Text>
+        <Text numberOfLines={1} style={{ color: selected ? accentOnWash() : C.text, fontWeight: '700', fontSize: 14 }}>{title}</Text>
         <Text style={T.small}>{sub}</Text>
       </View>
     </Tap>
@@ -487,7 +487,7 @@ function Choice({ title, sub, selected, onPress }: { title: string; sub: string;
 
 function Seg({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <Tap onPress={onPress} haptic scaleTo={0.97} style={{
+    <Tap onPress={onPress} haptic hitSlop={5} scaleTo={0.97} style={{
       flex: 1, height: 34, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
       backgroundColor: active ? C.accent : C.elevated, borderColor: active ? C.accent : C.line,
     }}>

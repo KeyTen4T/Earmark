@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { serial } from '../src/write-queue';
+import { currentTask, serial } from '../src/write-queue';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -46,4 +46,16 @@ test('write queue: the next task runs even when the caller ignores the rejection
   const next = serial(() => 'second');
   await assert.rejects(failed, /first/);
   assert.equal(await next, 'second');
+});
+
+test('write queue: each function runs under its own number, and none is current in between', async () => {
+  const seen: number[] = [];
+  await Promise.all([
+    serial(async () => { seen.push(currentTask()); await Promise.resolve(); seen.push(currentTask()); }),
+    serial(async () => { seen.push(currentTask()); throw new Error('x'); }).catch(() => {}),
+  ]);
+  assert.equal(seen[0], seen[1]);
+  assert.notEqual(seen[1], seen[2]);
+  await Promise.resolve();
+  assert.equal(currentTask(), 0);
 });

@@ -29,17 +29,25 @@ const cache = new Map<string, ParagraphSource>();
  * spurious warning is shown.
  */
 export function paragraphSource(bytes: Uint8Array, expectedSha1: string): ParagraphSource {
+  return parseParagraphSource(bytes, expectedSha1).source;
+}
+
+/** Parses once, keeping the computed hash too so an old copy can be checked without re-parsing it. */
+function parseParagraphSource(bytes: Uint8Array, expectedSha1: string): { source: ParagraphSource; actualSha1: string } {
   let paragraphs: string[];
   try {
     paragraphs = parseEpub(bytes).paragraphs;
   } catch (e) {
     throw new Error(`Couldn't read the EPUB: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const actual = paragraphsSha1(paragraphs);
+  const actualSha1 = paragraphsSha1(paragraphs);
   return {
-    paragraphs,
-    wordToPara: buildWordIndex(paragraphs),
-    sha1Ok: !expectedSha1 || actual === expectedSha1,
+    source: {
+      paragraphs,
+      wordToPara: buildWordIndex(paragraphs),
+      sha1Ok: !expectedSha1 || actualSha1 === expectedSha1,
+    },
+    actualSha1,
   };
 }
 
@@ -82,43 +90,82 @@ async function epubUrl(record: ReadalongRecord): Promise<string> {
   return getStreamUrl(token, torrent.id, file.id);
 }
 
-async function loadDesktop(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<Uint8Array> {
+async function loadDesktop(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<ParagraphSource> {
   const bridge = readalongBridge();
   if (!bridge) throw new Error('Read-along viewing is only available on the desktop app and on Android.');
   const saved = await bridge.readEpub(audioHash);
-  if (saved && saved.length) return saved;
+  if (saved && saved.length) return paragraphSource(saved, record.epub.paragraphsSha1);
   onDownload?.();
-  return bridge.fetchEpub(await epubUrl(record), audioHash);
+  return paragraphSource(await bridge.fetchEpub(await epubUrl(record), audioHash), record.epub.paragraphsSha1);
 }
 
-async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<Uint8Array> {
+async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<ParagraphSource> {
   const want = epubSource(record.epub.hash, record.epub.fileId);
+  const sha1 = record.epub.paragraphsSha1;
   const saved = await savedEpub(audioHash);
-  if (saved && savedFits(saved.source, want, record.epub.paragraphsSha1, () => textSha1(saved.bytes))) return saved.bytes;
+  // Parse a saved copy at most once: the same text answers the hash check and is then shown.
+  let savedParsed: { source: ParagraphSource; actualSha1: string } | null = null;
+  let savedError: unknown = null;
+  let parseFailed = false;
+  const parseSaved = () => {
+    if (savedParsed) return savedParsed;
+    if (!saved || parseFailed) return null;
+    try {
+      savedParsed = parseParagraphSource(saved.bytes, sha1);
+    } catch (e) {
+      parseFailed = true;
+      savedError = e;
+    }
+    return savedParsed;
+  };
+  if (saved) {
+    const check = checkSavedCopy(saved.source, want, sha1, () => parseSaved()?.actualSha1 ?? null);
+    if (check.fits) {
+      const parsed = parseSaved();
+      if (!parsed) throw savedError;
+      if (check.writeNote) await writeSavedEpubNote(audioHash, want);
+      return parsed.source;
+    }
+  }
+  let bytes: Uint8Array;
   try {
-    return await downloadAndroid(() => epubUrl(record), audioHash, want, onDownload);
+    bytes = await downloadAndroid(() => epubUrl(record), audioHash, want, onDownload);
   } catch (e) {
     // The view says when the text does not match the read-along, which is better than nothing offline.
-    if (saved && record.epub.paragraphsSha1) return saved.bytes;
+    if (saved && sha1) {
+      const parsed = parseSaved();
+      if (parsed) return parsed.source;
+      throw savedError;
+    }
     throw e;
   }
+  return parseParagraphSource(bytes, sha1).source;
 }
 
 /** Names the EPUB a saved copy came from. Pure. */
 export const epubSource = (hash: string, fileId: number): string => `${hash.trim().toLowerCase()}:${fileId}`;
 
 /**
- * Whether the copy saved for an audiobook is the EPUB its read-along was built from. A build for another EPUB replaces
- * the copy, and one saved before 1.3.47 does not say where it came from: its text decides then. Pure.
+ * Whether the copy saved for an audiobook is the EPUB its read-along was built from, and whether its
+ * missing note may be written now. A build for another EPUB replaces the copy, and one saved before
+ * 1.3.47 does not say where it came from: its text decides then. Only a note-less copy matched by a
+ * non-empty recorded hash earns a note. Pure.
  */
-export function savedFits(source: string | null, want: string, sha1: string, actualSha1: () => string | null): boolean {
-  if (source === want) return true;
-  if (!sha1) return source === null; // nothing to compare with: trust an old copy, as before
-  return actualSha1() === sha1;
+export function checkSavedCopy(
+  source: string | null,
+  want: string,
+  sha1: string,
+  actualSha1: () => string | null,
+): { fits: boolean; writeNote: boolean } {
+  if (source === want) return { fits: true, writeNote: false };
+  if (!sha1) return { fits: source === null, writeNote: false }; // nothing to compare with: trust an old copy, as before
+  const fits = actualSha1() === sha1;
+  return { fits, writeNote: fits && source === null };
 }
 
-function textSha1(bytes: Uint8Array): string | null {
-  try { return paragraphsSha1(parseEpub(bytes).paragraphs); } catch { return null; }
+/** Whether the copy saved for an audiobook fits its read-along. Pure. */
+export function savedFits(source: string | null, want: string, sha1: string, actualSha1: () => string | null): boolean {
+  return checkSavedCopy(source, want, sha1, actualSha1).fits;
 }
 
 /**
@@ -157,6 +204,14 @@ async function epubFiles(audioHash: string) {
   const { Directory, File, Paths } = await import('expo-file-system');
   const dir = new Directory(Paths.document, 'readalong');
   return { File, dir, file: new File(dir, `${audioHash}.epub`), note: new File(dir, `${audioHash}.epub.source`) };
+}
+
+/** Names the EPUB a verified old copy came from; failure only costs a re-check on the next open. */
+async function writeSavedEpubNote(audioHash: string, source: string): Promise<void> {
+  try {
+    const { note } = await epubFiles(audioHash);
+    note.write(source);
+  } catch { /* ignore */ }
 }
 
 async function savedEpub(audioHash: string): Promise<{ bytes: Uint8Array; source: string | null } | null> {
@@ -211,11 +266,10 @@ export async function loadParagraphs(
   if (hit) return hit;
 
   const { Platform } = await import('react-native');
-  const bytes = Platform.OS === 'android'
+  const source = Platform.OS === 'android'
     ? await loadAndroid(audioHash, record, onDownload)
     : await loadDesktop(audioHash, record, onDownload);
 
-  const source = paragraphSource(bytes, record.epub.paragraphsSha1);
   cache.set(key, source);
   return source;
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, accentWash, bookFont } from '../theme';
+import { C, R, T, accentWash, accentOnWash, bookFont } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
 import { usePlayer } from '../player/PlayerContext';
 import { useReturnSpot } from './ClipsSheet';
@@ -137,8 +137,8 @@ export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: (
                       {s.people.map((x) => (
                         <Tap key={x.name} onPress={() => go(c, personTime(story, c, x.para))} accessibilityLabel={`Play where ${x.name} is first named`}
                           style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill, backgroundColor: accentWash(0.12) }}>
-                          <Ionicons name="person-outline" size={12} color={C.accent} />
-                          <Text style={{ color: C.accent, fontSize: 12 }}>{x.name}</Text>
+                          <Ionicons name="person-outline" size={12} color={accentOnWash()} />
+                          <Text style={{ color: accentOnWash(), fontSize: 12 }}>{x.name}</Text>
                         </Tap>
                       ))}
                     </View>

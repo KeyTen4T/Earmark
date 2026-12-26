@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, accentWash, bookFont, fmtTime } from '../theme';
+import { C, R, T, accentWash, accentOnWash, bookFont, fmtTime } from '../theme';
 import { useLayout } from '../layout';
 import { useEscape } from '../escape';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -187,8 +187,8 @@ export function FinishBar() {
   return (
     <View style={[boxed, { flexDirection: 'row', alignItems: 'center' }]}>
       <Tap onPress={p.finishBook} accessibilityLabel={`Mark ${entry?.title ?? p.displayTitle} as finished`} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
-        <Ionicons name="checkmark-circle-outline" size={18} color={C.accent} />
-        <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 13 }}>{why === 'extras' ? 'The story is over; only extras are left.' : 'Done with this book?'} <Text style={{ color: C.accent, fontWeight: '700' }}>Mark as finished</Text></Text>
+        <Ionicons name="checkmark-circle-outline" size={18} color={accentOnWash()} />
+        <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 13 }}>{why === 'extras' ? 'The story is over; only extras are left.' : 'Done with this book?'} <Text style={{ color: accentOnWash(), fontWeight: '700' }}>Mark as finished</Text></Text>
       </Tap>
       <Tap onPress={() => setNo(key)} accessibilityLabel="Not yet" style={{ padding: 10 }}><Ionicons name="close" size={16} color={C.sub} /></Tap>
     </View>

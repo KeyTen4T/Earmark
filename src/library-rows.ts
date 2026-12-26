@@ -92,6 +92,67 @@ export function bookMetrics(input: {
   };
 }
 
+/** One book's raw inputs for `bookMetrics`, before any `meta ?? {}` fallback. */
+export type BookMetricsInput = {
+  book: TBTorrent;
+  progress?: ProgressLike;
+  meta?: MetaLike;
+  download?: DownloadBook;
+  nowPlayingId?: number;
+};
+
+type MetricsEntry = {
+  book: TBTorrent;
+  progress?: ProgressLike;
+  meta?: MetaLike;
+  download?: DownloadBook;
+  playing: boolean;
+  metrics: BookMetrics;
+};
+
+/** Previous per-book metrics and the raw inputs that made them, so unchanged cards can be reused. */
+export type BookMetricsState = {
+  map: Map<number, BookMetrics>;
+  entries: Map<number, MetricsEntry>;
+};
+
+/**
+ * Builds the next per-book metrics map, reusing the previous BookMetrics object for a book whose
+ * own inputs (book, progress entry, meta entry, download record, playing flag) are unchanged.
+ * bookMetrics reads nothing else that can change (no theme, time, settings or module state). Pure.
+ * Books no longer present drop out; when every entry is reused and the set of books is the same,
+ * the previous Map is returned.
+ */
+export function updateBookMetrics(prev: BookMetricsState | null, inputs: BookMetricsInput[]): BookMetricsState {
+  const map = new Map<number, BookMetrics>();
+  const entries = new Map<number, MetricsEntry>();
+  let allReused = prev !== null;
+  let sameSet = prev !== null && inputs.length === prev.map.size;
+  for (const input of inputs) {
+    const { book, progress, meta, download } = input;
+    const playing = input.nowPlayingId === book.id;
+    const old = prev?.entries.get(book.id);
+    if (old && old.book === book && old.progress === progress && old.meta === meta && old.download === download && old.playing === playing) {
+      map.set(book.id, old.metrics);
+      entries.set(book.id, old);
+    } else {
+      allReused = false;
+      const metrics = bookMetrics({
+        book,
+        progress,
+        meta: meta ?? {},
+        download,
+        nowPlayingId: input.nowPlayingId,
+      });
+      map.set(book.id, metrics);
+      entries.set(book.id, { book, progress, meta, download, playing, metrics });
+    }
+    if (prev && !prev.map.has(book.id)) sameSet = false;
+  }
+  if (prev && allReused && sameSet && map.size === prev.map.size) return prev;
+  return { map, entries };
+}
+
 /** One row of the virtualised list: a section heading, a row of grid cards, or a single item row. */
 export type LibraryRow<T> =
   | { kind: 'heading'; key: string; label: string }

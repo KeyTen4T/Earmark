@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, Vibration, useWindowDimensions, Alert, Switch } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, Vibration, useWindowDimensions, Alert, Switch } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint } from '../theme';
+import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint, isDarkTheme } from '../theme';
 import { shouldAnimateProgress } from '../player/visibility';
 import { isTV, useLayout } from '../layout';
 import { useEscape } from '../escape';
+import { useCalm } from './motion';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -45,12 +46,28 @@ export function Pop({ on, from, style, children }: { on: unknown; from?: number;
 
 /** Fades and slides its children in when it appears. `index` staggers the first few items of a list. */
 export function FadeIn({ index = 0, delay = 0, y = 16, style, children }: { index?: number; delay?: number; y?: number; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
-  const v = useRef(new Animated.Value(0)).current;
+  const calm = useCalm();
+  // Start at 1 when calm so the first render is already visible, with no blank frame.
+  const v = useRef(new Animated.Value(calm ? 1 : 0)).current;
+  const started = useRef(false);
   useEffect(() => {
+    if (calm) {
+      v.stopAnimation();
+      v.setValue(1);
+      started.current = true;
+      return;
+    }
+    // Calm can switch off after mount; the content has already appeared, so never hide it again.
+    if (started.current) return;
+    started.current = true;
     // Only the first screenful waits its turn; rows that scroll in later shouldn't lag behind the finger.
     Animated.timing(v, { toValue: 1, duration: 220, delay: delay + (index < 9 ? index * 18 : 0), easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, []);
-  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [y, 0] }) }] }]}>{children}</Animated.View>;
+  }, [calm]);
+  return (
+    <Animated.View style={[style, calm ? { opacity: 1 } : { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [y, 0] }) }] }]}>
+      {children}
+    </Animated.View>
+  );
 }
 
 /** Placeholder block that breathes while the real thing loads. */
@@ -315,7 +332,7 @@ export function Chip({ label, active, onPress, icon, accessibilityLabel, disable
 /** The small green badge that marks a full-cast or dramatised recording. */
 export function FullCastChip() {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: 'rgba(74,222,128,0.15)', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: `rgba(74,222,128,${isDarkTheme() ? 0.15 : 0.07})`, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
       <Ionicons name="people" size={10} color={C.good} />
       <Text style={{ color: C.good, fontSize: 10, fontWeight: '800' }}>FULL CAST</Text>
     </View>
@@ -432,6 +449,8 @@ export function Sheet({ visible, onClose, title, book, children }: { visible: bo
           </View>
           {last.current.children}
         </Animated.View>
+        {/* A message sent while this is open would otherwise show dimmed, behind it. */}
+        {visible ? <ToastHost /> : null}
       </View>
     </Modal>
   );
@@ -452,9 +471,9 @@ export function Empty({ icon, title, body, action }: { icon: IconName; title: st
 
 type ToastMessage = { text: string; kind: 'ok' | 'err'; onPress?: () => void };
 type ToastSetter = (m: ToastMessage | null) => void;
-/** Mounted hosts, newest last. The player is a Modal drawn above the app's own host, so it mounts a
- * host of its own; while it is open that one shows the toasts, and the app's takes over again when
- * it closes. */
+/** Mounted hosts, newest last. The player and every Sheet are Modals drawn above the app's own host, so each
+ * mounts a host of its own; while it is open that one shows the toasts. When it closes, the one below takes
+ * over, along with a message still on screen (most are sent just as their sheet closes). */
 const toastSetters: ToastSetter[] = [];
 export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) =>
   toastSetters[toastSetters.length - 1]?.({ text, kind, onPress });
@@ -472,12 +491,15 @@ export function ToastHost() {
   const [msg, setMsg] = React.useState<ToastMessage | null>(null);
   const y = useRef(new Animated.Value(0)).current;
   const seq = useRef<ReturnType<typeof Animated.sequence> | null>(null);
+  const showing = useRef<ToastMessage | null>(null);
   const insets = useSafeAreaInsets();
   React.useEffect(() => {
     const setter: ToastSetter = (m) => {
+      if (m && Platform.OS !== 'web') AccessibilityInfo.announceForAccessibility(m.text);
       const old = seq.current;
       seq.current = null;
       old?.stop();
+      showing.current = m;
       setMsg(m);
       y.setValue(0);
       const next = Animated.sequence([
@@ -488,7 +510,7 @@ export function ToastHost() {
       seq.current = next;
       // A newer message stops this sequence, and that ends here too: only a finished one still current clears the
       // screen, or the newer message would vanish as it appeared.
-      next.start(({ finished }) => { if (finished && seq.current === next) { seq.current = null; setMsg(null); } });
+      next.start(({ finished }) => { if (finished && seq.current === next) { seq.current = null; showing.current = null; setMsg(null); } });
     };
     toastSetters.push(setter);
     return () => {
@@ -497,6 +519,7 @@ export function ToastHost() {
       old?.stop();
       const i = toastSetters.lastIndexOf(setter);
       if (i >= 0) toastSetters.splice(i, 1);
+      if (showing.current) toastSetters[toastSetters.length - 1]?.(showing.current);
     };
   }, []);
   if (!msg) return null;
@@ -515,19 +538,22 @@ export function ToastHost() {
     const old = seq.current;
     seq.current = null;
     old?.stop();
+    showing.current = null;
     setMsg(null);
   };
   return (
-    <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} style={{
-      position: 'absolute', left: 16, right: 16, top: insets.top + 8, zIndex: 100, maxWidth: 520, alignSelf: 'center', width: '100%',
+    <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} accessibilityRole={Platform.OS === 'web' ? 'alert' : undefined} style={{
+      position: 'absolute', left: 0, right: 0, top: insets.top + 8, zIndex: 100, paddingHorizontal: 16, alignItems: 'center',
       opacity: y, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] }) }],
     }}>
       {onPress ? (
-        <Tap onPress={() => { dismiss(); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
-          {content}
-        </Tap>
+        <View style={{ width: '100%', maxWidth: 520 }}>
+          <Tap onPress={() => { dismiss(); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
+            {content}
+          </Tap>
+        </View>
       ) : (
-        <View style={cardStyle}>{content}</View>
+        <View style={[cardStyle, { width: '100%', maxWidth: 520 }]}>{content}</View>
       )}
     </Animated.View>
   );
@@ -537,7 +563,8 @@ export function ToastHost() {
 export function FocusSwitch(props: React.ComponentProps<typeof Switch>) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={isTV && focused ? tvFocusRing() : null}>
+    // In a browser the click would go on to a row around it, which opens something.
+    <View style={isTV && focused ? tvFocusRing() : null} {...(Platform.OS === 'web' ? { onClick: (e: any) => e.stopPropagation() } : {}) as object}>
       <Switch {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
     </View>
   );

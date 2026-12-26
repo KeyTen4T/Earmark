@@ -3,7 +3,7 @@ import { View, Text, KeyboardAvoidingView, ScrollView, Platform, Linking } from 
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T } from '../theme';
+import { C, R, T, setupBackdrop } from '../theme';
 import { Button, Input, Tap } from '../components/ui';
 import { joinKey, SERVICES, verifyKey, type ServiceId } from '../debrid';
 import { setApiKey } from '../storage';
@@ -31,7 +31,7 @@ export function SetupScreen({ onDone }: { onDone: (key: string) => void }) {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
-      <LinearGradient colors={['#3B1F0A', '#1F140D', C.bg]} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 520 }} />
+      <LinearGradient colors={setupBackdrop()} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 520 }} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: 28, paddingHorizontal: 24, paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24, justifyContent: 'space-between' }}>
         <View>
           <LinearGradient colors={[C.accent, C.accentDeep]} style={{ width: 84, height: 84, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: 28 }}>
@@ -39,7 +39,7 @@ export function SetupScreen({ onDone }: { onDone: (key: string) => void }) {
           </LinearGradient>
           <Text style={[T.hero, { fontSize: 44 }]}>Earmark</Text>
           <Text style={[T.body, { fontSize: 17, lineHeight: 25, marginTop: 10, color: C.sub }]}>
-            Your audiobooks, streamed straight from your debrid service. No downloads, no waiting.
+            Your audiobooks, streamed straight from your debrid service, or downloaded for offline.
           </Text>
         </View>
 

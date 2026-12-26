@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardRows, finishedRows, bookMetrics } from '../src/library-rows';
+import { cardRows, finishedRows, bookMetrics, updateBookMetrics } from '../src/library-rows';
 import { savedNotStarted, sameSaved } from '../src/saved-books';
 import type { TBTorrent } from '../src/torbox';
+import type { DownloadBook } from '../src/downloads/state';
 
 const book = (id: number, name: string, files: { id: number; name: string; size: number }[] = []): TBTorrent => ({
   id,
@@ -71,6 +72,72 @@ test('library-rows: bookMetrics computes fraction, remaining time and the spoken
   assert.equal(playing.fraction, 0);
   assert.equal(playing.leftSeconds, null);
   assert.equal(playing.label, 'Dune, now playing');
+});
+
+test('library-rows: updateBookMetrics reuses unchanged cards and the previous Map', () => {
+  const books = [book(1, 'One'), book(2, 'Two'), book(3, 'Three')];
+  const progress = { chapterIndex: 0, position: 10, duration: 100, chapterCount: 2 };
+  const meta = { title: 'One saved' };
+  const inputs = [
+    { book: books[0], progress, meta },
+    { book: books[1], progress },
+    { book: books[2] }, // no meta entry: must compare undefined before the {} fallback
+  ];
+  const first = updateBookMetrics(null, inputs);
+  // Fresh input wrappers but the same underlying entries: every card object and the Map are reused.
+  const second = updateBookMetrics(first, inputs.map((i) => ({ ...i })));
+  assert.equal(second.map, first.map);
+  for (const id of [1, 2, 3]) assert.equal(second.map.get(id), first.map.get(id));
+});
+
+test('library-rows: one changed download changes only that book', () => {
+  const books = [book(1, 'One'), book(2, 'Two'), book(3, 'Three')];
+  const dl = (hash: string, updated: number): DownloadBook => ({
+    id: 1, hash, name: hash, files: [], status: 'downloading', added: 0, updated,
+  });
+  const d1 = dl('h1', 1);
+  const d2 = dl('h2', 1);
+  const first = updateBookMetrics(null, [
+    { book: books[0], download: d1 },
+    { book: books[1], download: d2 },
+    { book: books[2] },
+  ]);
+  const d2next = dl('h2', 2);
+  const next = updateBookMetrics(first, [
+    { book: books[0], download: d1 },
+    { book: books[1], download: d2next },
+    { book: books[2] },
+  ]);
+  assert.notEqual(next.map, first.map);
+  assert.equal(next.map.get(1), first.map.get(1));
+  assert.notEqual(next.map.get(2), first.map.get(2));
+  assert.equal(next.map.get(3), first.map.get(3));
+  assert.equal(next.map.get(2)!.download, d2next);
+});
+
+test('library-rows: changing the playing book changes only the two concerned', () => {
+  const books = [book(1, 'One'), book(2, 'Two'), book(3, 'Three')];
+  const at = (nowPlayingId: number) => books.map((b) => ({ book: b, nowPlayingId }));
+  const first = updateBookMetrics(null, at(1));
+  const next = updateBookMetrics(first, at(2));
+  assert.notEqual(next.map.get(1), first.map.get(1));
+  assert.notEqual(next.map.get(2), first.map.get(2));
+  assert.equal(next.map.get(3), first.map.get(3));
+  assert.equal(first.map.get(1)!.playing, true);
+  assert.equal(first.map.get(2)!.playing, false);
+  assert.equal(next.map.get(1)!.playing, false);
+  assert.equal(next.map.get(2)!.playing, true);
+});
+
+test('library-rows: books no longer present drop out of the metrics map', () => {
+  const books = [book(1, 'One'), book(2, 'Two'), book(3, 'Three')];
+  const first = updateBookMetrics(null, books.map((b) => ({ book: b })));
+  const next = updateBookMetrics(first, [{ book: books[0] }, { book: books[2] }]);
+  assert.notEqual(next.map, first.map);
+  assert.deepEqual([...next.map.keys()], [1, 3]);
+  assert.equal(next.map.has(2), false);
+  assert.equal(next.map.get(1), first.map.get(1));
+  assert.equal(next.map.get(3), first.map.get(3));
 });
 
 test('saved-books: lists saved books that are not already in the library', () => {

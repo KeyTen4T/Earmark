@@ -164,6 +164,37 @@ class TestOrdering(unittest.TestCase):
                          [(10.0, 100), (16.0, 200)])
         self.assertEqual([items[i]["word"] for i in dropped], [50])
 
+    def test_enforce_order_matches_quadratic_randomised(self):
+        rng = random.Random(20261226)
+        for case in range(600):
+            n = 0 if case == 0 else rng.randint(0, 40)
+            items = [
+                {
+                    "file_i": rng.randint(0, 2),
+                    "t": rng.randint(0, 5),
+                    "word": rng.randint(0, 8),
+                }
+                for _ in range(n)
+            ]
+            if case % 2 == 0:
+                items.sort(key=lambda a: (a["file_i"], a["t"]))
+            else:
+                rng.shuffle(items)
+            got = readalong.enforce_order(items, key="word")
+            want = readalong._enforce_order_quadratic(items, key="word")
+            self.assertEqual(got, want, f"case {case}: {items}")
+
+    def test_enforce_order_twenty_thousand_sorted_anchors_is_fast(self):
+        rng = random.Random(3)
+        items = [{"file_i": 0, "t": i, "word": rng.randrange(20000)} for i in range(20000)]
+        started = time.monotonic()
+        kept, dropped = readalong.enforce_order(items, key="word")
+        elapsed = time.monotonic() - started
+        self.assertEqual(len(kept) + len(dropped), 20000)
+        self.assertLess(elapsed, 5.0)
+        self.assertTrue(all(items[a]["word"] < items[b]["word"]
+                            for a, b in zip(kept, kept[1:])))
+
 
 class TestEpub(unittest.TestCase):
     def _build_epub(self, path, spine_order):
@@ -431,7 +462,7 @@ class TestAnchorsCmd(unittest.TestCase):
 
     def _run(self, book_dir, out_path, calls, *, duration=60.0, clip_error=False,
              progress=False, download=False, via_main=False, file_ids=None, extra_files=None,
-             seek_map=None):
+             seek_map=None, transcribe=None):
         calls.setdefault("cut", 0)
         calls.setdefault("requestdl", 0)
         paras_path = os.path.join(book_dir, "book.json")
@@ -469,7 +500,7 @@ class TestAnchorsCmd(unittest.TestCase):
             mock.patch.object(readalong, "load_model",
                               lambda m, device="auto": (object(), "cpu", "s")),
             mock.patch.object(readalong, "ffmpeg_clip", cutter),
-            mock.patch.object(readalong, "transcribe", lambda m, w: transcript),
+            mock.patch.object(readalong, "transcribe", transcribe or (lambda m, w: transcript)),
         ]
         if download:
             # Pretend the whole file is already on disk so no real download happens.
@@ -623,6 +654,79 @@ class TestAnchorsCmd(unittest.TestCase):
                 rc = self._run(d, out, calls, file_ids="99")
             self.assertEqual(rc, 2)
             self.assertFalse(os.path.exists(out))
+
+    def test_cache_saves_every_ten_fresh_transcripts_and_at_file_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            calls = {}
+            save_sizes = []
+            real_save = readalong.save_cache
+
+            def counting_save(path, cache):
+                save_sizes.append(len(cache))
+                real_save(path, cache)
+
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with mock.patch.object(readalong, "save_cache", counting_save):
+                    rc = self._run(d, out, calls, duration=250.0)
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls["cut"], 25)
+            self.assertEqual(save_sizes, [10, 20, 25])
+
+    def test_unsaved_cache_entries_are_flushed_when_build_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            calls = {}
+            transcript = self._transcript()
+            fresh = {"n": 0}
+
+            def flaky(m, w):
+                if fresh["n"] >= 3:
+                    raise RuntimeError("transcription failed")
+                fresh["n"] += 1
+                return transcript
+
+            save_sizes = []
+            real_save = readalong.save_cache
+
+            def counting_save(path, cache):
+                save_sizes.append(len(cache))
+                real_save(path, cache)
+
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with mock.patch.object(readalong, "save_cache", counting_save):
+                    with self.assertRaises(RuntimeError):
+                        self._run(d, out, calls, duration=80.0, transcribe=flaky)
+            self.assertEqual(save_sizes, [3])
+            with open(out + ".cache.json", encoding="utf-8") as fh:
+                cache = json.load(fh)
+            self.assertEqual(len(cache), 3)
+
+    def test_no_cache_writes_when_all_transcripts_come_from_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            transcript = self._transcript()
+            cache = {}
+            for t in readalong._parse_time_range(60.0, 10.0, 5.0):
+                readalong.cache_put(cache, f"2|{t:.3f}|5.0", transcript)
+            with open(out + ".cache.json", "w", encoding="utf-8") as fh:
+                json.dump(cache, fh)
+
+            calls = {}
+            saves = []
+            transcribe_calls = {"n": 0}
+
+            def fake_transcribe(m, w):
+                transcribe_calls["n"] += 1
+                return transcript
+
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with mock.patch.object(readalong, "save_cache",
+                                      lambda path, cache: saves.append(len(cache))):
+                    rc = self._run(d, out, calls, duration=60.0, transcribe=fake_transcribe)
+            self.assertEqual(rc, 0)
+            self.assertEqual(transcribe_calls["n"], 0)
+            self.assertEqual(saves, [])
 
 
 class TestWordAnchors(unittest.TestCase):

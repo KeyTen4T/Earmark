@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, hcWash, tint, isDarkTheme, isFestive } from '../theme';
+import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, accentOnWash, hcWash, tint, isDarkTheme, isFestive } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Ring, RiseNote, SlideText, useCalm } from '../components/motion';
 import { SnowCap, SnowDome, SnowDrift, Snowfall } from '../components/Festive';
@@ -52,7 +52,7 @@ import { checkPendingForBook, checkPartialForBook } from '../readalong/backgroun
 import { onPartial } from '../readalong/partials';
 import { getJobBook, jobActive } from '../readalong/job';
 import { buildProgress, serverState, type BuildProgress } from '../readalong/build-progress';
-import { subscribeSyncStatus } from '../sync';
+import { onSyncApplied } from '../sync';
 import { useLayout, isTV } from '../layout';
 import { outputMode } from '../surround';
 import { useEscape } from '../escape';
@@ -145,6 +145,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 }) {
   const p = usePlayer();
   const t = usePlayerTick();
+  const drawn = useLinger(visible);
   const span = useChapterSpan();
   // The way back after a jump. After a clip the bar above the controls offers it already.
   const clipReturn = useReturnSpot();
@@ -158,7 +159,10 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     const place = here ? fmtTime(into) : jump.index === p.index && p.embedded ? p.chapterNames[chapterAt(p.embedded, jump.position)] : p.fileNames[jump.index];
     return { text: `Back to ${place || fmtTime(jump.position)}`, mark: here ? into : null, onPress: p.undoJump };
   }, [jump, p.index, p.embedded, span.start, span.length]);
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
+  // Large system text needs wider buttons in the speed and sleep sheets.
+  const perRow = (n: number) => (fontScale > 1.3 ? Math.ceil(n / 2) : n);
+  const cell = (n: number) => Math.floor((width - 40 - 10 * (perRow(n) - 1)) / perRow(n));
   const [paneRest, setPaneRest] = useState(0); // height of the two-pane player's title and controls, measured
   // Inside an Android Modal neither the app-level insets nor SafeAreaView reliably report the
   // navigation bar, and a three-button bar (48dp) then covers the bottom row. Reserve at least that
@@ -222,6 +226,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [artBox, setArtBox] = useState(0); // height left for the cover, measured below
   const [showText, setShowText] = useState(false);
   const [carMode, setCarMode] = useState(false);
+  const carDrawn = useLinger(carMode);
   const [, tick] = useState(0);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
   const readalong = readalongBridge();
@@ -229,7 +234,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [serverReady, setServerReady] = useState(false);
 
   // Escape closes this screen, but only when no Sheet inside it is on top of the escape stack.
-  useEscape(onClose, visible);
+  useEscape(onClose, visible, true);
   // Closing the player closes car mode with it; a book swap meanwhile leaves car mode closed too.
   useEffect(() => { if (!visible) setCarMode(false); }, [visible]);
   // A PlayerBar control asks for the player to open with one of its sheets already showing. On
@@ -313,7 +318,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     setShowText(false);
   }, [p.book?.hash]);
 
-  // Look the record up again whenever the player opens and after each sync, because a read-along
+  // Look the record up again whenever the player opens and after a sync that brought something, because a read-along
   // made on the desktop arrives through sync while this book may already be loaded. A partial (a
   // build still running) is used until the final record arrives.
   useEffect(() => {
@@ -321,12 +326,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     const hash = p.book.hash;
     let alive = true;
     const reload = () => { loadReadalongEffective(hash).then((r) => { if (alive) keepRecord(r); }, () => {}); };
-    let lastSync = -1;
-    const unsubscribe = subscribeSyncStatus((s) => {
-      if (s.busy || s.lastSyncAt === lastSync) return;
-      lastSync = s.lastSyncAt;
-      reload();
-    });
+    reload();
+    const unsubscribe = onSyncApplied(reload);
     return () => { alive = false; unsubscribe(); };
   }, [p.book?.hash, visible]);
 
@@ -491,7 +492,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     };
   }, [visible, chromePoke]);
 
-  if (!p.book) return null;
+  if (!p.book || !drawn) return null;
   const book = p.book;
   const [c1] = paletteFor(p.displayTitle);
   // The cover takes whatever height is left once the title, scrubber, controls and buttons are laid
@@ -537,8 +538,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     />
   );
 
-  // The top row is the same in both layouts; on desktop the chapters button becomes a spacer, because
+  // The top row is the same in both layouts; on desktop there is no chapters button, because
   // the chapter list lives in the right pane, not a sheet.
+  const menuButton = <IconButton label="More for this book" name="ellipsis-horizontal" onPress={() => setSheet('menu')} size={22} />;
   const headerRow = (desktop: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <IconButton label="Close player" name="chevron-down" onPress={onClose} size={26} />
@@ -547,13 +549,13 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <SlideText value={`${p.fileName ? `${p.fileName} · ` : ''}Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}
           style={{ color: C.text, fontWeight: '600', fontSize: 13, marginTop: 2, textAlign: 'center' }} />
       </View>
-      {/* The car-mode entry sits with the Chapters button on the phone header's right; the desktop
-          bar has no car mode, so it stays a spacer to keep the two layouts' titles on the same line.
-          A TV takes the desktop bar and can never reach car mode. */}
-      {desktop || isTV ? <View style={{ width: 42 }} /> : (
+      {/* The menu also opens from the cover, which nothing on the screen says and which the read-along text takes
+          the place of. A TV takes the desktop bar and can never reach car mode. */}
+      {desktop || isTV ? menuButton : (
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <IconButton label="Car mode" name="car-sport-outline" onPress={() => setCarMode(true)} size={22} />
           <IconButton label="Chapters" name="list" onPress={() => setSheet('chapters')} size={22} />
+          {menuButton}
         </View>
       )}
     </View>
@@ -790,7 +792,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 20 }}>
             {RATES.map((r) => (
               <Tap key={r} onPress={() => { p.setRate(r); setSheet(null); }} style={{
-                width: Math.floor((width - 40 - 40) / 5), height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center',
+                width: cell(5), minHeight: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center',
                 backgroundColor: p.rate === r ? C.accent : C.elevated,
               }}>
                 <Text style={{ color: p.rate === r ? C.accentInk : C.text, fontWeight: '800', fontSize: 16 }}>{r}×</Text>
@@ -804,7 +806,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {SLEEP.map((m) => (
                 <Tap key={m} onPress={() => { p.setSleep(m); setSheet(null); toast(`Pausing in ${m} minutes`); }}
-                  style={{ width: Math.floor((width - 40 - 20) / 3), height: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.elevated }}>
+                  style={{ width: cell(3), minHeight: 56, borderRadius: R.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.elevated }}>
                   <Text style={{ color: C.text, fontWeight: '800', fontSize: 16 }}>{m} min</Text>
                 </Tap>
               ))}
@@ -863,7 +865,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
         {carMode ? null : ending}
-        <CarMode visible={carMode} onClose={() => setCarMode(false)} />
+        {carDrawn && <CarMode visible={carMode} onClose={() => setCarMode(false)} />}
         {isFestive() && !carMode ? <><SnowDrift /><Snowfall /></> : null}
         {/* The app's own toast host is drawn under this Modal. */}
         <ToastHost />
@@ -871,6 +873,17 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       </View>
     </Modal>
   );
+}
+
+/** True while `on`, and long enough after it for the closing animation. What is closed is then not built on every tick. */
+function useLinger(on: boolean): boolean {
+  const [late, setLate] = useState(on);
+  useEffect(() => {
+    if (on) { setLate(true); return; }
+    const id = setTimeout(() => setLate(false), 500);
+    return () => clearTimeout(id);
+  }, [on]);
+  return on || late;
 }
 
 /**
@@ -897,13 +910,14 @@ function SurroundBadge({ active }: { active: boolean }) {
 }
 
 function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any; label: string; onPress: () => void; active?: boolean; accessibilityLabel?: string }) {
+  const on = accentOnWash();
   return (
     <Tap onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected: !!active }} style={{
       flex: 1, height: 44, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
       backgroundColor: active ? accentWash(0.15) : tint(0.07), borderWidth: 1, borderColor: active ? C.accent : 'transparent',
     }}>
-      <Ionicons name={icon} size={15} color={active ? C.accent : C.sub} />
-      <Text numberOfLines={1} style={{ color: active ? C.accent : C.text, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
+      <Ionicons name={icon} size={15} color={active ? on : C.sub} />
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: active ? on : C.text, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
       <SnowCap inset={14} h={6} seed={label.length} />
     </Tap>
   );

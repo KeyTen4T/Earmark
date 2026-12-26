@@ -4,7 +4,7 @@ import { View, Text, ActivityIndicator, Keyboard, ScrollView, Alert, Animated, P
 import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, fmtTime, bookFont, accentWash } from '../theme';
+import { C, R, T, fmtTime, bookFont, accentWash, accentOnWash } from '../theme';
 import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { ScraperDef, SearchResult, runSearch, resolveMagnet, dedupeResults, fetchDetail } from '../scrapers/engine';
 import { isFullCast, selectSourceResults } from '../scrapers/cast';
@@ -22,7 +22,7 @@ import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
 
-type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void; onRequestCleared?: () => void };
+type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: (to?: 'Sources' | 'Recommendations') => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void; onRequestCleared?: () => void };
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
@@ -44,7 +44,7 @@ function DiscoverScreenView(props: Props) {
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1, display: mode === 'catalog' ? 'flex' : 'none' }}>
-        <CatalogSearch modeToggle={modeToggle} bottomPad={props.bottomPad} history={props.history} known={props.known} goSettings={props.goSources}
+        <CatalogSearch modeToggle={modeToggle} bottomPad={props.bottomPad} history={props.history} known={props.known} goSettings={() => props.goSources('Recommendations')}
           readElsewhere={props.readElsewhere} onReadElsewhere={props.onReadElsewhere}
           openRequest={props.openRequest} onRequestClosed={props.onRequestClosed} onRequestCleared={props.onRequestCleared} active={props.active && mode === 'catalog'}
           onFindInSources={(q) => { setSeed({ q, n: Date.now() }); setMode('sources'); }} />
@@ -134,6 +134,8 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   };
 
   useEffect(() => { if (seed) { setQ(seed.q); search(seed.q); } }, [seed?.n]);
+  const retrySearch = () => { if (searched) void search(searched); };
+  const shownErrors = Object.entries(errors).filter(([id]) => !source || id === source);
 
   // A tapped result with a detail page fills in its narrator once. Only the tapped row is touched, so a
   // late answer can't overwrite the sheet when it has moved on to another result.
@@ -245,7 +247,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
             placeholder="Title, author, narrator…" placeholderTextColor={C.faint}
             style={{ flex: 1, color: C.text, fontSize: 16, marginLeft: 10 }} />
           {busy ? <ActivityIndicator color={C.accent} /> : q ? (
-            <Tap onPress={() => setQ('')} hitSlop={10} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
+            <Tap onPress={() => setQ('')} hitSlop={12} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
           ) : null}
           <SnowCap inset={12} seed={9} />
         </View>
@@ -262,7 +264,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
         </ChipRow>
       ) : null}
 
-      {Object.entries(errors).filter(([id]) => !source || id === source).map(([id, msg]) => (
+      {shownErrors.map(([id, msg]) => (
         <View key={id} style={{ marginHorizontal: 20, marginBottom: 10, padding: 12, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.1)', flexDirection: 'row', gap: 8 }}>
           <Ionicons name="warning-outline" size={16} color={C.danger} />
           <Text style={{ color: C.sub, flex: 1, fontSize: 13 }}>
@@ -270,6 +272,11 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
           </Text>
         </View>
       ))}
+      {shownErrors.length ? (
+        <View style={{ paddingHorizontal: 20, marginBottom: 10 }}>
+          <Button kind="ghost" icon="refresh" label="Try again" onPress={retrySearch} />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -286,7 +293,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
         ListEmptyComponent={
           !scrapers.length ? (
             <Empty icon="extension-puzzle-outline" title="No sources enabled" body="Discover searches using scraper sources. Turn one on or import a .json scraper."
-              action={<Button label="Manage sources" icon="extension-puzzle" onPress={goSources} />} />
+              action={<Button label="Manage sources" icon="extension-puzzle" onPress={() => goSources()} />} />
           ) : busy ? (
             <View style={{ paddingHorizontal: 20, gap: 20, paddingTop: 10 }}>
               {[0, 1, 2, 3, 4].map((i) => (
@@ -387,8 +394,8 @@ function seedText(r: SearchResult, word: string) {
 function Meta({ icon, text, accent }: { icon: any; text: string; accent?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 30, borderRadius: R.pill, backgroundColor: accent ? accentWash(0.15) : C.elevated }}>
-      <Ionicons name={icon} size={14} color={accent ? C.accent : C.sub} />
-      <Text style={{ color: accent ? C.accent : C.sub, fontSize: 12, fontWeight: '600' }}>{text}</Text>
+      <Ionicons name={icon} size={14} color={accent ? accentOnWash() : C.sub} />
+      <Text style={{ color: accent ? accentOnWash() : C.sub, fontSize: 12, fontWeight: '600' }}>{text}</Text>
     </View>
   );
 }
@@ -410,7 +417,7 @@ function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchR
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           {cached && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: accentWash(0.15), borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 }}>
-              <Ionicons name="flash" size={10} color={C.accent} /><Text style={{ color: C.accent, fontSize: 10, fontWeight: '800' }}>INSTANT</Text>
+              <Ionicons name="flash" size={10} color={accentOnWash()} /><Text style={{ color: accentOnWash(), fontSize: 10, fontWeight: '800' }}>INSTANT</Text>
             </View>
           )}
           {isFullCast(r) && <FullCastChip />}

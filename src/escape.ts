@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react';
 
 type Handler = () => void;
-const stack: Handler[] = [];
+const stack: { close: Handler; keys: boolean }[] = [];
 let bound = false;
 
 const onKeyDown = (e: any) => {
@@ -14,7 +14,7 @@ const onKeyDown = (e: any) => {
   if (!top) return;
   e.preventDefault();
   e.stopPropagation();
-  top();
+  top.close();
 };
 
 const bind = () => {
@@ -27,13 +27,19 @@ const bind = () => {
   return true;
 };
 
-/** While `active`, Escape calls `onClose` — but only if this is the top-most registered layer. */
-export function useEscape(onClose: () => void, active: boolean) {
+/** Whether space and the arrows control the book: not while something that has its own use for them is on top. */
+export const playbackKeysFree = () => stack[stack.length - 1]?.keys ?? true;
+
+/**
+ * While `active`, Escape calls `onClose` — but only if this is the top-most registered layer.
+ * `playbackKeys`: the desktop's playback keys go on working while this layer is on top.
+ */
+export function useEscape(onClose: () => void, active: boolean, playbackKeys = false) {
   const ref = useRef(onClose);
   ref.current = onClose;
   useEffect(() => {
     if (!active || !bind()) return;
-    const handler = () => ref.current();
+    const handler = { close: () => ref.current(), keys: playbackKeys };
     stack.push(handler);
     return () => {
       const i = stack.lastIndexOf(handler);

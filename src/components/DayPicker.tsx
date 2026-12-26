@@ -30,11 +30,11 @@ export function DayPicker({ value, onChange, clearable }: { value: number | null
         <View key={w} style={{ flexDirection: 'row' }}>
           {week.map((day, i) => {
             const at = day === null ? null : dayTime(shown, day, now);
-            if (day === null || at === null) return <View key={i} style={{ flex: 1, height: 38, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.faint, fontSize: 14 }}>{day ?? ''}</Text></View>;
+            if (day === null || at === null) return <View key={i} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.faint, fontSize: 14 }}>{day ?? ''}</Text></View>;
             const on = inMonth && picked!.getDate() === day;
             return (
               <Tap key={i} onPress={() => onChange(on && clearable ? null : at)} accessibilityLabel={`${day} ${name}`} accessibilityState={{ selected: on }}
-                style={{ flex: 1, height: 38, borderRadius: R.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : 'transparent' }}>
+                style={{ flex: 1, height: 44, borderRadius: R.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : 'transparent' }}>
                 <Text style={{ color: on ? C.accentInk : C.text, fontSize: 14, fontWeight: on ? '700' : '500' }}>{day}</Text>
               </Tap>
             );

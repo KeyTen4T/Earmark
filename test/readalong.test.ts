@@ -8,7 +8,7 @@ import {
   withTimingCorrection, isDenseRecord, stripPartial, effectiveReadalong,
   type ReadalongRecord,
 } from '../src/readalong/anchors';
-import { paragraphSource, findEpubTorrent, epubSource, savedFits } from '../src/readalong/source';
+import { paragraphSource, findEpubTorrent, epubSource, savedFits, checkSavedCopy } from '../src/readalong/source';
 import { computeWindow, shouldRecentre, growWindow, WINDOW_BEHIND, WINDOW_AHEAD, WINDOW_CHUNK } from '../src/readalong/window';
 
 // --------------------------------------------------------------------------------------
@@ -200,6 +200,25 @@ test('withTimingCorrection shifts legacy anchors 10 s earlier without rewriting 
   const corrected = withTimingCorrection(legacy);
   assert.deepEqual(corrected.files[0].anchors, [[0, 0, 0], [10, 1, 20], [20, 2, 40]]);
   assert.deepEqual(legacy.files[0].anchors, [[10, 0, 0], [20, 1, 20], [30, 2, 40]]); // untouched
+});
+
+test('withTimingCorrection returns the same corrected copy per record and leaves the record untouched', () => {
+  const legacy: ReadalongRecord = {
+    epub: { hash: 'h', fileId: 7, title: 'T', paragraphs: 3, paragraphsSha1: 's' },
+    files: [{ id: 7, duration: 30, anchors: [[10, 0, 0], [20, 1, 20], [30, 2, 40]] }],
+    created: 0,
+  };
+  const first = withTimingCorrection(legacy);
+  const second = withTimingCorrection(legacy);
+  assert.equal(second, first);
+  assert.notEqual(first, legacy);
+  assert.deepEqual(legacy.files[0].anchors, [[10, 0, 0], [20, 1, 20], [30, 2, 40]]);
+  assert.deepEqual(first.files[0].anchors, [[0, 0, 0], [10, 1, 20], [20, 2, 40]]);
+  // A different record object gets its own corrected copy.
+  const other: ReadalongRecord = { ...legacy, files: [{ ...legacy.files[0], anchors: legacy.files[0].anchors.map((a) => [...a] as [number, number, number]) }] };
+  const third = withTimingCorrection(other);
+  assert.notEqual(third, first);
+  assert.deepEqual(third.files[0].anchors, first.files[0].anchors);
 });
 
 test('withTimingCorrection clamps at 0 and keeps times strictly increasing', () => {
@@ -610,4 +629,20 @@ test('a saved EPUB is used only for the read-along built from it', () => {
   assert.equal(savedFits(null, want, 'sha', () => null), false); // unreadable
   assert.equal(savedFits(null, want, '', never), true); // an old record has nothing to compare with
   assert.equal(savedFits('bb:2', want, '', never), false);
+});
+
+test('a saved copy earns a source note only when it is old, note-less and its text hash matches', () => {
+  const want = epubSource('AA', 1);
+  const never = () => { throw new Error('should not read the text'); };
+  // Old copy without a note, verified by a non-empty recorded hash: fits and gets the note.
+  assert.deepEqual(checkSavedCopy(null, want, 'sha', () => 'sha'), { fits: true, writeNote: true });
+  // Different note matching the text still fits, but its note is never overwritten.
+  assert.deepEqual(checkSavedCopy('bb:2', want, 'sha', () => 'sha'), { fits: true, writeNote: false });
+  // Existing matching note: no text check and no write.
+  assert.deepEqual(checkSavedCopy('aa:1', want, 'sha', never), { fits: true, writeNote: false });
+  // Empty, mismatched or unreadable hash never writes a note.
+  assert.deepEqual(checkSavedCopy(null, want, '', never), { fits: true, writeNote: false });
+  assert.deepEqual(checkSavedCopy(null, want, 'sha', () => 'other'), { fits: false, writeNote: false });
+  assert.deepEqual(checkSavedCopy(null, want, 'sha', () => null), { fits: false, writeNote: false });
+  assert.deepEqual(checkSavedCopy('bb:2', want, '', never), { fits: false, writeNote: false });
 });

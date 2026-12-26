@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, accentWash } from '../theme';
+import { C, R, T, accentWash, accentOnWash } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
 import { usePlayer } from '../player/PlayerContext';
 import { awayText, getAway, onAway, setAway, OFFER_MS } from '../away';
@@ -39,7 +39,7 @@ export function PreviouslyBar({ onOpen }: { onOpen: () => void }) {
       <Tap onPress={() => { setAway(null); onOpen(); }} accessibilityLabel={`It’s been ${awayText(away!.days)}. Previously on this book`}
         style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
         <Ionicons name="play-back-circle-outline" size={18} color={C.accent} />
-        <Text numberOfLines={1} style={{ color: C.text, flex: 1, fontSize: 13 }}>It’s been {awayText(away!.days)}. <Text style={{ color: C.accent, fontWeight: '700' }}>Previously on…</Text></Text>
+        <Text numberOfLines={1} style={{ color: C.text, flex: 1, fontSize: 13 }}>It’s been {awayText(away!.days)}. <Text style={{ color: accentOnWash(), fontWeight: '700' }}>Previously on…</Text></Text>
       </Tap>
       <Tap onPress={() => setAway(null)} accessibilityLabel="No recap" style={{ padding: 10 }}>
         <Ionicons name="close" size={16} color={C.sub} />

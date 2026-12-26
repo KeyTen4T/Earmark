@@ -745,3 +745,9 @@ export function formatListeningHours(seconds: number): string {
   if (h > 0) return `${h} h`;
   return s > 0 ? 'under 1 h' : '0 h';
 }
+
+/** "About 12 h", or "under 1 h" on its own (never "about under 1 h"). */
+export function aboutListeningHours(seconds: number, lowercase = false): string {
+  const text = formatListeningHours(seconds);
+  return text.startsWith('under') ? text : `${lowercase ? 'about' : 'About'} ${text}`;
+}

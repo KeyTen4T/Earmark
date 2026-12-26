@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, accentWash, fmtTime, pct, tint } from '../theme';
+import { C, R, accentWash, accentOnWash, fmtTime, pct, tint } from '../theme';
 import { Tap } from './ui';
 import { isTV } from '../layout';
 import { SlideText, useGlide } from './motion';
 import { SnowCap } from './Festive';
+import { scrubStep } from '../player/scrub';
 
 type Props = {
   position: number; duration: number; onSeek: (s: number) => void;
@@ -122,20 +123,20 @@ const Back = ({ back }: { back: NonNullable<Props['back']> }) => (
   <View style={{ flex: 1, alignItems: 'center', marginHorizontal: 10, marginVertical: -6 }}>
     <Tap onPress={back.onPress} hitSlop={8} accessibilityLabel={back.text}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%', paddingHorizontal: 11, paddingVertical: 5, borderRadius: R.pill, backgroundColor: accentWash(0.14) }}>
-      <Ionicons name="return-up-back" size={14} color={C.accent} />
-      <Text numberOfLines={1} style={{ flexShrink: 1, color: C.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{back.text}</Text>
+      <Ionicons name="return-up-back" size={14} color={accentOnWash()} />
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: accentOnWash(), fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{back.text}</Text>
     </Tap>
   </View>
 );
 
 // The chapter's name slides to the next one when it changes.
 const Label = ({ text }: { text: string }) => (
-  <View style={{ flex: 1, marginHorizontal: 10 }}>
+  <View pointerEvents="none" style={{ flex: 1, marginHorizontal: 10 }}>
     <SlideText value={text} style={{ textAlign: 'center', color: C.text, fontSize: 12 }} />
   </View>
 );
 
-function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: Props) {
+function TouchScrubber({ position, duration, onSeek, step = 15, start = 0, label, back }: Props) {
   const [width, setWidth] = useState(1);
   const [drag, setDrag] = useState<number | null>(null);
   const w = useRef(1);
@@ -156,6 +157,12 @@ function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: P
   })).current;
   const onSeekRef = useRef(onSeek);
   onSeekRef.current = onSeek;
+  const seekStep = (direction: 1 | -1) => {
+    const span = drag !== null ? held.current : d.current;
+    if (!(span.duration > 0)) return;
+    const at = drag !== null ? drag * span.duration : position;
+    onSeekRef.current(span.start + scrubStep(at, span.duration, step, direction));
+  };
 
   const f = drag ?? (duration > 0 ? position / duration : 0);
   const span = drag !== null ? held.current.duration : duration;
@@ -166,23 +173,31 @@ function TouchScrubber({ position, duration, onSeek, start = 0, label, back }: P
     <View>
       <View {...pan.panHandlers} focusable={false} accessible={!isTV} accessibilityRole="adjustable" accessibilityLabel="Position"
         accessibilityValue={{ min: 0, max: Math.round(span || 0), now: Math.round(shown || 0), text: fmtTime(shown) }}
-        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ height: 32, justifyContent: 'center' }}>
-        <View pointerEvents="none" style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: tint(0.14), overflow: 'hidden' }}>
-          <Animated.View style={{ width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }), height: '100%', backgroundColor: C.accent }} />
+        accessibilityActions={[{ name: 'increment', label: 'Forward' }, { name: 'decrement', label: 'Back' }]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'increment') seekStep(1);
+          else if (e.nativeEvent.actionName === 'decrement') seekStep(-1);
+        }}
+        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ height: 44, marginBottom: -12, justifyContent: 'flex-start' }}>
+        <View pointerEvents="none" style={{ height: 32, justifyContent: 'center' }}>
+          <View style={{ height: drag !== null ? 8 : 5, borderRadius: 4, backgroundColor: tint(0.14), overflow: 'hidden' }}>
+            <Animated.View style={{ width: g.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }), height: '100%', backgroundColor: C.accent }} />
+          </View>
+          <Mark at={back?.mark} span={span} />
+          {/* A festive theme's snow settles on the bar; the handle slides over it. */}
+          {/* A thin layer lying on the track's top edge (the track's top is at 13.5). */}
+          <SnowCap inset={0} h={4} seed={8} style={{ top: 13.5 - 4 * 1.3 + 1.5 }} />
+          <Animated.View pointerEvents="none" style={{
+            position: 'absolute', left: g.interpolate({ inputRange: [0, 1], outputRange: [-8, width - 8], extrapolate: 'clamp' }), width: 16, height: 16, borderRadius: 8, backgroundColor: C.knob,
+            transform: [{ scale: drag !== null ? 1.3 : 1 }], shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 4,
+          }} />
         </View>
-        <Mark at={back?.mark} span={span} />
-        {/* A festive theme's snow settles on the bar; the handle slides over it. */}
-        {/* A thin layer lying on the track's top edge (the track's top is at 13.5). */}
-        <SnowCap inset={0} h={4} seed={8} style={{ top: 13.5 - 4 * 1.3 + 1.5 }} />
-        <Animated.View pointerEvents="none" style={{
-          position: 'absolute', left: g.interpolate({ inputRange: [0, 1], outputRange: [-8, width - 8], extrapolate: 'clamp' }), width: 16, height: 16, borderRadius: 8, backgroundColor: C.knob,
-          transform: [{ scale: drag !== null ? 1.3 : 1 }], shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 4,
-        }} />
       </View>
+      {/* The bar's touch area reaches down behind these, so they let touches through; only "Back to …" takes its own. */}
       <View pointerEvents="box-none" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: drag !== null ? C.accent : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text>
+        <View pointerEvents="none"><Text style={{ color: drag !== null ? C.accent : C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>{fmtTime(shown)}</Text></View>
         {back ? <Back back={back} /> : label ? <Label text={label} /> : null}
-        <Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text>
+        <View pointerEvents="none"><Text style={{ color: C.sub, fontSize: 12, fontVariant: ['tabular-nums'] }}>-{fmtTime(Math.max(0, span - shown))}</Text></View>
       </View>
     </View>
   );

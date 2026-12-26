@@ -2,6 +2,8 @@
 // `C` is one object changed in place by applyTheme, so every style that reads C.x while it renders follows the
 // theme; App redraws the screens when it changes (subscribeTheme). Nothing may copy a colour out of C at load time.
 
+import { mixColor } from './contrast';
+
 export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black' | 'christmas';
 
 type Palette = {
@@ -29,7 +31,7 @@ const HC_DARK = { hc: '#7C5CFF', hcIcon: '#B9A8FF', hcText: '#D8CEFF' };
 export const THEMES: Record<ThemeName, Theme> = {
   ember: { name: 'Ember', note: 'Warm dark, amber accent', dark: true, colors: {
     bg: '#12100D', surface: '#1B1713', elevated: '#241F19', hover: 'rgba(255,255,255,0.06)', line: '#352D24',
-    text: '#F6EEDF', sub: '#B8AC9A', faint: '#857A6A', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
+    text: '#F6EEDF', sub: '#B8AC9A', faint: '#948875', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
     good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F6EEDF' } },
   midnight: { name: 'Midnight', note: 'Cool blue-black, sky accent', dark: true, colors: {
     bg: '#0E1116', surface: '#161B22', elevated: '#1D232C', hover: 'rgba(255,255,255,0.06)', line: '#2A3240',
@@ -81,6 +83,32 @@ export const isDarkTheme = () => THEMES[current].dark;
 export const isFestive = () => !!THEMES[current].festive;
 /** Changes every time the theme does; a key on what must redraw. */
 export const themeVersion = () => version;
+
+/** Whether text on an accent wash should take the deeper accent: light themes need it to reach 4.5:1. */
+export const accentOnWashColor = (colors: Palette, dark: boolean) => (dark ? colors.accent : colors.accentDeep);
+/** Accent-coloured text on an accentWash background, darker on light themes. */
+export const accentOnWash = () => accentOnWashColor(C, isDarkTheme());
+/** How dim the read-along's other paragraphs are: deeper on light themes to keep 4.5:1. */
+export const readalongDim = (dark = isDarkTheme()) => (dark ? 0.62 : 0.7);
+
+const LIGHT_BADGE: Record<string, string> = {
+  '#4ADE80': '#166534', '#FF6B6B': '#B42318', '#E08D3C': '#9A5B13', '#2BB673': '#0E7A4B', '#3D7BFF': '#1D4ED8',
+};
+/** Hard-coded badge colours keep their brightness on dark themes; light themes get darker versions. */
+export function badgeColor(color: string, dark = isDarkTheme()): string {
+  return dark ? color : LIGHT_BADGE[color.toUpperCase()] ?? color;
+}
+
+/** The setup page's backdrop: today's warm brown on dark themes, a light accent wash on light ones. */
+export function setupBackdrop(name: ThemeName = current): [string, string, string] {
+  const t = THEMES[name];
+  if (t.dark) return ['#3B1F0A', '#1F140D', t.colors.bg];
+  return [
+    mixColor(t.colors.accent, t.colors.surface, 0.08),
+    mixColor(t.colors.accent, t.colors.surface, 0.04),
+    t.colors.bg,
+  ];
+}
 
 /**
  * The theme to show. With "Match the phone's dark mode" on, a phone in light mode gets the chosen theme when it is a light

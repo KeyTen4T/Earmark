@@ -6,11 +6,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, bookFont } from '../theme';
-import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast } from '../components/ui';
+import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast, ToastHost } from '../components/ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
-import { formatListening, formatListeningHours } from '../listening-log';
+import { formatListening, aboutListeningHours } from '../listening-log';
 import { loadInside, loadYearReview } from '../year-review-source';
 import { activities, guessGame, listenerType, narratorLine, savedLine, wordsLine, type Guess } from '../year-fun';
 import type { Inside } from '../year-inside';
@@ -91,7 +91,7 @@ function CardBody({ card, r, room, guess, inside }: { card: ReviewCard; r: YearR
         {r.estimated > 0 || r.trackedFrom ? (
           <Note>
             {[r.trackedFrom ? `Earmark started keeping track on ${dayName(r.trackedFrom)}.` : '',
-              r.estimated > 0 ? `About ${formatListeningHours(r.estimated)} of this is estimated from before tracking started.` : ''].filter(Boolean).join(' ')}
+              r.estimated > 0 ? `${aboutListeningHours(r.estimated)} of this is estimated from before tracking started.` : ''].filter(Boolean).join(' ')}
           </Note>
         ) : null}
       </>
@@ -116,7 +116,7 @@ function CardBody({ card, r, room, guess, inside }: { card: ReviewCard; r: YearR
         <Kicker>{!guess || guess.picked === -1 ? 'The book you spent most time with' : guess.picked === guess.game.answer ? 'You know yourself well' : 'Nope! It was this one'}</Kicker>
         <Cover title={top.title} uri={top.cover} size={room.short ? 140 : 210} radius={R.md} style={{ marginVertical: 6 }} />
         <Big size={34}>{top.title}</Big>
-        <Line>{[top.author, top.estimated ? `about ${formatListeningHours(top.seconds)}` : formatListening(top.seconds)].filter(Boolean).join(' · ')}</Line>
+        <Line>{[top.author, top.estimated ? aboutListeningHours(top.seconds, true) : formatListening(top.seconds)].filter(Boolean).join(' · ')}</Line>
       </>
     );
     case 'people': return (
@@ -334,6 +334,7 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
           ) : null}
         </SafeAreaView>
       </View>
+      <ToastHost />
     </Modal>
   );
 }

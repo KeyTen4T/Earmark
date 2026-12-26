@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { C, R, T, SERIF, accentWash, fmtTime } from '../theme';
+import { C, R, T, SERIF, accentWash, accentOnWash, fmtTime } from '../theme';
 import { Button, Sheet, Tap } from './ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { MORE_MINUTES, offerBedtime, spotLabel, type Bedtime, type Spot } from '../bedtime';
@@ -47,7 +47,7 @@ export function BedtimeBar({ onOpen }: { onOpen: () => void }) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.md, backgroundColor: accentWash(0.12), marginBottom: 10 }}>
       <Tap onPress={onOpen} accessibilityLabel={`${text} ${action}`} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
         <Ionicons name="moon-outline" size={16} color={C.accent} />
-        <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 13 }}>{text} <Text style={{ color: C.accent, fontWeight: '700' }}>{action}</Text></Text>
+        <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 13 }}>{text} <Text style={{ color: accentOnWash(), fontWeight: '700' }}>{action}</Text></Text>
       </Tap>
       <Tap onPress={() => setBedtime(null)} accessibilityLabel="Stay here" style={{ padding: 10 }}>
         <Ionicons name="close" size={16} color={C.sub} />

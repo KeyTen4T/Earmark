@@ -98,6 +98,15 @@ export function takeIds(downloads: Downloads, books: { id: number; hash?: string
   return next;
 }
 
+/**
+ * A record for a book whose files are on the disk but which fell off the list, or null when none of them is whole.
+ * It waits as paused if some are missing: nothing starts downloading by itself.
+ */
+export function adopt(fresh: DownloadBook, onDisk: Record<number, number>, now = Date.now()): DownloadBook | null {
+  const book = verifyFiles({ ...fresh, status: 'paused' }, onDisk, now);
+  return book.files.some((f) => f.status === 'done') ? book : null;
+}
+
 export function remove(downloads: Downloads, hash: string): Downloads {
   const key = bookKey(hash);
   if (!(key in downloads)) return downloads;

@@ -36,9 +36,11 @@ import { syncRating, syncFinished, getLink } from '../hardcover';
 import { hasRange } from '../hardcover-math';
 import { MarkReadSheet, type FinishDateEdit, type MarkReadBook } from '../components/MarkReadSheet';
 import { bookSeries } from '../series-shelf';
-import { bookMetrics, cardRows, finishedRows, type BookMetrics } from '../library-rows';
+import { updateBookMetrics, cardRows, finishedRows, type BookMetrics, type BookMetricsState } from '../library-rows';
 import { SHELF_NAMES, sortShelves, torboxLine, type ShelfKey } from '../library-shelves';
 import { useEscape } from '../escape';
+import { finishedPlace, reopenedPlace } from '../finish-place';
+import { NEAR_END } from '../ending';
 import type { ReadElsewhere } from '../reading-history';
 import { StatsButton } from '../components/ListeningGoal';
 import { ListeningStatsSheet } from './ListeningStats';
@@ -93,6 +95,7 @@ function LibraryScreenView(props: {
   readElsewhere: ReadElsewhere[];
   refreshing: boolean;
   loaded: boolean;
+  problem: { text: string; brief: boolean } | null; // why the account's list could not be read, if it could not
   lastBookId?: number;
   addRequest?: number; // changes when something outside the screen asks for the add sheet
   onAddRequestHandled?: (request: number) => void; // clears the request once the sheet has opened
@@ -125,7 +128,7 @@ function LibraryScreenView(props: {
   const lastOpen = useRef<OpenShelf>(null);
   const goTo = useCallback((next: OpenShelf) => { if (next) lastOpen.current = next; y.setValue(0); setQuery(''); setSearching(false); setOpen(next); }, [y]);
   const goHome = useCallback(() => goTo(null), [goTo]);
-  useEscape(goHome, open !== null);
+  useEscape(goHome, open !== null, true);
   useEffect(() => {
     if (open === null) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { goHome(); return true; });
@@ -210,9 +213,6 @@ function LibraryScreenView(props: {
     }
   };
 
-  // "Mark as finished" points at the last chapter, keeping any position/duration already stored;
-  // "not finished" keeps the record but rewinds it to chapter 0. Progress needs the same explicit
-  // sync nudge the player uses when it pauses or finishes, since saving alone does not emit a change.
   const saveFiles = async (b: TBTorrent) => {
     try {
       const saved = await saveBookFiles(b, m(b), (folder) => toast(`Saving “${folder}”…`));
@@ -220,19 +220,12 @@ function LibraryScreenView(props: {
     } catch (e: any) { toast(e?.message ?? 'Could not save the files', 'err'); }
   };
 
+  // Progress needs the same explicit sync nudge the player uses when it pauses or finishes, since saving
+  // alone does not emit a change.
   const setFinished = async (b: TBTorrent, finished: boolean) => {
-    const chapters = chapterList(b);
+    const ids = chapterList(b).map((f) => f.id);
     const prev = progress[b.id];
-    const index = finished ? Math.max(0, chapters.length - 1) : 0;
-    const p: Progress = {
-      fileId: chapters[index]?.id ?? prev?.fileId ?? 0,
-      chapterIndex: index,
-      chapterCount: chapters.length || prev?.chapterCount || 0,
-      position: finished ? prev?.position ?? 0 : 0,
-      duration: finished ? prev?.duration ?? 0 : 0,
-      updated: Date.now(),
-      finished,
-    };
+    const p: Progress = finished ? finishedPlace(prev, ids, Date.now()) : reopenedPlace(prev, ids, Date.now());
     await saveProgress(b.id, p);
     props.onProgress({ ...progress, [b.id]: p });
     if (b.hash) {
@@ -300,8 +293,16 @@ function LibraryScreenView(props: {
     const updated = await editReadElsewhere(x.id, { cover: cover || undefined });
     if (updated) props.onReadElsewhere(updated);
   };
+  /** Asks first when there is still a good part to go. */
+  const finishFromMenu = async (b: TBTorrent) => {
+    const at = metrics.get(b.id);
+    if (at?.hasProgress && at.fraction < NEAR_END && !(await confirmAction('Mark as finished?', `“${titleOf(b)}” goes on the Finished shelf. Your place is kept.`, 'Mark as finished'))) return;
+    setMenu(null);
+    void setFinished(b, true);
+  };
   // Removes the entry and remembers its id, so a later import does not bring it back.
   const removeElsewhere = async (e: ReadElsewhere) => {
+    if (!(await confirmAction('Remove from shelf?', `“${e.title}” leaves the Finished shelf on all your devices, with its date and rating.`, 'Remove'))) return;
     setElsewhereMenu(null);
     props.onReadElsewhere(await removeReadElsewhere(e.id));
     toast('Removed from shelf');
@@ -313,6 +314,7 @@ function LibraryScreenView(props: {
     props.onMeta(await saveMeta(hash, { rating: next }));
   };
   const removeGone = async (g: { hash: string; meta: BookMeta }) => {
+    if (!(await confirmAction('Remove from shelf?', `“${g.meta.title ?? 'Untitled'}” leaves the Finished shelf on all your devices, with its date and rating.`, 'Remove'))) return;
     setGoneMenu(null);
     props.onMeta(await saveMeta(g.hash, { finishedAt: undefined, finished: undefined, rating: undefined }));
     toast('Removed from shelf');
@@ -435,14 +437,18 @@ function LibraryScreenView(props: {
   const menuBytes = menu ? chapterList(menu).reduce((n, f) => n + f.size, 0) : 0;
 
   // The per-book numbers, computed once per change of the underlying data rather than per render, so
-  // an unrelated state change (a sheet opening, say) does not redo this work.
+  // an unrelated state change (a sheet opening, say) does not redo this work. Unchanged books keep
+  // their previous BookMetrics object (and the Map itself when nothing changed) so memoised cards
+  // do not redraw when another book's download ticks.
+  const metricsRef = useRef<BookMetricsState | null>(null);
   const metrics = useMemo(() => {
-    const map = new Map<number, BookMetrics>();
-    for (const b of ready) {
+    const inputs = ready.map((b) => {
       const hash = b.hash?.toLowerCase() ?? '';
-      map.set(b.id, bookMetrics({ book: b, progress: progress[b.id], meta: meta[hash] ?? {}, download: downloads[hash], nowPlayingId }));
-    }
-    return map;
+      return { book: b, progress: progress[b.id], meta: meta[hash], download: downloads[hash], nowPlayingId };
+    });
+    const next = updateBookMetrics(metricsRef.current, inputs);
+    metricsRef.current = next;
+    return next.map;
   }, [ready, progress, meta, downloads, nowPlayingId]);
 
   // Stable callbacks so a memoised card does not re-render when an unrelated piece of state changes.
@@ -483,7 +489,7 @@ function LibraryScreenView(props: {
   const renderTile = (x: GridItem | FinishedItem) => {
     if (x.kind === 'saved') {
       return <ShelfCover key={x.id} title={x.book.title} uri={x.book.cover} size={tile} saved
-        label={[x.book.title, x.book.author, `saved, not in ${debridName()} yet`].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
+        label={[x.book.title, x.book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
     }
     if (x.kind === 'gone') {
       const show = () => setGoneMenu({ hash: x.hash, meta: x.meta });
@@ -642,6 +648,18 @@ function LibraryScreenView(props: {
           </View>
         } />
       {searchBox}
+      {props.problem && !props.problem.brief && !nothing ? (
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 20, marginBottom: 18, maxWidth: 640, paddingLeft: 14, paddingRight: 8, paddingVertical: 8, borderRadius: R.lg, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
+          <Ionicons name="cloud-offline-outline" size={20} color={C.sub} />
+          <View style={{ flex: 1 }}>
+            <Text style={T.title}>Couldn’t reach {debridName()}</Text>
+            <Text style={[T.small, { marginTop: 2 }]}>{problemText(props.problem.text, 'Showing what this device has saved.')}</Text>
+          </View>
+          <Tap onPress={refresh} disabled={refreshing} accessibilityLabel="Try loading the library again" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 }}>
+            <Text style={{ color: C.accent, fontWeight: '700' }}>{refreshing ? 'Trying…' : 'Try again'}</Text>
+          </Tap>
+        </View>
+      ) : null}
       {hero && !q && (
         // The card's width is set here, not on the Tap: its button would otherwise be as wide as the page.
         <FadeIn style={{ marginHorizontal: 20, marginBottom: 26, maxWidth: 640 }}>
@@ -718,7 +736,10 @@ function LibraryScreenView(props: {
     </>
   );
 
-  const empty = !loaded ? null : nothing && !open ? (
+  const empty = !loaded ? null : nothing && !open && props.problem ? (
+    <Empty icon="cloud-offline-outline" title="Couldn’t load your library" body={problemText(props.problem.text, `${debridName()} couldn’t be reached. Check your connection.`)}
+      action={<Button label="Try again" icon="refresh" loading={refreshing} onPress={refresh} />} />
+  ) : nothing && !open ? (
     <Empty icon="headset-outline" title="Nothing on the shelf yet"
       body={`Find a book in Discover, or add a magnet link with the + button. Anything with audio files in your ${debridName()} shows up here.`}
       action={<Button label="Discover books" icon="search" onPress={props.goDiscover} />} />
@@ -819,7 +840,7 @@ function LibraryScreenView(props: {
                   onPress={() => { const b = menu; setMenu(null); void setFinished(b, false); }} />
               </>) : (
                 <Button kind="ghost" icon="checkmark-done-outline" label="Mark as finished"
-                  onPress={() => { const b = menu; setMenu(null); void setFinished(b, true); }} />
+                  onPress={() => void finishFromMenu(menu)} />
               )
             )}
             {Platform.OS !== 'web' && (menuDl ? (
@@ -844,7 +865,7 @@ function LibraryScreenView(props: {
                     onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
                 )}
                 <Button kind="danger" icon="trash-outline" label="Remove download"
-                  onPress={() => { const b = menu; setMenu(null); void removeDownload(b.hash).then(() => toast('Download removed')).catch((e: any) => toast(e?.message ?? 'Could not remove', 'err')); }} />
+                  onPress={async () => { const b = menu; if (!(await confirmAction('Remove download?', `“${titleOf(b)}” is deleted from this device. You can still stream it, or download it again.`, 'Remove'))) return; setMenu(null); void removeDownload(b.hash).then(() => toast('Download removed')).catch((e: any) => toast(e?.message ?? 'Could not remove', 'err')); }} />
               </>
             ) : isReady(menu) && (
               <Button kind="ghost" icon="cloud-download-outline" label={`Download · ${formatBytes(menuBytes)}`}
@@ -923,6 +944,9 @@ function HeroPlayPill({ bookId }: { bookId: number }) {
   );
 }
 
+/** What went wrong, in the service's own words unless it is only the connection. */
+const problemText = (error: string, plain: string) => (/network|fetch|time|abort|offline|connect/i.test(error) ? plain : error);
+
 const ratedText = (rating?: number) => (rating != null ? `rated ${rating} out of 5` : '');
 
 /** One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options. */
@@ -931,6 +955,7 @@ function ShelfCover({ title, uri, size, label, fraction, rating, saved, download
   onPress: () => void; onMenu?: () => void;
 }) {
   const cover = isTV ? size - CARD_PAD * 2 : size;
+  const under = fraction != null ? <Bar value={fraction} height={3} /> : rating != null ? <StarsShown rating={rating} /> : null;
   return (
     <Tap haptic onPress={onPress} onMenu={onMenu} accessibilityLabel={label} accessibilityHint={onMenu ? 'Long press for options' : undefined}
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={{ width: size, padding: isTV ? CARD_PAD : 0 }}>
@@ -943,8 +968,15 @@ function ShelfCover({ title, uri, size, label, fraction, rating, saved, download
         ) : null}
         {Platform.OS !== 'web' && download && !isComplete(download) ? <DownloadMark rec={download} /> : null}
       </View>
-      {fraction != null ? <View style={{ marginTop: 8 }}><Bar value={fraction} height={3} /></View> : null}
-      {rating != null ? <View style={{ marginTop: 7 }}><StarsShown rating={rating} /></View> : null}
+      {/* A remote gets a button to land on for what is a long press elsewhere. */}
+      {isTV && onMenu && onMenu !== onPress ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 }}>
+          <View style={{ flex: 1 }}>{under}</View>
+          <Tap onPress={(e) => { e.stopPropagation(); onMenu(); }} hitSlop={10} scaleTo={0.85} accessibilityLabel={`Options for ${title}`} style={{ padding: 4 }}>
+            <Ionicons name="ellipsis-horizontal" size={18} color={C.sub} />
+          </Tap>
+        </View>
+      ) : under ? <View style={{ marginTop: 8 }}>{under}</View> : null}
     </Tap>
   );
 }
@@ -955,12 +987,12 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
 }) {
   return (
     <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
-      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, `saved, not in ${debridName()} yet`].filter(Boolean).join(', ')}
+      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')}
         hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={book.title} uri={book.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
           <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-            <Ionicons name="bookmark" size={12} color={C.accent} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Saved</Text>
+            <Ionicons name="bookmark" size={12} color={C.accent} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Want to listen</Text>
           </View>
         </View>
         <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{book.title}</Text>

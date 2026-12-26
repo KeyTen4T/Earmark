@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, bookFont, accentWash } from '../theme';
+import { C, R, T, bookFont, accentWash, accentOnWash } from '../theme';
 import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { CatalogBook, GENRES, searchCatalog, lookupCatalog, topCharts, fullCastShelf, FULL_CAST } from '../catalog';
 import { cleanFullCastTitle } from '../scrapers/cast';
@@ -65,6 +65,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   const [chart, setChart] = useState<CatalogBook[]>([]);
   const [chartBusy, setChartBusy] = useState(false);
   const [chartError, setChartError] = useState('');
+  const [chartAttempt, setChartAttempt] = useState(0);
 
   useEffect(() => { loadWishlist().then(setWishlist); }, []);
   // The Want to listen list can change from a sync on another device.
@@ -90,7 +91,8 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
       .catch((e) => { if (live) setChartError(e.message ?? (shelf === FULL_CAST ? 'Couldn’t load the full-cast shelf' : 'Couldn’t load the charts')); })
       .finally(() => { if (live) setChartBusy(false); });
     return () => { live = false; };
-  }, [shelf]);
+  }, [shelf, chartAttempt]);
+  const retryChart = () => { setChartError(''); setChartBusy(true); setChartAttempt((n) => n + 1); };
 
   // ---- Surprise me: one pick from the current chart, personal when an AI key is set, random otherwise ----
   const [surprising, setSurprising] = useState(false);
@@ -167,9 +169,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
     openDetail(openRequest.book);
   }, [openRequest]);
 
-  const search = async () => {
-    const query = q.trim();
-    if (!query) return;
+  const runSearch = async (query: string) => {
     Keyboard.dismiss();
     choosing.current++;
     const my = ++run.current;
@@ -183,6 +183,11 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
       if (my === run.current) setBusy(false);
     }
   };
+  const search = () => {
+    const query = q.trim();
+    if (query) void runSearch(query);
+  };
+  const retrySearch = () => { if (searched) void runSearch(searched); };
 
   const clear = () => { choosing.current++; run.current++; setQ(''); setSearched(''); setResults([]); setError(''); setBusy(false); };
 
@@ -192,7 +197,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
     setWishlist((all) => (want ? [b, ...all] : all.filter((w) => w.id !== b.id)));
     void setWanted(b, want).then(setWishlist);
     haptic('bump');
-    toast(wanted(b) ? 'Removed from Want to listen' : 'Saved to Want to listen');
+    toast(wanted(b) ? 'Removed from Want to listen' : 'Added to Want to listen');
   };
 
   const stopSample = () => {
@@ -263,7 +268,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
             placeholder="Any audiobook, author or series…" placeholderTextColor={C.faint}
             style={{ flex: 1, color: C.text, fontSize: 16, marginLeft: 10 }} />
           {busy ? <ActivityIndicator color={C.accent} /> : q || searched ? (
-            <Tap onPress={clear} hitSlop={10} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
+            <Tap onPress={clear} hitSlop={12} accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={C.faint} /></Tap>
           ) : null}
           <SnowCap inset={12} seed={12} />
         </View>
@@ -344,8 +349,18 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
           ))}
         </View>
       ) : null}
-      {(showingChart || showingFullCast) && chartError ? <Text style={{ color: C.danger, paddingHorizontal: 20, marginBottom: 8 }}>{chartError}</Text> : null}
-      {error ? <Text style={{ color: C.danger, paddingHorizontal: 20, marginBottom: 8 }}>{error}</Text> : null}
+      {(showingChart || showingFullCast) && chartError ? (
+        <View style={{ paddingHorizontal: 20, marginBottom: 8, gap: 8, alignItems: 'flex-start' }}>
+          <Text style={{ color: C.danger }}>{chartError}</Text>
+          <Button kind="ghost" icon="refresh" label="Try again" onPress={retryChart} />
+        </View>
+      ) : null}
+      {error ? (
+        <View style={{ paddingHorizontal: 20, marginBottom: 8, gap: 8, alignItems: 'flex-start' }}>
+          <Text style={{ color: C.danger }}>{error}</Text>
+          <Button kind="ghost" icon="refresh" label="Try again" onPress={retrySearch} />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -364,7 +379,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
             <Empty icon="people-outline" title="No full-cast books"
               body="The catalogue returned no dramatised or full-cast audiobooks just now." />
           ) : showingWishlist ? (
-            <Empty icon="bookmark-outline" title="Nothing saved yet"
+            <Empty icon="bookmark-outline" title="Nothing in Want to listen yet"
               body="Tap the bookmark on any book in the charts or in a search and it’ll be kept here." />
           ) : (
             <Empty icon="sad-outline" title="No results" body={`Nothing matched “${searched}”. Try just the title or the author.`} />
@@ -410,13 +425,13 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
             {info?.rating ? <RatingRow rating={info.rating} /> : null}
             {pick?.id === detail.id ? (
               <FadeIn key={pick.id} y={10} style={{ backgroundColor: accentWash(0.10), borderColor: C.accent, borderWidth: 1, borderRadius: R.md, padding: 12, gap: 8 }}>
-                <Text style={[T.label, { color: C.accent }]}>{pick.personal ? 'Picked for you' : 'Random pick'}</Text>
+                <Text style={[T.label, { color: accentOnWash() }]}>{pick.personal ? 'Picked for you' : 'Random pick'}</Text>
                 {pick.personal && pick.reason ? <Text style={[T.body, { lineHeight: 21 }]}>{pick.reason}</Text> : null}
                 {!pick.personal && !pick.hadKey ? (
                   <View>
                     <Text style={T.small}>Want picks based on what you’ve listened to?</Text>
                     <Tap onPress={() => { closeDetail(); goSettings(); }} accessibilityRole="link">
-                      <Text style={[T.small, { color: C.accent, fontWeight: '700' }]}>Add an AI key in Settings.</Text>
+                      <Text style={[T.small, { color: accentOnWash(), fontWeight: '700' }]}>Add an AI key in Settings.</Text>
                     </Tap>
                   </View>
                 ) : null}
@@ -430,7 +445,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 <Button kind="ghost" icon={sampling ? 'stop' : 'play'} label={sampling ? 'Stop sample' : 'Play sample'} onPress={() => toggleSample(detail)} style={{ flex: 1 }} />
               ) : null}
               <Button kind="ghost" icon={wanted(detail) ? 'bookmark' : 'bookmark-outline'}
-                label={wanted(detail) ? 'Saved' : 'Want to listen'} onPress={() => toggleWanted(detail)} style={{ flex: 1 }} />
+                label={wanted(detail) ? 'On your list' : 'Want to listen'} onPress={() => toggleWanted(detail)} style={{ flex: 1 }} />
             </View>
             {detail.title && detail.author ? (() => {
               const already = readElsewhere.some((e) => e.id === earmarkEntryId(detail.title, detail.author));

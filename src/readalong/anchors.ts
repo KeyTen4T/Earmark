@@ -176,6 +176,9 @@ export function effectiveReadalong(
 /** v1 anchors paired a clip's start word with the clip midpoint; the lag is about 10 s. */
 export const LEGACY_ANCHOR_LAG_SECONDS = 10;
 
+// Records are never mutated, only replaced, so derived values can live per object.
+const correctedRecords = new WeakMap<ReadalongRecord, ReadalongRecord>();
+
 /**
  * Returns the record with legacy anchor times corrected.
  *
@@ -186,6 +189,8 @@ export const LEGACY_ANCHOR_LAG_SECONDS = 10;
  */
 export function withTimingCorrection(record: ReadalongRecord): ReadalongRecord {
   if (record.timing === 2) return record;
+  const cached = correctedRecords.get(record);
+  if (cached) return cached;
   const files = record.files.map((f) => {
     let prev = Number.NEGATIVE_INFINITY;
     const anchors = f.anchors
@@ -199,7 +204,9 @@ export function withTimingCorrection(record: ReadalongRecord): ReadalongRecord {
       });
     return { ...f, anchors };
   });
-  return { ...record, files };
+  const corrected = { ...record, files };
+  correctedRecords.set(record, corrected);
+  return corrected;
 }
 
 /** Word -> paragraph map for a paragraph list, using the same tokeniser as the tool. */
@@ -212,17 +219,25 @@ export function buildWordIndex(paragraphs: string[]): Int32Array {
   return Int32Array.from(out);
 }
 
+const paces = new WeakMap<ReadalongAnchor[], number>();
+
 /** Median words/sec over a file's consecutive anchors (0 when there are fewer than two). */
 function medianPace(anchors: ReadalongAnchor[]): number {
+  const cached = paces.get(anchors);
+  if (cached !== undefined) return cached;
   const rates: number[] = [];
   for (let i = 1; i < anchors.length; i++) {
     const dt = anchors[i][0] - anchors[i - 1][0];
     if (dt > 0) rates.push((anchors[i][2] - anchors[i - 1][2]) / dt);
   }
-  if (!rates.length) return 0;
-  rates.sort((a, b) => a - b);
-  const mid = rates.length >> 1;
-  return rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2;
+  let pace = 0;
+  if (rates.length) {
+    rates.sort((a, b) => a - b);
+    const mid = rates.length >> 1;
+    pace = rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2;
+  }
+  paces.set(anchors, pace);
+  return pace;
 }
 
 /**
@@ -392,20 +407,25 @@ export function timeForWord(record: ReadalongRecord, fileId: number, word: numbe
 /** Anchors per minute of audio above this is a dense record; sampled records sit near 1-2/min. */
 export const DENSE_ANCHORS_PER_MINUTE = 3;
 
+const denseRecords = new WeakMap<ReadalongRecord, boolean>();
+
 /**
  * Whether a record came from a dense (whole-audio) build. Sampled records emit at most two anchors
  * per 60 s clip, so they stay around 1-2 anchors a minute; a dense record anchors every paragraph
  * (roughly two per paragraph) and is far denser. Pure; a record with unknown duration is not dense.
  */
 export function isDenseRecord(record: ReadalongRecord): boolean {
+  const cached = denseRecords.get(record);
+  if (cached !== undefined) return cached;
   let anchors = 0;
   let duration = 0;
   for (const f of record.files) {
     anchors += f.anchors.length;
     if (typeof f.duration === 'number' && Number.isFinite(f.duration) && f.duration > 0) duration += f.duration;
   }
-  if (anchors === 0 || duration <= 0) return false;
-  return anchors / (duration / 60) >= DENSE_ANCHORS_PER_MINUTE;
+  const dense = anchors > 0 && duration > 0 && anchors / (duration / 60) >= DENSE_ANCHORS_PER_MINUTE;
+  denseRecords.set(record, dense);
+  return dense;
 }
 
 /**

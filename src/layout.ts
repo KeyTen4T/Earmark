@@ -1,5 +1,6 @@
 // One place that decides between the phone layout and the desktop one (sidebar, wide grids, dialogs).
 import { Platform, useWindowDimensions } from 'react-native';
+import { C, subscribeTheme } from './theme';
 
 export const SIDEBAR_WIDTH = 236;
 /** Side padding the desktop shell puts around each screen. */
@@ -23,11 +24,21 @@ export function useLayout() {
   };
 }
 
-/** Dark scrollbars and no focus rings, so the desktop window doesn't look like a web page. */
+let watchingTheme = false;
+
+/** Dark scrollbars and no focus rings on mouse clicks, with the theme's accent for the keyboard's. */
 export function applyDesktopStyles() {
   if (Platform.OS !== 'web') return;
   const doc = (globalThis as any).document;
-  if (!doc || doc.getElementById('earmark-desktop-css')) return;
+  if (!doc) return;
+  const root = doc.documentElement;
+  const syncAccent = () => root?.style?.setProperty('--earmark-accent', C.accent);
+  syncAccent();
+  if (!watchingTheme) {
+    watchingTheme = true;
+    subscribeTheme(syncAccent);
+  }
+  if (doc.getElementById('earmark-desktop-css')) return;
   const el = doc.createElement('style');
   el.id = 'earmark-desktop-css';
   el.textContent = `
@@ -38,7 +49,7 @@ export function applyDesktopStyles() {
     ::-webkit-scrollbar-thumb:hover { background: #4D4235; }
     ::-webkit-scrollbar-track { background: transparent; }
     input, textarea { outline: none; }
-    :focus-visible { outline: 2px solid #F2B25C; outline-offset: 2px; }
+    :focus-visible { outline: 2px solid var(--earmark-accent); outline-offset: 2px; }
     input:focus-visible, textarea:focus-visible { outline: none; }
     ::selection { background: rgba(242,178,92,0.35); }
   `;
