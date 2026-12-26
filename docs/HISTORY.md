@@ -11,7 +11,25 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.47** (25 Dec): the three entries below.
+- **Current release: 1.3.48** (25 Dec): the entry below.
+- **1.3.48: 38 fixes from a scan by opencode** (25 Dec), 16 by Claude and 22 by opencode. Tried in a browser with made-up
+  books: the player's failures, the theme change, toasts and the server token. File blocking was tried in the real desktop
+  app. The rest by tests or reading only; nothing on a phone, a TV, a real account or the real read-along server.
+  - Player: `unloaded` marks a file whose link failed (the old audio is paused and its reports ignored), `aimed` a seek made
+    while loading, and `retry` loads the file aimed for. Only an auto-advance keeps retrying by itself (`keepTrying`).
+  - Storage: screens saved whole lists they had read earlier, over what a sync brought. Now `hideBook`, `setWanted`,
+    `editReadElsewhere` and `shelfAfterImport` change only their own entry, inside `serial`. A sync cycle ends at once when
+    the account is disconnected or changed.
+  - Read-along: a partial is saved only while its job is still pending (`saveReadalongPartial`'s `jobId`); the one local job
+    belongs to one book (`getJobBook`); an EPUB download is written beside the old one and only the newest takes its place;
+    the tool ends with an error when no audio loaded, or in an app's build when nothing matched.
+  - Spoilers: the quiz and "Previously on" use `storyPlace`, as the story so far did.
+  - Security: the server token is deleted when the address becomes another server's (`sameServer`); sources may ask only for
+    http(s), and Electron refuses `file://` to pages (home network addresses stay allowed, for sources at home); EPUBs are
+    limited to 200 MB unpacked; IPv4 addresses with leading zeros are no home address.
+  - Server: the worker survives database errors, finished jobs' folders are cleaned at start, and SIGTERM lets the tool
+    clean up after itself. Not yet installed on the user's server.
+- **1.3.47** (25 Dec): the three entries below.
 - **1.3.47: a full check for bugs and security** (25 Dec). Each fault below was made to happen in the old code and
   tried again after its fix, except where it says so. None of it on a real phone, TV or the real read-along server.
   - Closing the desktop app during a read-along build left the TorBox key in a plain file (`config.json`, readable by the
