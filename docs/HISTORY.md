@@ -11,7 +11,26 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.49** (25 Dec): the entry below.
+- **Current release: 1.3.50** (25 Dec): the entry below.
+- **1.3.50: a faster app, and other debrid services** (25 Dec), asked for by the user.
+  - Debrid services: `src/debrid/` adds Real-Debrid, AllDebrid, Premiumize and Debrid-Link behind the calls `torbox.ts`
+    already had. The one stored key says which service it is for (`service.ts`; a bare key is TorBox's). The others' books get ids made from the
+    hash, their files ids made from the path. Premiumize names no hash, so one is made from the folder's name: covers, details
+    and places from another service do not carry over to it. `progress-carry.ts` moves a book's place to its new id and finds the
+    file by chapter number. Written from the official docs. Checked: bad keys against all four real services, listing with
+    AllDebrid's public demo key, and signing in, listing and playing in a browser against fakes. No real account.
+    Not there for them: narrator preview (it deletes a torrent, which must be told from the user's own), the seeder check and
+    building read-alongs (`readalong.py` and the server fetch from TorBox). Downloads and read-alongs made under one service do not match another's files.
+  - Playback starts from this device's spot at once and syncs beside it (`checkOtherDevices` in `PlayerContext.tsx`); saves are
+    held back meanwhile, so an old spot is never stamped as the newest. The start position is asked for together with the file, the
+    links of the Continue book and of the next file are fetched ahead (`src/player/links.ts`), and the expo-audio patch
+    keeps 60 s behind the playhead and starts after 1 s of buffer.
+  - The last library list is shown at start until the real one arrives (`src/library-copy.ts`). Screens are memoised, a hidden tab is not
+    redrawn, Discover and Settings are made after the Library, and `usePlayerActions` / `useNowPlayingId` / `usePlayerPrefs` spare
+    screens the player's changes. Shorter fades.
+  - Measured in a browser slowed four times, with made-up delays, before and after: tapping a book to sound 3.0 s and 1.6 s, resuming after three
+    minutes 1.2 s and 0.3 s, books on screen at a later start 1.9 s and 0.6 s. The user tried it on the phone ("works well"); not tried on a TV or
+    in the desktop app.
 - **1.3.49: sources stay off the home network** (25 Dec), asked for by the user. `publicAddress`
   (`src/scrapers/home-network.ts`) guards every request of a source (`request` in `engine.ts`) and its covers; odd
   spellings of an address are refused, not worked out. On the desktop `desktop/home-network.js` also stops redirects
