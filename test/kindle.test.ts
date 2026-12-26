@@ -1,0 +1,103 @@
+// The e-reader sync: places in the EPUB against spots in the audio (src/kindle).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { strToU8, zipSync } from 'fflate';
+import { atOnce } from '../src/slices';
+import { parseEpub } from '../src/readalong/epub';
+import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
+import { checkOf, parseFromReader, parseToReader, withBook, type BookForReader } from '../src/kindle/format';
+import { audioAt, firstWord, paragraphAt, paragraphHeard, placeSteps, probesOf } from '../src/kindle/places';
+
+const page = (body: string) => strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`);
+const epub = zipSync({
+  'META-INF/container.xml': strToU8('<container><rootfiles><rootfile full-path="OEBPS/c.opf"/></rootfiles></container>'),
+  'OEBPS/c.opf': strToU8('<package><metadata><dc:title>T</dc:title></metadata><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'),
+  'OEBPS/a.xhtml': page('<h1>Chapter the very first one</h1><p>The harbour was quiet that morning.</p><img src="x.png"/><p>Maria <em>counted the</em> boats twice before supper.</p>'),
+  'OEBPS/b.xhtml': page('<div class="c"><h2>Chapter the second of them</h2><p>Nobody had seen the lighthouse keeper.</p><p/><p>“He’ll be back,” said the old captain.</p></div>'),
+});
+const places = atOnce(placeSteps(epub));
+const { paragraphs } = parseEpub(epub);
+const words = buildWordIndex(paragraphs);
+const para = (start: string) => paragraphs.findIndex((p) => p.startsWith(start));
+
+test('every paragraph of the read-along has a path, in the same order', () => {
+  assert.deepEqual(places.paragraphs.map((p) => p[1]), paragraphs.map(checkOf));
+  assert.equal(places.paragraphs[para('Maria')][0], '/body/DocFragment[1]/body/p[2]');
+  assert.equal(places.paragraphs[para('Chapter the first') < 0 ? 0 : 0][0], '/body/DocFragment[1]/body/h1');
+  assert.match(places.paragraphs[para('Nobody')][0], /^\/body\/DocFragment\[2\]\/body\/div\/p\[1\]$/);
+});
+
+test('a place from KOReader finds its paragraph', () => {
+  const at = (xp: string) => paragraphAt(places, xp);
+  places.paragraphs.forEach(([xp], i) => assert.equal(at(`${xp}/text().0`), i));
+  assert.equal(at('/body/DocFragment[1]/body/p[2]/em/text()[1].4'), para('Maria')); // inside a word in italics
+  assert.equal(at('/body/DocFragment[1]/body/img.0'), para('Maria')); // a picture: the text after it
+  assert.equal(at('/body/DocFragment[1]/body/h1[1]/text().3'), 0); // a lone one, numbered
+  assert.equal(at('/body/DocFragment[2].0'), para('Chapter the second'));
+  assert.equal(at('/body/DocFragment[2]/body/div/p[99]/text().0'), para('Chapter the second')); // unknown: what it is in
+  assert.equal(at('/body/DocFragment[9]/body/p'), null);
+  assert.equal(at(''), null);
+});
+
+test('a book with self-closed tags has KOReader’s paths, and the read-along’s numbers', () => {
+  const book = zipSync({
+    'META-INF/container.xml': strToU8('<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'),
+    'c.opf': strToU8('<package><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>'),
+    'a.xhtml': page('<a id="p1"/><h2>The first of the headings</h2><p>Some words before the anchor<a id="p2"/> and some words after it.</p><a id="p3"/><p>The last paragraph of this chapter.</p>'),
+  });
+  const { paragraphs: got } = atOnce(placeSteps(book));
+  assert.equal(got.length, parseEpub(book).paragraphs.length);
+  assert.deepEqual(got.map((p) => p[0].split('/body/').pop()), ['h2', 'p[1]', 'p[2]']);
+});
+
+const total = words.length;
+const cut = firstWord(words, para('Chapter the second'));
+const record = {
+  epub: { hash: 'e', fileId: 1, title: 'T', paragraphs: paragraphs.length, paragraphsSha1: 's' }, timing: 2,
+  files: [
+    { id: 7, duration: 100, anchors: [[0, 0, 0], [90, words[cut - 1], cut - 1]] },
+    { id: 8, duration: 200, anchors: [[10, words[cut], cut], [190, words[total - 1], total - 1]] },
+  ],
+} as unknown as ReadalongRecord;
+
+test('from the page to the audio and back is the same paragraph, across files', () => {
+  paragraphs.forEach((_, i) => {
+    const audio = audioAt(record, words, i)!;
+    assert.equal(audio.fileId, i < para('Chapter the second') ? 7 : 8);
+    assert.equal(paragraphHeard(record, words, audio.fileId, audio.position + 0.2), i, paragraphs[i]);
+  });
+  assert.equal(audioAt({ ...record, files: [] }, words, 1), null);
+  assert.equal(paragraphHeard(record, words, 99, 5), null);
+});
+
+test('the check ignores what two readers write differently, and says when it can’t tell', () => {
+  assert.equal(checkOf('“He’ll be  back,” said the old captain.'), checkOf('"HELL be back" - said the old captain'));
+  assert.notEqual(checkOf('Nobody had seen the lighthouse keeper.'), checkOf('Nobody had seen the lighthouse keepers.'));
+  assert.equal(checkOf('Chapter 1'), 0);
+  assert.equal(probesOf(places).length, 5);
+});
+
+test('the plugin counts the same way: its own test reads these numbers', () => {
+  for (const [text, check] of JSON.parse(readFileSync('tools/koreader/checks.json', 'utf8'))) assert.equal(checkOf(text), check, text);
+});
+
+test('what the reader wrote is taken with care', () => {
+  const now = 1_000_000_000;
+  const f = (b: unknown) => parseFromReader(JSON.stringify({ v: 1, books: { AB: b } }), now);
+  assert.deepEqual(f({ xp: '/x', epub: 's', at: 5 }), { ab: { xp: '/x', epub: 's', at: 5 } });
+  assert.deepEqual(f({ xp: '/x', epub: 's', at: now + 3_600_000 }), {}, 'a wrong clock never beats what is listened to later');
+  assert.deepEqual(f({ xp: 3, epub: 's', at: 5 }), {});
+  for (const bad of ['', '[]', '{"books":[]}', 'x', undefined]) assert.deepEqual(parseFromReader(bad, now), {});
+});
+
+test('a book is told again only for a new place, and ten are kept', () => {
+  const book = (xp: string, at: number): BookForReader => ({ title: 'T', epub: 's', probes: [], xp, check: 1, at });
+  let file = withBook(parseToReader(undefined), 'a', book('/1', 1))!;
+  assert.equal(withBook(file, 'a', book('/1', 9)), null);
+  assert.equal(withBook(file, 'a', book('/2', 0)), null, 'an older place');
+  for (let i = 2; i < 14; i++) file = withBook(file, `b${i}`, book('/1', i))!;
+  assert.equal(Object.keys(file.books).length, 10);
+  assert.ok(!file.books.a && file.books.b13);
+  assert.deepEqual(parseToReader(JSON.stringify(file)), file);
+});

@@ -39,13 +39,15 @@ read-along work.
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
-**Feature pause** since 26 Dec, agreed with the user: until the TV checklist is done, fix and simplify instead of adding.
+The feature pause of 26 Dec was lifted by the user the same day; the TV checklist waits until they are back at the TV.
 
 **Ideas**: every earlier one is built. Offered on 24 Dec and not yet picked: a note on a clip shown on the ending
 page, and sharing progress with one other person. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- Not released yet: Kindle sync (`src/kindle/`, `tools/koreader/earmark.koplugin`) on a real Kindle or with a real gist (tried in KOReader on this computer, with
+  real books and a made-up GitHub). The user's Kindle is jailbroken, but they are away from it.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
 - A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.
@@ -131,6 +133,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **AI features** are only offered while `useHasAiKey()` is true, and live on one page (`AskSheet`): add a new one there, not to the player's menu.
 - **Settings**: what is set up once goes under Advanced.
 - **Automatic backups** (`src/auto-backup*.ts`) delete only files this device wrote itself.
+- **Kindle sync**: the app writes only `earmark-to-reader.json`, the plugin only `earmark-from-reader.json`; the plugin never touches the sync gist. Its trouble never
+  fails a sync. `checkOf` and the plugin's `core.check` must count alike (`tools/koreader/checks.json`).
 - **Narrator preview** may delete only a torrent its own add returned.
 - **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history). The expo-audio patch
   also makes ExoPlayer own audio focus (`setAudioAttributes(…, true)`) and turns off expo-audio's own focus requests;
@@ -147,6 +151,7 @@ The delegation and round-trip rules are global, in `~/.claude/CLAUDE.md` (source
 ```bash
 npm run typecheck
 npm test
+npm run test:koreader  # the Kindle plugin against a made-up KOReader, in LuaJIT
 npm run test:screens   # opens every main screen in headless Chrome with a made-up account; needs a minute
 ```
 

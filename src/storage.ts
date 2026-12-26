@@ -116,6 +116,9 @@ async function setJSON(key: string, v: unknown): Promise<void> {
 }
 
 // ---- Automatic backups (src/auto-backup.ts). Of this device only: never synced and never in a backup. ----
+/** The gist an e-reader shares with this device; null while that is off (src/kindle). */
+export const loadKindleGist = () => getJSON<string | null>('kindle_gist', null);
+export const saveKindleGist = (id: string | null) => (id ? setJSON('kindle_gist', id) : AsyncStorage.removeItem('kindle_gist'));
 export const loadAutoBackup = async () => parseAutoBackup(await getJSON<unknown>('auto_backup', null));
 export const saveAutoBackup = (s: AutoBackup) => setJSON('auto_backup', s);
 

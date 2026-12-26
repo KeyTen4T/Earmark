@@ -45,6 +45,7 @@ Several people can use the same TorBox key, each on their own device. Keep in mi
 - **Custom sources**: import `.json` files (several at once), a URL, or pasted JSON. You can toggle each source on or off. See [SCRAPERS.md](SCRAPERS.md).
 - **Hardcover**: connect your account in Settings, then tap **Track** in the player to match the book. It's marked Currently Reading, listening progress syncs about every 2 minutes and when you pause, the book is marked Read when you finish, and your rating is sent along.
 - **Read-along** (experimental): the book's text beside the audio, with the current paragraph highlighted; tap a paragraph to jump there.
+- **Kindle** (experimental): with a read-along and a jailbroken Kindle running KOReader, reading and listening share one place. See [KINDLE.md](KINDLE.md).
 - **Clips and notes**: save the moment you're hearing with a note, and find it again under Clips.
 - **Listening stats**: time per week and year, streaks, a weekly goal, and a year in review every December.
 - **AI features** (optional, with your own free Gemini or Groq key): ask questions about the book, get a recap of the last part or of each chapter, take a quiz, or have a book picked for you. Answers come from the part you've heard only, and most need a read-along. Using one sends short parts of the book's text to that service.

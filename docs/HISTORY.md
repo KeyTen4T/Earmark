@@ -12,6 +12,14 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.53** (26 Dec): the entry below.
+- **Not released: a Kindle and the audiobook at one place** (26 Dec). A KOReader plugin and `src/kindle/`, for books with a read-along.
+  - The app turns a spot in the audio into the paragraph's path in the EPUB as KOReader writes it, and back. The plugin checks a number for the text there,
+    jumps, and sends the page it is left at. It recognises the book by five paragraphs, and allows for files being counted up to three apart.
+  - A gist of its own, with one file per writer. The page counts as another device's progress, by its time on GitHub's clock (a Kindle's is often wrong).
+  - Tried in KOReader 2026.07.1 for Linux: every paragraph of both read-along books and of 29 of 31 other EPUBs is where the app says; the other two never close
+    their paragraphs. It showed that KOReader takes `<a/>` as closed (the app now reads files so for the paths, `placeSteps`), and that `PageUpdate` comes before
+    `getLastProgress` knows the new place.
+  - Not built: highlighting along with the audio. It needs a live link between phone and Kindle.
 - **1.3.54: simpler, safer, better checked, and Linux phones** (26 Dec), after a critical review the user asked for.
   - "Ask the book" is the one page for the AI: a question, "Previously on…", "The story so far" and "Quiz me" (was "Catch me up"). It and the quizzes
     are only offered with an AI key (`src/use-ai-key.ts`), which now sits under Settings → Connections → AI features.

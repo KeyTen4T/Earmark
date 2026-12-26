@@ -21,6 +21,7 @@ import {
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
 import { withRetries } from '../retry';
+import { readReader, applyReader, writeReader, type ReaderFiles } from '../kindle';
 import { stripPartial } from '../readalong/anchors';
 import type { ReadElsewhere } from '../reading-history';
 import type { Clip } from '../clips';
@@ -56,6 +57,7 @@ export function subscribeSyncStatus(fn: (s: SyncStatus) => void): () => void {
 let token: string | null = null;
 let idToHash = new Map<number, string>();
 let hashToId = new Map<string, number>();
+let hashToBook = new Map<string, TBTorrent>();
 let libraryKnown = false;
 let running = false;
 let queued = false;
@@ -66,6 +68,8 @@ let lastAttempt = 0;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
 let listening = false;
+// The last save was a pause or the like: an e-reader may be opened next, so it is told the place at once.
+let paused = false;
 
 /** Reads the stored token and starts listening for local edits. Safe to call repeatedly. Rejects when it can't be read. */
 export function initSync(): Promise<void> {
@@ -94,6 +98,7 @@ export function setSyncLibrary(books: TBTorrent[], known = true): void {
   }
   idToHash = idTo;
   hashToId = hashTo;
+  hashToBook = new Map(books.filter((b) => b.hash).map((b) => [b.hash.toLowerCase(), b]));
   libraryKnown ||= known;
 }
 
@@ -113,6 +118,7 @@ export function scheduleSync(): void {
 /** Progress save trigger: immediate on pause/stop/chapter/finish, otherwise at most every 60s. */
 export function syncAfterProgress(force: boolean): void {
   if (!token) return;
+  if (force) paused = true;
   if (force || Date.now() - lastAttempt > 60_000) void syncNow();
 }
 
@@ -209,6 +215,7 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
       await saveGistId(id);
     }
 
+    const reader: Promise<ReaderFiles | null> = readReader(t); // never fails: without an answer the cycle goes on as if there were none
     let remote: SyncDoc;
     try {
       remote = await readDoc(t, id, signal);
@@ -225,10 +232,16 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
     if (isTooNew(remote)) return { tooNew: true, changed: false }; // never write over a document from a newer app version
 
     if (over()) return nothing;
-    const merged = mergeDocs(local, remote);
+    const answer = await reader;
+    if (over()) return nothing;
+    const known = mergeDocs(local, remote);
+    // A page turned on an e-reader later than the last listening counts as one more device's place.
+    const merged = await applyReader(known, answer, hashToBook);
+    if (over()) return nothing;
     const changed = await applyMerged(merged, local);
     onRead?.();
     if (!over() && !docEquals(merged, remote)) await writeGist(t, id, JSON.stringify(merged), signal);
+    if (!over() && answer) { void writeReader(t, merged, answer, hashToBook, paused); paused = false; }
     return { tooNew: false, changed };
   } finally {
     if (timer) clearTimeout(timer);

@@ -472,3 +472,4 @@ import './silent-failures.test.ts';
 import './speed.test.ts';
 // A backup file a day.
 import './auto-backup.test.ts';
+import './kindle.test.ts';

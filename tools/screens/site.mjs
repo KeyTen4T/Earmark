@@ -32,13 +32,24 @@ const torrent = {
   files: Array.from({ length: FILES }, (_, i) => { const n = `${String(i + 1).padStart(2, '0')}.mp3`; return { id: i + 1, name: `b/${n}`, short_name: n, size: 2_400_000, mimetype: 'audio/mpeg' }; }),
 };
 
-/** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along. */
+/** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
+ *  with a page turned on a Kindle a moment ago. */
 function setUp(torrent, record) {
   const real = window.fetch.bind(window), q = new URLSearchParams(location.search);
   const put = (k, on, v) => (on ? localStorage.setItem(k, v) : localStorage.removeItem(k));
   put('secret:torbox_api_key', !q.has('nokey'), 'made-up');
   put('secret:ai_api_key', q.has('ai'), 'AIza-made-up');
   put(`readalong:${torrent.hash}`, !q.has('noread'), JSON.stringify(record));
+  put('secret:github_sync_token', q.has('kindle'), 'made-up-github');
+  put('sync_gist_id', q.has('kindle'), '"main"');
+  put('kindle_gist', q.has('kindle'), '"kindle"');
+  window.__gists = {
+    main: { 'earmark-sync.json': { content: '' } },
+    kindle: {
+      'earmark-to-reader.json': { content: '{"v":1,"books":{}}' },
+      'earmark-from-reader.json': { content: JSON.stringify({ v: 1, books: { [torrent.hash]: { xp: '/body/DocFragment/body/p[101]/text().12', epub: '', at: Date.now() - 1000 } } }) },
+    },
+  };
   window.__errors = [];
   addEventListener('error', (e) => window.__errors.push(String(e.message)));
   addEventListener('unhandledrejection', (e) => window.__errors.push(`rejected: ${e.reason?.message ?? e.reason}`));
@@ -52,6 +63,12 @@ function setUp(torrent, record) {
     u = String(u?.url ?? u);
     if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent] });
     if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
+    const gist = /^https:\/\/api\.github\.com\/gists\/(\w+)$/.exec(u);
+    if (gist && q.has('kindle')) {
+      const files = window.__gists[gist[1]];
+      if (init?.method === 'PATCH') Object.assign(files, JSON.parse(init.body).files);
+      return json({ id: gist[1], files });
+    }
     if (u.startsWith(location.origin) || u.startsWith('/')) return real(u, init);
     return json({ error: 'made-up account' }, 503);
   };

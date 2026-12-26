@@ -1,0 +1,263 @@
+-- Earmark for KOReader: one place for reading and listening. Install steps: KINDLE.md in Earmark's repository.
+local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
+local Event = require("ui/event")
+local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
+local NetworkMgr = require("ui/network/manager")
+local Notification = require("ui/widget/notification")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local logger = require("logger")
+local _ = require("gettext")
+local core = require("earmark_core")
+local gist = require("earmark_gist")
+local request = require("earmark_request")
+
+local TOKEN_FILE = DataStorage:getSettingsDir() .. "/earmark-token.txt"
+
+local Earmark = WidgetContainer:extend{ name = "earmark", is_doc_only = false }
+
+local function readToken()
+    local f = io.open(TOKEN_FILE, "r")
+    if not f then return nil end
+    local token = (f:read("*a") or ""):gsub("%s+", "")
+    f:close()
+    return token ~= "" and token or nil
+end
+
+local function writeToken(token)
+    local f = io.open(TOKEN_FILE, "w")
+    if not f then return false end
+    f:write((token:gsub("%s+", "")))
+    f:close()
+    return true
+end
+
+local function say(text) UIManager:show(InfoMessage:new{ text = text }) end
+
+function Earmark:init()
+    self.ui.menu:registerToMainMenu(self)
+end
+
+-- ---- The open book ----
+
+--- Only books whose text flows (EPUB): the others have no places Earmark knows.
+function Earmark:usable()
+    return self.ui.document ~= nil and self.ui.rolling ~= nil
+end
+
+function Earmark:here()
+    return self.ui.rolling:getLastProgress()
+end
+
+function Earmark:text(xp)
+    local ok, text = pcall(function()
+        return self.ui.document:isXPointerInDocument(xp) and self.ui.document:getTextFromXPointer(xp) or nil
+    end)
+    return ok and text or nil
+end
+
+function Earmark:save()
+    if self.state then self.ui.doc_settings:saveSetting("earmark", self.state) end
+end
+
+function Earmark:onReaderReady()
+    if not self:usable() then return end
+    self.state = self.ui.doc_settings:readSetting("earmark") or {}
+    self.state.place = self.state.place or self:here()
+    -- After the first page is drawn, so opening a book never waits for the network.
+    UIManager:scheduleIn(1, function() self:sync("open") end)
+end
+
+--- When a page was last turned (this device's clock). KOReader tells before it knows the new place, so where to is asked later.
+function Earmark:onPageUpdate()
+    if self.state and not self.jumping then self.state.read_at = os.time() end
+end
+Earmark.onPosUpdate = Earmark.onPageUpdate
+
+--- Whether the book is at another place than at the last sync because pages were turned.
+function Earmark:hasRead()
+    return self.state.read_at ~= nil and self:here() ~= self.state.place
+end
+
+function Earmark:onNetworkConnected() self:sync("open") end
+function Earmark:onSuspend() self:sync("leave") end
+function Earmark:onCloseDocument()
+    self:sync("leave")
+    self.state = nil
+end
+function Earmark:onSaveSettings() self:save() end
+
+-- ---- Sync ----
+
+function Earmark:gistId(token)
+    local id = G_reader_settings:readSetting("earmark_gist")
+    if id then return id end
+    local err
+    id, err = gist.find(request, token)
+    if id then G_reader_settings:saveSetting("earmark_gist", id) end
+    return id, err
+end
+
+--- Earmark's file and its clock, or nil and why not.
+function Earmark:fetch(token)
+    local id, err = self:gistId(token)
+    if not id then return nil, err end
+    local files
+    files, err = gist.read(request, token, id)
+    if not files and err == "gone" then -- made anew by Earmark, perhaps
+        G_reader_settings:delSetting("earmark_gist")
+        id, err = self:gistId(token)
+        if not id then return nil, err end
+        files, err = gist.read(request, token, id)
+    end
+    if not files then return nil, err end
+    files.id = id
+    files.offset = (core.http_time(files.date) or os.time()) - os.time()
+    return files
+end
+
+--- Finds which of Earmark's books this file is, by its text.
+function Earmark:link(books)
+    for key, book in pairs(books) do
+        local by = core.match(book.probes, function(xp) return self:text(xp) end)
+        if by then
+            self.state.key, self.state.epub, self.state.shift = key, book.epub, by
+            return true
+        end
+    end
+    return false
+end
+
+--- why: "open", "leave" (nothing may be asked, and it must be quick) or "menu" (says what happened).
+function Earmark:sync(why)
+    if not self.state or self.asking then return end
+    local by_hand = why == "menu"
+    local token = readToken()
+    if not token then
+        if by_hand then say(_("Add your GitHub token first.")) end
+        return
+    end
+    if why == "leave" and not self:hasRead() then return end
+    if not NetworkMgr:isOnline() then
+        if by_hand then NetworkMgr:runWhenOnline(function() self:sync("menu") end) end
+        return -- a page turned offline is kept, and sent when there is a connection
+    end
+    local ok, err = pcall(self.exchange, self, token, why)
+    if not ok then
+        logger.warn("Earmark: sync failed:", err)
+        if by_hand then say(_("The sync failed. Try again.")) end
+    end
+end
+
+function Earmark:exchange(token, why)
+    local by_hand = why == "menu"
+    local files, err = self:fetch(token)
+    if not files then
+        if by_hand then say(err) end
+        return
+    end
+    local state = self.state
+    local book = state.key and files.to[state.key]
+    -- Not linked yet, or its read-along was made again from another EPUB.
+    if not book or book.epub ~= state.epub then
+        if not self:link(files.to) then
+            if by_hand then say(_("This isn’t a book you are listening to in Earmark, or not the same EPUB. Listen to it for a moment, pause, and try again.")) end
+            return
+        end
+        book = files.to[state.key]
+        if why ~= "leave" then UIManager:show(Notification:new{ text = _("Earmark: found this book") }) end
+    end
+    local what = core.decide(state, book, self:hasRead())
+    if what == "jump" and why ~= "leave" then
+        self:jump(book)
+    elseif what == "send" then
+        self:send(token, files, state.read_at, by_hand)
+    elseif what == "ask" and why ~= "leave" then
+        self.asking = true
+        UIManager:show(ConfirmBox:new{
+            text = _("You listened to this book in Earmark, and read on here, since the last sync. Where do you want to go on?"),
+            ok_text = _("Where I listened"),
+            cancel_text = _("This page"),
+            ok_callback = function() self.asking = nil; if self.state then self:jump(book) end end,
+            cancel_callback = function()
+                self.asking = nil
+                if not self.state then return end
+                self.state.seen = book.at
+                self:send(token, files, os.time(), true) -- chosen now, so it counts from now
+            end,
+        })
+    elseif by_hand then
+        say(_("Reading and listening are at the same place."))
+    end
+    self:save()
+end
+
+function Earmark:jump(book)
+    local state = self.state
+    local xp = core.shifted(book.xp, state.shift or 0)
+    local text = xp and self:text(xp)
+    if not text or (book.check ~= 0 and core.check(text) ~= book.check) then
+        say(_("Earmark’s place wasn’t found in this file."))
+        return
+    end
+    if self.ui.link then self.ui.link:addCurrentLocationToStack() end -- so KOReader's "Go back" undoes it
+    self.jumping = true
+    self.ui:handleEvent(Event:new("GotoXPointer", xp, xp))
+    self.jumping = nil
+    state.seen, state.place, state.read_at = book.at, self:here(), nil
+    self:save()
+    UIManager:show(Notification:new{ text = _("Moved to where you stopped listening") })
+end
+
+function Earmark:send(token, files, read_at, tell)
+    local state = self.state
+    local here = self:here()
+    local at = ((read_at or os.time()) + files.offset) * 1000
+    local xp = core.shifted(here, -(state.shift or 0))
+    if not xp then return end
+    files.from[state.key] = { xp = xp, epub = state.epub, at = at }
+    local ok, err = gist.write(request, token, files.id, files.from)
+    if ok then
+        state.sent, state.place, state.read_at = at, here, nil
+        self:save()
+    end
+    if tell then say(ok and _("Earmark will go on from this page.") or err) end
+end
+
+-- ---- Menu ----
+
+function Earmark:askToken()
+    local dialog
+    dialog = InputDialog:new{
+        title = _("GitHub token"),
+        description = _("With only the “gist” scope. You can also put it in koreader/settings/earmark-token.txt over USB."),
+        input = "",
+        text_type = "password",
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Save"), is_enter_default = true, callback = function()
+                local ok = writeToken(dialog:getInputText())
+                G_reader_settings:delSetting("earmark_gist") -- it may belong to another account
+                UIManager:close(dialog)
+                say(ok and _("Saved.") or _("The token couldn’t be saved."))
+            end },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function Earmark:addToMainMenu(menu_items)
+    menu_items.earmark = {
+        text = _("Earmark"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            { text = _("Sync this book now"), enabled_func = function() return self.state ~= nil end, callback = function() self:sync("menu") end },
+            { text_func = function() return readToken() and _("Replace the GitHub token") or _("Add a GitHub token") end, keep_menu_open = true, callback = function() self:askToken() end },
+        },
+    }
+end
+
+return Earmark
