@@ -403,7 +403,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           <Row last onPress={() => setSyncOpen(true)}
             left={<Badge icon="sync-outline" color="#3D7BFF" />}
             title="Sync between devices"
-            sub={!syncStatus.connected ? 'Sync progress across your devices'
+            sub={!syncStatus.connected ? syncStatus.error || 'Sync progress across your devices'
               : syncStatus.versionTooNew ? 'Update the app to sync'
               : syncStatus.error ? syncStatus.error
               : syncStatus.lastSyncAt ? `Synced ${relativeTime(syncStatus.lastSyncAt)}` : 'Connected'}
@@ -787,6 +787,7 @@ function SyncSheet({ visible, onClose, status }: { visible: boolean; onClose: ()
           </>
         ) : (
           <>
+            {status.error ? <Text style={[T.body, { color: C.danger }]}>{status.error}</Text> : null}
             <Text style={T.body}>Sync listening progress, covers, hidden books, your Want to listen list and playback settings between your devices.</Text>
             <Input value={token} onChangeText={setToken} placeholder="GitHub token (gist scope)" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="GitHub token"
               style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />

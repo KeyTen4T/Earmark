@@ -60,7 +60,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   chapters: TBFile[];
   index: number;
   /** Build from the listener's position (the current chapter's true audio seconds). */
-  startAt?: { fileId: number; seconds: number };
+  /** Where to start a new build: asked when one is started, so the sheet need not follow the playhead. */
+  startAt: () => { fileId: number; seconds: number } | undefined;
   /** Open the text with the part of a running build that is ready. */
   onRead: (partial: ReadalongRecord) => void;
 }) {
@@ -250,7 +251,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setServerError('');
     try {
       if (path === 'server') {
-        const id = await submitServerBuild(book, fileIds, candidate, startAt);
+        const id = await submitServerBuild(book, fileIds, candidate, startAt());
         resetJob();
         setServerJob({
           id, status: 'queued', position: 0, done: 0, total: 0, matched: 0,
@@ -258,7 +259,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           createdAt: null, updatedAt: null,
         });
       } else {
-        await runReadalong(book, fileIds, candidate, startAt);
+        await runReadalong(book, fileIds, candidate, startAt());
       }
     } catch {
       // The local path records the failure in the shared job; the server path sets its own message.

@@ -3,7 +3,8 @@
 // DOMParser, so it runs under the Node test runner, Hermes and the web.
 import { unzipSync } from 'fflate';
 import { parseDocument } from 'htmlparser2';
-import { sha1Hex } from '../scrapers/sha1';
+import { sha1Steps } from '../scrapers/sha1';
+import { atOnce } from '../slices';
 import { utf8 } from '../scrapers/bencode';
 
 // Same set (and order) as readalong.py's _BLOCK_TAGS.
@@ -85,14 +86,11 @@ function unquote(s: string): string {
   return utf8(new Uint8Array(bytes));
 }
 
-/** Read a zip entry, tolerating spaces/percent-encoding/leading ./ in hrefs (readalong.py's _zip_open). */
-function zipOpen(files: Record<string, Uint8Array>, path: string): Uint8Array | null {
-  const want = posixNormpath(unquote(path)).replace(/^[./]+/, '');
-  for (const name of Object.keys(files)) {
-    if (posixNormpath(unquote(name)).replace(/^[./]+/, '') === want) return files[name];
-  }
-  return null;
-}
+/** A name in the zip or an href, without its spaces/percent-encoding/leading ./ (readalong.py's _zip_open). */
+const plainPath = (path: string) => posixNormpath(unquote(path)).replace(/^[./]+/, '');
+
+/** Unpacked at a time: enough that the zip's list of files is not read over and over, little enough to be quick. */
+const BATCH_BYTES = 128 * 1024;
 
 // --------------------------------------------------------------------------------------
 // DOM walking / text extraction
@@ -175,20 +173,33 @@ const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
 const SKIP_EXT = /\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|tiff?|avif|heic|heif|ico|svg|svgz|mp3|m4a|m4b|m4p|aac|ogg|oga|opus|wav|flac|wma|aiff?|amr|ape|mka|mp4|m4v|mov|avi|mkv|webm|wmv|mpg|mpeg|3gp|ttf|ttc|otf|otc|woff2?|eot)$/i;
 
 /** Parses an EPUB's spine into reading-order paragraphs. Mirrors `readalong.parse_epub`. */
-export function parseEpub(bytes: Uint8Array): { title: string; paragraphs: string[] } {
+export const parseEpub = (bytes: Uint8Array): { title: string; paragraphs: string[] } => atOnce(epubSteps(bytes));
+
+/** The same in steps, for `inSlices`. */
+export function* epubSteps(bytes: Uint8Array): Generator<void, { title: string; paragraphs: string[] }> {
   let unpacked = 0;
   // fflate decompresses each kept deflated entry into a fixed buffer of its declared size (never
   // grown), and a stored entry's size is its compressed size, so this total bounds memory.
-  const files = unzipSync(bytes, {
+  // Nothing is unpacked yet: this only lists what is there, the first of each plain name.
+  const entries = new Map<string, { name: string; size: number }>();
+  unzipSync(bytes, {
     filter: (f) => {
       if (SKIP_EXT.test(f.name)) return false;
-      unpacked += f.compression === 0 ? f.size : f.originalSize;
+      const size = f.compression === 0 ? f.size : f.originalSize;
+      unpacked += size;
       if (unpacked > MAX_UNPACKED_BYTES) throw new Error('EPUB is too large to read (its unpacked text is over 200 MB)');
-      return true;
+      const plain = plainPath(f.name);
+      if (!entries.has(plain)) entries.set(plain, { name: f.name, size });
+      return false;
     },
   });
+  const unpack = (names: Set<string>) => unzipSync(bytes, { filter: (f) => names.has(f.name) });
+  const zipOpen = (path: string): Uint8Array | null => {
+    const entry = entries.get(plainPath(path));
+    return entry ? unpack(new Set([entry.name]))[entry.name] : null;
+  };
 
-  const containerBytes = zipOpen(files, 'META-INF/container.xml');
+  const containerBytes = zipOpen('META-INF/container.xml');
   if (!containerBytes) throw new Error('EPUB is missing META-INF/container.xml');
   const container = parseDocument(utf8(containerBytes), { xmlMode: true }) as unknown as DomNode;
 
@@ -198,7 +209,7 @@ export function parseEpub(bytes: Uint8Array): { title: string; paragraphs: strin
   }
   if (!opfPath) throw new Error('container.xml has no rootfile');
 
-  const opfBytes = zipOpen(files, opfPath);
+  const opfBytes = zipOpen(opfPath);
   if (!opfBytes) throw new Error(`EPUB is missing ${opfPath}`);
   const opf = parseDocument(utf8(opfBytes), { xmlMode: true }) as unknown as DomNode;
 
@@ -219,17 +230,33 @@ export function parseEpub(bytes: Uint8Array): { title: string; paragraphs: strin
     if (id && href) manifest[id] = unquote(href);
   }
 
-  const paragraphs: string[] = [];
+  yield;
+
+  const spine: { name: string; size: number }[] = [];
   for (const itemref of elements(opf)) {
     if (itemref.name !== 'itemref') continue;
     const idref = itemref.attribs?.idref;
     if (!idref || !(idref in manifest)) continue;
     const href = manifest[idref].split('#', 1)[0];
     const full = base ? posixNormpath(posixJoin(base, href)) : href;
-    const data = zipOpen(files, full);
-    if (!data) continue;
-    const soup = parseDocument(utf8(data)) as unknown as DomNode;
-    for (const text of extractBlocks(soup)) paragraphs.push(text);
+    const entry = entries.get(plainPath(full));
+    if (entry) spine.push(entry);
+  }
+
+  const paragraphs: string[] = [];
+  for (let i = 0; i < spine.length;) {
+    let size = 0, end = i;
+    while (end < spine.length && (end === i || size + spine[end].size <= BATCH_BYTES)) size += spine[end++].size;
+    const batch = spine.slice(i, end);
+    i = end;
+    const files = unpack(new Set(batch.map((e) => e.name)));
+    yield;
+    for (const { name } of batch) {
+      const soup = parseDocument(utf8(files[name])) as unknown as DomNode;
+      yield;
+      for (const text of extractBlocks(soup)) paragraphs.push(text);
+      yield;
+    }
   }
 
   return { title, paragraphs };
@@ -250,7 +277,21 @@ export function utf8Bytes(s: string): Uint8Array {
 }
 
 /** SHA-1 hex of the paragraph strings joined with "\n" (UTF-8). Mirrors `paragraphs_sha1`. */
-export function paragraphsSha1(paragraphs: (string | null | undefined)[]): string {
-  const joined = paragraphs.map((p) => (p == null ? '' : String(p))).join('\n');
-  return sha1Hex(utf8Bytes(joined));
+export const paragraphsSha1 = (paragraphs: (string | null | undefined)[]): string => atOnce(paragraphsSha1Steps(paragraphs));
+
+/** The same in steps, for `inSlices`. */
+export function* paragraphsSha1Steps(paragraphs: (string | null | undefined)[]): Generator<void, string> {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for (let i = 0; i < paragraphs.length; i += 100) {
+    const text = paragraphs.slice(i, i + 100).map((p) => (p == null ? '' : String(p))).join('\n');
+    const part = utf8Bytes(i ? `\n${text}` : text);
+    parts.push(part);
+    length += part.length;
+    yield;
+  }
+  const all = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return yield* sha1Steps(all);
 }

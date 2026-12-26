@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { createAudioPlayer, preload, setAudioModeAsync } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { TBTorrent, TBFile, chapterList, chapterTitle } from '../torbox';
 import { tidyChapterNames } from '../chapter-names';
@@ -32,6 +32,8 @@ import { adoptSaved, spotAfterOpening, type AdoptInput } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
 import { readyNextInSeries } from '../next-in-series-source';
 import { LINK_TTL_MS } from './links';
+import { createSaveWatch } from './save-watch';
+import { toast } from '../components/ui';
 import { holdingStamp, isOwn, retryDelay, type Unsure } from './unsure';
 import { streamLinks } from './stream-links';
 import { placeIndex } from '../progress-carry';
@@ -185,6 +187,15 @@ export const usePlayerTick = () => {
   return c;
 };
 
+/** The tick fields that stay put while a file simply plays on: for a whole screen that shows play or pause. */
+type Playback = Pick<PlayerState, 'playing' | 'loading' | 'recovering' | 'duration'>;
+const PlaybackCtx = createContext<Playback | null>(null);
+export const usePlayback = () => {
+  const c = useContext(PlaybackCtx);
+  if (!c) throw new Error('usePlayback outside PlayerProvider');
+  return c;
+};
+
 const CHECK_INTERVAL_MS = 3_000; // how often the stall watchdog runs
 const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked to play
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
@@ -248,6 +259,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const aimed = useRef<number | null>(null);
   /** The next save is written at once: a spot chosen while paused gets no later report to save it. */
   const saveNow = useRef(false);
+  const saveWatch = useRef(createSaveWatch(() => toast('Your place in this book couldn’t be saved. Is this device’s storage full?', 'err'))).current;
   // Which open() call is newest: a slower earlier open must not replace a later one.
   const openToken = useRef(0);
   // Set while playback has begun from this device's own spot and a sync is still finding out whether another device
@@ -450,6 +462,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // until the OS pauses us. Ticks keep accumulating afterwards if the audio keeps playing.
       if (!active) { flushListen(); return; }
       touch(); // coming back to the app
+      saveWatch.shown();
       const status = (player.current as any)?.currentStatus;
       if (status) {
         const pos = status.currentTime ?? 0;
@@ -516,7 +529,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       }
     }
     finishedRef.current = { id: c.book.id, done: finished };
-    void saveProgress(c.book.id, {
+    const id = c.book.id;
+    const place: Progress = {
       fileId: c.chapters[at].id,
       chapterIndex: at,
       chapterCount: c.chapters.length,
@@ -524,7 +538,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       duration: here ? c.duration : 0,
       updated: unsure ? holdingStamp(check) : now,
       finished,
-    }, unsure).then(() => syncAfterProgress(force), () => {});
+    };
+    // Tried once more on failure, but never over a newer place saved meanwhile.
+    void saveProgress(id, place, unsure).catch(() => saveProgress(id, place, true))
+      .then(() => { saveWatch.saved(); syncAfterProgress(force); }, () => saveWatch.failed(appActive.current));
     if (done && (!here || c.duration <= 0)) void syncFinished(c.book.id, true, c.book.hash);
     else if (c.duration > 0 && !unsure) {
       syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: at, position: done ? c.duration : c.position, duration: c.duration }, finished, force, c.book.hash);
@@ -878,7 +895,11 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (wantPlaying.current && Platform.OS !== 'web') { p.setPlaybackRate(st.current.rate); p.play(); }
       awaitingSource.current = false;
       unloaded.current = false;
-      if (!recovering.current) void probeChapters(c.book, c.chapters[i], url, !!local);
+      if (!recovering.current) {
+        void probeChapters(c.book, c.chapters[i], url, !!local);
+        // The files on either side are the likeliest to be picked next.
+        for (const f of [c.chapters[i + 1], c.chapters[i - 1]]) if (f && !localUriFor(c.book.hash, f.id)) streamLinks.warm(token, c.book.id, f.id);
+      }
       showOnLockScreen(p, c, i);
       // Fallback in case no "loaded" status arrives (some formats report late).
       setTimeout(() => {
@@ -916,7 +937,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
   };
 
-  /** Near the end of a streamed file, the next one's link is made ready, so the change is not heard. */
+  /**
+   * Near the end of a file, the next one's link is made ready, and on Android its beginning is fetched too, so the change
+   * is hardly heard. (`preload` is Earmark's own there, see the expo-audio patch; the web's would fetch the whole file.)
+   */
   const warmNext = (position: number, duration: number) => {
     const c = st.current;
     const next = c.chapters[c.index + 1];
@@ -924,7 +948,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const key = `${c.book.id}:${next.id}`;
     if (warmed.current === key) return;
     warmed.current = key;
-    if (!localUriFor(c.book.hash, next.id)) streamLinks.warm(token, c.book.id, next.id);
+    if (localUriFor(c.book.hash, next.id)) return;
+    void streamLinks.get(token, c.book.id, next.id)
+      .then((link) => (Platform.OS === 'android' ? preload({ uri: link.url }) : undefined))
+      .catch(() => {}); // the change of file then asks for what it needs itself
   };
 
   const showOnLockScreen = (p: AudioPlayer, c: PlayerState, i: number) => {
@@ -1499,12 +1526,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     duration: s.duration, playing: s.playing, loading: s.loading, recovering: s.recovering,
   }), [s.position, s.positionAt, s.seekPending, s.duration, s.playing, s.loading, s.recovering]);
 
+  const playback = useMemo<Playback>(() => ({ playing: s.playing, loading: s.loading, recovering: s.recovering, duration: s.duration }),
+    [s.playing, s.loading, s.recovering, s.duration]);
+
   return (
     <ActionsCtx.Provider value={actions}>
       <NowCtx.Provider value={s.book?.id}>
         <PrefsCtx.Provider value={prefs}>
           <StableCtx.Provider value={value}>
-            <TickCtx.Provider value={tick}>{children}</TickCtx.Provider>
+            <PlaybackCtx.Provider value={playback}>
+              <TickCtx.Provider value={tick}>{children}</TickCtx.Provider>
+            </PlaybackCtx.Provider>
           </StableCtx.Provider>
         </PrefsCtx.Provider>
       </NowCtx.Provider>

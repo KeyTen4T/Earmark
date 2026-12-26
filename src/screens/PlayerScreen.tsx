@@ -10,11 +10,11 @@ import { Ring, RiseNote, SlideText, useCalm } from '../components/motion';
 import { SnowCap, SnowDome, SnowDrift, Snowfall } from '../components/Festive';
 import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayback, usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { chapterNumbers, chapterRows, fileRows, fmtLength } from '../chapter-names';
-import { chapterAt } from '../chapters/embedded';
+import { chapterAt, chapterBounds } from '../chapters/embedded';
 import { BookStrip, useChapterLengths, useChapterSpan } from '../components/BookStrip';
-import { chapterTitle, type TBFile } from '../torbox';
+import { chapterTitle, type TBFile, type TBTorrent } from '../torbox';
 import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcoverBook, setUserBookRating, searchBooks, subscribeHcSyncError, subscribeHcRangeFinished, HcBook, HcLink, HcSyncError } from '../hardcover';
 import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcover-math';
 import { Stars } from '../components/Stars';
@@ -144,21 +144,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   ending?: React.ReactNode; visible: boolean; openSheet?: PlayerBarSheet; onSheetOpened?: () => void; onClose: () => void; onMeta: (all: Record<string, BookMeta>) => void;
 }) {
   const p = usePlayer();
-  const t = usePlayerTick();
+  const t = usePlayback(); // never usePlayerTick here: what follows the playhead is a component of its own, below
   const drawn = useLinger(visible);
-  const span = useChapterSpan();
-  // The way back after a jump. After a clip the bar above the controls offers it already.
-  const clipReturn = useReturnSpot();
-  const jump = p.jump?.offer && !clipReturn ? p.jump : null;
-  // How far the book was really heard: a quiz must not tell what a jump ahead passed over.
-  const heard = storyPlace({ index: p.index, position: t.position }, jump, clipReturn);
-  const back = useMemo(() => {
-    if (!jump) return null;
-    const into = jump.position - span.start;
-    const here = jump.index === p.index && into >= 0 && (into < span.length || !p.embedded);
-    const place = here ? fmtTime(into) : jump.index === p.index && p.embedded ? p.chapterNames[chapterAt(p.embedded, jump.position)] : p.fileNames[jump.index];
-    return { text: `Back to ${place || fmtTime(jump.position)}`, mark: here ? into : null, onPress: p.undoJump };
-  }, [jump, p.index, p.embedded, span.start, span.length]);
+  const chapterStart = p.embedded && t.duration > 0 ? chapterBounds(p.embedded, p.embeddedIndex, t.duration).start : 0;
   const { height, fontScale } = useWindowDimensions();
   // Large system text needs wider buttons in the speed and sleep sheets.
   const perRow = (n: number) => (fontScale > 1.3 ? Math.ceil(n / 2) : n);
@@ -227,7 +215,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [showText, setShowText] = useState(false);
   const [carMode, setCarMode] = useState(false);
   const carDrawn = useLinger(carMode);
-  const [, tick] = useState(0);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
   const readalong = readalongBridge();
   const readalongJob = useReadalongJob();
@@ -282,7 +269,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   }, [visible, p.book?.id]);
 
   const markFinished = async () => {
-    const near = t.duration > 0 && t.position / t.duration >= NEAR_END;
+    const near = t.duration > 0 && p.positionNow() / t.duration >= NEAR_END;
     if (!near && !(await confirmAction('Mark as finished?', `${p.fileName || p.displayTitle} goes on the Finished shelf.`, 'Mark as finished'))) return;
     setSheet(null);
     p.finishBook();
@@ -400,13 +387,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     if (!readalongRecord) setShowText(false);
   }, [readalongRecord]);
 
-  useEffect(() => { // the sleep countdown only needs ticking while the app can draw it
-    if (p.sleep?.kind !== 'minutes' || !appActive) return;
-    tick((x) => x + 1); // recompute at once when the app comes back
-    const id = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(id);
-  }, [p.sleep, appActive]);
-
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => setAppActive(next !== 'background'));
     return () => sub.remove();
@@ -421,10 +401,10 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const raModel: SeekModel | null = Platform.OS === 'android' ? 'media3' : Platform.OS === 'web' ? 'ffmpeg' : null;
   // Where to start a new build: the current chapter and its true audio seconds (falls back to the
   // raw position when there is no seek map/model).
-  const startSeconds = readalongTime(raSeek, raModel, p.seekBase, t.position);
-  const startAt = raFileId >= 0 && Number.isFinite(startSeconds) && startSeconds >= 0
-    ? { fileId: raFileId, seconds: startSeconds }
-    : undefined;
+  const startAt = () => {
+    const seconds = readalongTime(raSeek, raModel, p.seekBase, p.positionNow());
+    return raFileId >= 0 && Number.isFinite(seconds) && seconds >= 0 ? { fileId: raFileId, seconds } : undefined;
+  };
 
   // The desktop split: what the right pane holds, or no second pane for a one-file book with no
   // read-along. Pure logic, in src/player/panes.ts so the test runner covers it.
@@ -498,7 +478,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // The cover takes whatever height is left once the title, scrubber, controls and buttons are laid
   // out, so the whole player fits on short phone screens.
   const art = Math.max(120, Math.min(width - 64, artBox ? artBox - 16 : height * 0.4, 380));
-  const sleepLabel = !p.sleep ? 'Sleep' : p.sleep.kind === 'chapter' ? 'End ch.' : fmtTime((p.sleep.endsAt - Date.now()) / 1000);
 
   const twoPane = panes.twoPane;
   // The left pane stays a comfortable fixed width; the cover is scaled to fit it rather than filling it.
@@ -515,19 +494,10 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const paneTitle = showingText ? 'Read along' : `${p.chapterCount} chapter${p.chapterCount === 1 ? '' : 's'}`;
 
   const readalongView = () => (
-    <ReadalongView
+    <LiveReadalong seek={raSeek} model={raModel}
       audioHash={book.hash}
       record={readalongRecord!}
       fileId={p.chapters[p.index]?.id ?? -1}
-      clock={{
-        position: readalongTime(raSeek, raModel, p.seekBase, t.position),
-        at: t.positionAt,
-        rate: p.rate,
-        playing: t.playing,
-        loading: t.loading,
-        recovering: t.recovering,
-        seekPending: t.seekPending,
-      }}
       build={localBuild ?? serverBuild}
       onSeek={(seconds) => p.seek(readalongSeekTarget(raSeek, raModel, seconds))}
       onManage={(readalong || serverReady) ? () => setSheet('readalong') : undefined}
@@ -619,7 +589,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <PreviouslyBar onOpen={() => setSheet('previously')} />
       <SeriesEndingCard />
       <FinishBar />
-      <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} back={back}
+      <PlayerScrubber
         label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
       {/* The chapter list has this strip on top, so it is not repeated while the list is beside it. */}
       {compact || (panes.twoPane && !showingText) ? null : <View style={{ marginTop: 6, marginBottom: -8 }}><BookStrip place onPress={() => setSheet('chapters')} /></View>}
@@ -660,12 +630,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, height: 34, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.accent }}>
             <Ionicons name="bookmark" size={14} color={C.accent} />
             <Text style={{ color: C.text, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
-              Clip saved at {fmtTime(Math.max(0, (clip.saved?.position ?? 0) - span.start))}
+              Clip saved at {fmtTime(Math.max(0, (clip.saved?.position ?? 0) - chapterStart))}
             </Text>
           </View>
         </RiseNote>
         <Pill icon="speedometer-outline" label={`${p.rate}×`} accessibilityLabel={`Playback speed, ${p.rate}×`} active={p.rate !== 1} onPress={() => setSheet('speed')} />
-        <Pill icon="moon-outline" label={sleepLabel} accessibilityLabel={`Sleep timer, ${sleepLabel}`} active={!!p.sleep} onPress={() => setSheet('sleep')} />
+        <SleepPill appActive={appActive} onPress={() => setSheet('sleep')} />
         {/* The phone's Chapters button is in the header; a fifth pill would not fit here. */}
         <Pill icon={clip.failed ? 'alert-circle-outline' : clip.saved ? 'create-outline' : 'bookmark-outline'} label={clip.failed ? 'Not saved' : clip.saved ? 'Add note' : 'Clip'}
           accessibilityLabel={clip.failed ? 'The clip was not saved, try again' : clip.saved ? 'Clip saved. Add a note' : 'Save a clip of this moment'} active={!!clip.saved}
@@ -854,8 +824,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Sheet>
         {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
-        {sheet === 'quiz' && <QuizSheet onClose={() => setSheet(null)} book={p.book} meta={p.meta}
-          live={{ fileId: p.chapters[heard.index]?.id ?? 0, position: heard.position }} />}
+        {sheet === 'quiz' && <LiveQuiz onClose={() => setSheet(null)} book={p.book} meta={p.meta} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
         {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} />}
@@ -873,6 +842,66 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       </View>
     </Modal>
   );
+}
+
+/** Where the listener was before a jump, while going back is offered. After a clip the bar above the controls offers it already. */
+function useJumpBack() {
+  const p = usePlayer();
+  const clipReturn = useReturnSpot();
+  return { clipReturn, jump: p.jump?.offer && !clipReturn ? p.jump : null };
+}
+
+/** The seek bar with the way back after a jump. It follows the playhead, so the player around it does not have to. */
+function PlayerScrubber({ label }: { label?: string }) {
+  const p = usePlayer();
+  const span = useChapterSpan();
+  const { jump } = useJumpBack();
+  const back = useMemo(() => {
+    if (!jump) return null;
+    const into = jump.position - span.start;
+    const here = jump.index === p.index && into >= 0 && (into < span.length || !p.embedded);
+    const place = here ? fmtTime(into) : jump.index === p.index && p.embedded ? p.chapterNames[chapterAt(p.embedded, jump.position)] : p.fileNames[jump.index];
+    return { text: `Back to ${place || fmtTime(jump.position)}`, mark: here ? into : null, onPress: p.undoJump };
+  }, [jump, p.index, p.embedded, span.start, span.length]);
+  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} back={back} label={label} />;
+}
+
+/** The quiz, told how far the book was really heard: it must not tell what a jump ahead passed over. */
+function LiveQuiz(props: { onClose: () => void; book: TBTorrent; meta: BookMeta }) {
+  const p = usePlayer();
+  const { position } = usePlayerTick();
+  const { jump, clipReturn } = useJumpBack();
+  const heard = storyPlace({ index: p.index, position }, jump, clipReturn);
+  return <QuizSheet {...props} live={{ fileId: p.chapters[heard.index]?.id ?? 0, position: heard.position }} />;
+}
+
+/** The read-along text with the player's clock, which it reads when it needs it instead of being redrawn for it. */
+function LiveReadalong({ seek, model, ...view }: Omit<React.ComponentProps<typeof ReadalongView>, 'clock' | 'playing' | 'stillAt'> & {
+  seek: Parameters<typeof readalongTime>[0]; model: SeekModel | null;
+}) {
+  const p = usePlayer();
+  const t = usePlayerTick();
+  const now = {
+    position: readalongTime(seek, model, p.seekBase, t.position), at: t.positionAt, rate: p.rate,
+    playing: t.playing, loading: t.loading, recovering: t.recovering, seekPending: t.seekPending,
+  };
+  const clock = useRef(now);
+  clock.current = now;
+  return <ReadalongView {...view} clock={clock} playing={now.playing} stillAt={now.playing ? -1 : now.position} />;
+}
+
+/** The sleep timer's button, which counts down by itself while the app can draw it. */
+function SleepPill({ appActive, onPress }: { appActive: boolean; onPress: () => void }) {
+  const { sleep } = usePlayer();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (sleep?.kind !== 'minutes' || !appActive) return;
+    tick((x) => x + 1); // recompute at once when the app comes back
+    const id = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, [sleep, appActive]);
+  const label = !sleep ? 'Sleep' : sleep.kind === 'chapter' ? 'End ch.' : fmtTime((sleep.endsAt - Date.now()) / 1000);
+  return <Pill icon="moon-outline" label={label} accessibilityLabel={`Sleep timer, ${label}`} active={!!sleep} onPress={onPress} />;
 }
 
 /** True while `on`, and long enough after it for the closing animation. What is closed is then not built on every tick. */
@@ -945,9 +974,37 @@ function useSeriesShelf() {
   };
 }
 
+type RowProps = { name: string; number: string; length: number | null; done: boolean; onPress: () => void };
+
+/** The current chapter's row: the only one that follows the playhead. */
+function CurrentRow(props: RowProps) {
+  const { into } = useChapterSpan();
+  const { playing } = usePlayback();
+  return <ChapterRow {...props} cur into={into} playing={playing} />;
+}
+
+function ChapterRow({ name, number, length, done, onPress, cur = false, into = 0, playing = false }: RowProps & { cur?: boolean; into?: number; playing?: boolean }) {
+  const left = cur && length ? Math.max(0, length - into) : null;
+  const time = cur ? (left != null ? `${fmtLength(left) || 'Under 1 min'} left` : '') : fmtLength(length);
+  return (
+    <Tap onPress={onPress} scaleTo={0.99} accessibilityLabel={[name, cur ? 'current' : done ? 'finished' : '', time].filter(Boolean).join(', ')} accessibilityState={{ selected: cur }}
+      style={{ paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
+      <View style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 24, alignItems: 'center' }}>
+          {cur ? <Ionicons name={playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
+            done ? <Ionicons name="checkmark" size={16} color={C.faint} /> :
+              <Text numberOfLines={1} style={{ color: C.faint, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{number}</Text>}
+        </View>
+        <Text numberOfLines={1} style={{ flex: 1, color: cur ? C.accent : done ? C.sub : C.text, fontWeight: cur ? '700' : '500', fontSize: 15 }}>{name}</Text>
+        <Text style={[T.small, { color: cur ? C.text : C.sub, fontVariant: ['tabular-nums'] }]}>{time}</Text>
+      </View>
+      {cur ? <View style={{ marginLeft: 36, paddingBottom: 12 }}><Bar value={length ? into / length : 0} height={3} /></View> : null}
+    </Tap>
+  );
+}
+
 function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: number) => void; onFile: (i: number) => void; scrollToken?: number; style?: any }) {
-  const p = usePlayer();
-  const t = usePlayerTick();
+  const p = usePlayer(); // not the tick: only the current row follows the playhead
   const ref = useRef<FlatList>(null);
   const [open, setOpen] = useState(false); // the finished chapters unfolded
   const [openFiles, setOpenFiles] = useState(false); // and the finished files
@@ -979,7 +1036,6 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
   const rows = useMemo(() => (grouped ? fileRows(p.chapters.length, p.index, names.length, current, { files: openFiles, chapters: open })
     : chapterRows(names.length, current, open)), [grouped, p.chapters, p.index, names, current, open, openFiles]);
 
-  const { into } = useChapterSpan();
   return (
     <>
     <FlatList
@@ -1027,25 +1083,8 @@ function ChapterList({ onPick, onFile, scrollToken = 0, style }: { onPick: (i: n
         }
         const { index } = item;
         const cur = index === current;
-        const done = index < current;
-        const length = lengths.chapters[index];
-        const left = cur && length ? Math.max(0, length - into) : null;
-        const time = cur ? (left != null ? `${fmtLength(left) || 'Under 1 min'} left` : '') : fmtLength(length);
-        return (
-          <Tap onPress={() => { picked.current = !cur; onPick(index); }} scaleTo={0.99} accessibilityLabel={[names[index], cur ? 'current' : done ? 'finished' : '', time].filter(Boolean).join(', ')} accessibilityState={{ selected: cur }}
-            style={{ paddingHorizontal: 20, backgroundColor: cur ? accentWash(0.08) : 'transparent' }}>
-            <View style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ width: 24, alignItems: 'center' }}>
-                {cur ? <Ionicons name={t.playing ? 'volume-high' : 'pause'} size={18} color={C.accent} /> :
-                  done ? <Ionicons name="checkmark" size={16} color={C.faint} /> :
-                    <Text numberOfLines={1} style={{ color: C.faint, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{numbers[index]}</Text>}
-              </View>
-              <Text numberOfLines={1} style={{ flex: 1, color: cur ? C.accent : done ? C.sub : C.text, fontWeight: cur ? '700' : '500', fontSize: 15 }}>{names[index]}</Text>
-              <Text style={[T.small, { color: cur ? C.text : C.sub, fontVariant: ['tabular-nums'] }]}>{time}</Text>
-            </View>
-            {cur ? <View style={{ marginLeft: 36, paddingBottom: 12 }}><Bar value={length ? into / length : 0} height={3} /></View> : null}
-          </Tap>
-        );
+        const Row = cur ? CurrentRow : ChapterRow;
+        return <Row name={names[index]} number={numbers[index]} length={lengths.chapters[index]} done={index < current} onPress={() => { picked.current = !cur; onPick(index); }} />;
       }}
     />
     <MarkReadSheet visible={!!marking} book={marking} onClose={() => setMarking(null)} onSaved={shareSeriesShelf} />

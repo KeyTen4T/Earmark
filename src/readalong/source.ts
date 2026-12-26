@@ -6,8 +6,9 @@
 // Platform-only modules (react-native, expo-file-system, storage, torbox) are imported lazily inside
 // the functions, so this file stays importable by the Node test runner for its pure helpers.
 
-import { buildWordIndex, type ReadalongRecord } from './anchors';
-import { parseEpub, paragraphsSha1 } from './epub';
+import { wordIndexSteps, type ReadalongRecord } from './anchors';
+import { atOnce, inSlices } from '../slices';
+import { epubSteps, paragraphsSha1Steps } from './epub';
 import { readalongBridge } from './desktop';
 import { largestEpub } from './scope';
 import type { TBTorrent, TBFile } from '../torbox';
@@ -29,22 +30,25 @@ const cache = new Map<string, ParagraphSource>();
  * spurious warning is shown.
  */
 export function paragraphSource(bytes: Uint8Array, expectedSha1: string): ParagraphSource {
-  return parseParagraphSource(bytes, expectedSha1).source;
+  return atOnce(sourceSteps(bytes, expectedSha1)).source;
 }
 
+/** The same without holding up the screen: a whole novel takes a phone a good moment. */
+const parseParagraphSource = (bytes: Uint8Array, expectedSha1: string) => inSlices(sourceSteps(bytes, expectedSha1));
+
 /** Parses once, keeping the computed hash too so an old copy can be checked without re-parsing it. */
-function parseParagraphSource(bytes: Uint8Array, expectedSha1: string): { source: ParagraphSource; actualSha1: string } {
+function* sourceSteps(bytes: Uint8Array, expectedSha1: string): Generator<void, { source: ParagraphSource; actualSha1: string }> {
   let paragraphs: string[];
   try {
-    paragraphs = parseEpub(bytes).paragraphs;
+    paragraphs = (yield* epubSteps(bytes)).paragraphs;
   } catch (e) {
     throw new Error(`Couldn't read the EPUB: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const actualSha1 = paragraphsSha1(paragraphs);
+  const actualSha1 = yield* paragraphsSha1Steps(paragraphs);
   return {
     source: {
       paragraphs,
-      wordToPara: buildWordIndex(paragraphs),
+      wordToPara: yield* wordIndexSteps(paragraphs),
       sha1Ok: !expectedSha1 || actualSha1 === expectedSha1,
     },
     actualSha1,
@@ -94,9 +98,9 @@ async function loadDesktop(audioHash: string, record: ReadalongRecord, onDownloa
   const bridge = readalongBridge();
   if (!bridge) throw new Error('Read-along viewing is only available on the desktop app and on Android.');
   const saved = await bridge.readEpub(audioHash);
-  if (saved && saved.length) return paragraphSource(saved, record.epub.paragraphsSha1);
+  if (saved && saved.length) return (await parseParagraphSource(saved, record.epub.paragraphsSha1)).source;
   onDownload?.();
-  return paragraphSource(await bridge.fetchEpub(await epubUrl(record), audioHash), record.epub.paragraphsSha1);
+  return (await parseParagraphSource(await bridge.fetchEpub(await epubUrl(record), audioHash), record.epub.paragraphsSha1)).source;
 }
 
 async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<ParagraphSource> {
@@ -107,11 +111,11 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
   let savedParsed: { source: ParagraphSource; actualSha1: string } | null = null;
   let savedError: unknown = null;
   let parseFailed = false;
-  const parseSaved = () => {
+  const parseSaved = async () => {
     if (savedParsed) return savedParsed;
     if (!saved || parseFailed) return null;
     try {
-      savedParsed = parseParagraphSource(saved.bytes, sha1);
+      savedParsed = await parseParagraphSource(saved.bytes, sha1);
     } catch (e) {
       parseFailed = true;
       savedError = e;
@@ -119,9 +123,11 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
     return savedParsed;
   };
   if (saved) {
-    const check = checkSavedCopy(saved.source, want, sha1, () => parseSaved()?.actualSha1 ?? null);
+    // The text is only needed when the note does not settle it, but then before the check, which can't wait.
+    const parsed = saved.source !== want && sha1 ? await parseSaved() : null;
+    const check = checkSavedCopy(saved.source, want, sha1, () => parsed?.actualSha1 ?? null);
     if (check.fits) {
-      const parsed = parseSaved();
+      const parsed = await parseSaved();
       if (!parsed) throw savedError;
       if (check.writeNote) await writeSavedEpubNote(audioHash, want);
       return parsed.source;
@@ -133,13 +139,13 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
   } catch (e) {
     // The view says when the text does not match the read-along, which is better than nothing offline.
     if (saved && sha1) {
-      const parsed = parseSaved();
+      const parsed = await parseSaved();
       if (parsed) return parsed.source;
       throw savedError;
     }
     throw e;
   }
-  return parseParagraphSource(bytes, sha1).source;
+  return (await parseParagraphSource(bytes, sha1)).source;
 }
 
 /** Names the EPUB a saved copy came from. Pure. */

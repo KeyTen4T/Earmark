@@ -14,6 +14,8 @@ import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { setHomePermits } from './src/scrapers/home-network';
 import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components/ui';
+import { CrashGuard, ProblemPage } from './src/components/CrashScreen';
+import { withRetries } from './src/retry';
 import { SetupScreen } from './src/screens/SetupScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { DiscoverScreen } from './src/screens/DiscoverScreen';
@@ -23,6 +25,7 @@ import { EndingPage, useEnding } from './src/components/Ending';
 import { restoreEnding } from './src/ending-source';
 import { TBTorrent, chapterList, isReady, isStuck } from './src/torbox';
 import { streamLinks } from './src/player/stream-links';
+import { likelyBooks } from './src/player/likely';
 import { placeIndex } from './src/progress-carry';
 import { keepSame } from './src/library-copy';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
@@ -49,7 +52,7 @@ import { reconcilePendingJobs } from './src/readalong/background';
 import { BUILTIN_SCRAPERS } from './src/scrapers/builtin';
 import type { ScraperDef } from './src/scrapers/engine';
 import { tasteHistory, type HistoryItem, type KnownBook } from './src/recommend';
-import { listBooks } from './src/debrid';
+import { isTorbox, listBooks } from './src/debrid';
 
 const readLocal = () => Promise.all([loadProgress(), loadMeta(), loadSettings()]);
 
@@ -68,23 +71,36 @@ export default function App() {
     'Literata-SemiBold': require('./assets/fonts/Literata-SemiBold.ttf'),
   });
   const [token, setToken] = useState<string | null | undefined>(undefined);
-  useEffect(() => { getApiKey().then((k) => setToken(k ?? null)); }, []);
+  // A key that can't be read is not a missing one: asking for it again would look like being signed out.
+  const [keyProblem, setKeyProblem] = useState(false);
+  const readKey = useCallback(() => {
+    setKeyProblem(false);
+    withRetries(getApiKey).then((k) => setToken(k ?? null), () => setKeyProblem(true));
+  }, []);
+  useEffect(readKey, [readKey]);
   // The look is set before the first screen draws, so it never flashes the default first.
   const [themeReady, setThemeReady] = useState(false);
   useEffect(() => { initTheme().catch(() => {}).finally(() => setThemeReady(true)); }, []);
   useThemeVersion();
   // Cross-device sync: read the stored GitHub token, then take a first look at the gist.
-  useEffect(() => { void initSync().then(() => syncNow()); }, []);
+  useEffect(() => { void initSync().then(() => syncNow(), () => toast('Sync couldn’t start: its saved token couldn’t be read.', 'err')); }, []);
 
   return (
     <SafeAreaProvider>
       <StatusBar style={isDarkTheme() ? 'light' : 'dark'} />
       <View style={{ flex: 1, backgroundColor: C.bg }}>
-        {token === undefined || !themeReady || !(fontsLoaded || fontError) ? null : token === null ? (
+        {!themeReady || !(fontsLoaded || fontError) ? null : token === undefined ? keyProblem && (
+          <ProblemPage title="Your saved key couldn’t be read" body="Earmark couldn’t open this device’s secure storage. Your books and saved places have not been touched. If trying again doesn’t help, restart the device, or enter the key again.">
+            <Button label="Try again" icon="refresh" onPress={readKey} />
+            <Button kind="ghost" label="Enter the key again" onPress={() => setToken(null)} />
+          </ProblemPage>
+        ) : token === null ? (
           <SetupScreen onDone={setToken} />
         ) : (
           <PlayerProvider token={token}>
-            <Shell token={token} onSignOut={async () => { await clearApiKey(); setToken(null); }} />
+            <CrashGuard>
+              <Shell token={token} onSignOut={async () => { await clearApiKey(); setToken(null); }} />
+            </CrashGuard>
           </PlayerProvider>
         )}
         <ToastHost />
@@ -252,15 +268,17 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     })();
   }, [loaded]);
 
-  // The book on the Continue card is the likeliest tap: its link is made ready, so it starts sooner.
+  // The book on the Continue card is the likeliest tap, then the others in progress: their links are made ready, so
+  // they start sooner. Only the first with other services, which may count or list every link that is made.
   const nothingOpen = !player.book;
   useEffect(() => {
-    const b = nothingOpen && books.find((x) => x.id === lastBookId && isReady(x));
-    if (!b) return;
-    const files = chapterList(b), p = progress[b.id];
-    const at = p && !p.finished ? placeIndex(files.map((f) => f.id), p) : 0;
-    const file = files[Math.max(0, at)];
-    if (file && !localUriFor(b.hash, file.id)) streamLinks.warm(token, b.id, file.id);
+    if (!nothingOpen) return;
+    for (const b of likelyBooks(books.filter(isReady), progress, lastBookId, isTorbox(token) ? 4 : 1)) {
+      const files = chapterList(b), p = progress[b.id];
+      const at = p && !p.finished ? placeIndex(files.map((f) => f.id), p) : 0;
+      const file = files[Math.max(0, at)];
+      if (file && !localUriFor(b.hash, file.id)) streamLinks.warm(token, b.id, file.id);
+    }
   }, [books, lastBookId, nothingOpen, token]);
 
   // Offline downloads are device-local; load the queue once the token is known.
@@ -344,7 +362,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     };
     const off = subscribeSyncStatus(evaluate);
     // Shell's effects run before App's, so make sure sync has read the stored token before deciding.
-    void initSync().then(() => { if (!alive) return; syncIdentified.current = true; evaluate(getSyncStatus()); });
+    void initSync().then(() => { if (!alive) return; syncIdentified.current = true; evaluate(getSyncStatus()); }, () => {}); // unknown: the estimate waits for the next start
     return () => { alive = false; off(); };
   }, []);
   const estimateTried = useRef(false);

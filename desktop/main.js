@@ -9,6 +9,7 @@ const { spawn } = require('node:child_process');
 const readalong = require('./readalong');
 const { redirectGuard } = require('./home-network');
 const { createUpdater, installKind } = require('./updater');
+const { createSecrets } = require('./secrets');
 
 const WEB_ROOT = path.join(__dirname, 'web');
 const ORIGIN = 'app://earmark';
@@ -19,24 +20,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // ---- API keys: encrypted with the system keyring where there is one ----
-const secretsFile = () => path.join(app.getPath('userData'), 'secrets.json');
-const readSecrets = () => { try { return JSON.parse(fs.readFileSync(secretsFile(), 'utf8')); } catch { return {}; } };
-const writeSecrets = (all) => fs.writeFileSync(secretsFile(), JSON.stringify(all), { mode: 0o600 });
-const decryptSecret = (v) => {
-  if (!v) return null;
-  try { return v.enc ? safeStorage.decryptString(Buffer.from(v.data, 'base64')) : v.data; } catch { return null; }
-};
-const readSecret = (key) => decryptSecret(readSecrets()[key]);
-ipcMain.handle('secret:get', (_e, key) => readSecret(key));
-ipcMain.handle('secret:set', (_e, key, value) => {
-  const enc = safeStorage.isEncryptionAvailable();
-  writeSecrets({ ...readSecrets(), [key]: { enc, data: enc ? safeStorage.encryptString(String(value)).toString('base64') : String(value) } });
-});
-ipcMain.handle('secret:delete', (_e, key) => {
-  const all = readSecrets();
-  delete all[key];
-  writeSecrets(all);
-});
+const secrets = createSecrets({ file: () => path.join(app.getPath('userData'), 'secrets.json'), safeStorage });
+ipcMain.handle('secret:get', (_e, key) => secrets.get(key));
+ipcMain.handle('secret:set', (_e, key, value) => secrets.set(key, value));
+ipcMain.handle('secret:delete', (_e, key) => secrets.delete(key));
 
 // ---- Read-along: drive tools/readalong/readalong.py to build time -> paragraph anchors ----
 // The renderer never sees the TorBox key: the runner gets it from the secrets store above.
@@ -96,7 +83,7 @@ ipcMain.handle('readalong:readEpub', async (_e, audioHash) => {
 ipcMain.handle('readalong:run', async (event, opts = {}) => {
   const hash = assertHash(opts.hash);
   const fileIds = assertFileIds(opts.fileIds);
-  const torboxKey = readSecret('torbox_api_key');
+  const torboxKey = secrets.get('torbox_api_key');
   if (!torboxKey) throw new Error('readalong: TorBox API key is not set');
   // Another service's key is stored with its name in front (src/debrid/service.ts); it must not be sent to TorBox.
   if (torboxKey.includes(':')) throw new Error('readalong: building read-alongs works with TorBox only');

@@ -117,6 +117,7 @@ export async function checkCached(token: string, hashes: string[]): Promise<Set<
 
 /** Whether the service can be asked who is sharing a torrent before it is added. Only TorBox can. */
 export const canCheckSeeders = (token: string): boolean => !other(token);
+export const isTorbox = (token: string): boolean => !other(token);
 /** Narrator previews add a torrent and delete it again, which is only safe where the copy can be told from the user's own. */
 export const canPreviewNarrator = (token: string): boolean => !other(token);
 export const torrentHealth = torbox.torrentHealth;

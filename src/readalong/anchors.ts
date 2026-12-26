@@ -2,6 +2,7 @@
 // DOMParser. Ports `normalize_words` from tools/readalong/readalong.py and adds the compact synced
 // record plus an interpolating `locate`.
 
+import { atOnce } from '../slices';
 import { decodeSeekMap, type XingSeekMap } from './mp3seek';
 
 // Curly quotes, dashes and spaces folded before tokenising (readalong.py's _FOLD).
@@ -210,9 +211,13 @@ export function withTimingCorrection(record: ReadalongRecord): ReadalongRecord {
 }
 
 /** Word -> paragraph map for a paragraph list, using the same tokeniser as the tool. */
-export function buildWordIndex(paragraphs: string[]): Int32Array {
+export const buildWordIndex = (paragraphs: string[]): Int32Array => atOnce(wordIndexSteps(paragraphs));
+
+/** The same in steps, for `inSlices`. */
+export function* wordIndexSteps(paragraphs: string[]): Generator<void, Int32Array> {
   const out: number[] = [];
   for (let i = 0; i < paragraphs.length; i++) {
+    if (i && i % 50 === 0) yield;
     const n = normalizeWords(paragraphs[i]).length;
     for (let j = 0; j < n; j++) out.push(i);
   }

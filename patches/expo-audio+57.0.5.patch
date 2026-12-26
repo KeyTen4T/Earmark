@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
-index 992239b..38e758f 100644
+index 992239b..02edda4 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
 @@ -44,6 +44,9 @@ import okhttp3.OkHttpClient
@@ -23,8 +23,38 @@ index 992239b..38e758f 100644
        return
      }
  
+@@ -267,7 +272,7 @@ class AudioModule : Module() {
+         "http", "https" -> httpDataSourceFactory(source.headers)
+         else -> DefaultDataSource.Factory(context)
+       }
+-      AudioPreloadManager.preload(uri, factory)
++      AudioPreloadManager.preloadHead(uri, factory) // Earmark: only its beginning, a book's file is far too big
+     }
+ 
+     AsyncFunction("clearPreloadedSource") Coroutine { source: AudioSource ->
+@@ -868,15 +873,12 @@ class AudioModule : Module() {
+       else -> MediaItem.fromUri(uri)
+     }
+ 
+-    val preloadedBytes = AudioPreloadManager.get(uriString)
+-    val factory: DataSource.Factory = if (preloadedBytes != null) {
+-      InMemoryDataSourceFactory(preloadedBytes)
+-    } else {
+-      when (uri.scheme) {
+-        "http", "https" -> httpDataSourceFactory(source.headers)
+-        else -> DefaultDataSource.Factory(context)
+-      }
++    val head = AudioPreloadManager.head(uriString)
++    val network: DataSource.Factory = when (uri.scheme) {
++      "http", "https" -> httpDataSourceFactory(source.headers)
++      else -> DefaultDataSource.Factory(context)
+     }
++    val factory: DataSource.Factory = if (head != null) HeadDataSourceFactory(head, network) else network
+     return buildMediaSourceFactory(factory, mediaItem)
+   }
+ 
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index c76a9fd..16d847a 100644
+index c76a9fd..f20a863 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 @@ -26,6 +26,20 @@ private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
@@ -62,19 +92,20 @@ index c76a9fd..16d847a 100644
      .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .apply {
-@@ -51,6 +69,20 @@ class AudioPlayer(
+@@ -51,6 +69,21 @@ class AudioPlayer(
              )
              .build()
          )
 +      } else {
 +        // Earmark: what was just heard stays in memory, so skipping back is instant and needs no network, and
-+        // sound starts once one second is there.
++        // sound starts once one second is there. Up to ten minutes are fetched ahead, for a drive through a dead spot;
++        // the usual 13 MB for audio still bounds it.
 +        setLoadControl(
 +          DefaultLoadControl.Builder()
 +            .setBackBuffer(60_000, true)
 +            .setBufferDurationsMs(
-+              DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-+              DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
++              300_000,
++              600_000,
 +              1_000,
 +              DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
 +            )
@@ -96,3 +127,132 @@ index f3536d5..f040432 100644
      .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
      .build(),
    appContext = appContext,
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPreloadManager.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPreloadManager.kt
+index cf0c738..31bc226 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPreloadManager.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPreloadManager.kt
+@@ -1,9 +1,12 @@
+ package expo.modules.audio
+ 
++import android.net.Uri
+ import androidx.core.net.toUri
++import androidx.media3.common.C
+ import androidx.media3.datasource.ByteArrayDataSource
+ import androidx.media3.datasource.DataSource
+ import androidx.media3.datasource.DataSpec
++import androidx.media3.datasource.TransferListener
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ import java.io.ByteArrayOutputStream
+@@ -40,11 +43,44 @@ object AudioPreloadManager {
+     }
+   }
+ 
++  // Earmark: the beginning of the file that plays next, so it starts from memory while the rest is asked for. One at a time.
++  @Volatile private var kept: Pair<String, Head>? = null
++
++  fun head(uri: String): Head? = kept?.takeIf { it.first == uri }?.second
++
++  suspend fun preloadHead(uri: String, factory: DataSource.Factory) = withContext(Dispatchers.IO) {
++    if (head(uri) != null) return@withContext
++    val spec = DataSpec.Builder().setUri(uri.toUri()).setPosition(0).setLength(HEAD_BYTES.toLong()).build()
++    val source = factory.createDataSource()
++    try {
++      source.open(spec)
++      // "bytes 0-1048575/52428800": without the full size this is no part of a file, and is left alone.
++      val range = source.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }?.value?.firstOrNull()
++      val total = range?.takeIf { it.startsWith("bytes 0-") }?.substringAfterLast('/')?.toLongOrNull() ?: return@withContext
++      val bytes = ByteArray(minOf(HEAD_BYTES.toLong(), total).toInt())
++      var at = 0
++      while (at < bytes.size) {
++        val n = source.read(bytes, at, bytes.size - at)
++        if (n == C.RESULT_END_OF_INPUT) return@withContext
++        at += n
++      }
++      if (at > 0) kept = uri to Head(bytes, total)
++    } finally {
++      source.close()
++    }
++  }
++
+   fun get(uri: String): ByteArray? = store[uri]
+ 
+-  fun clearSource(uri: String) = store.remove(uri)
++  fun clearSource(uri: String) {
++    if (head(uri) != null) kept = null
++    store.remove(uri)
++  }
+ 
+-  fun clearAll() = store.clear()
++  fun clearAll() {
++    kept = null
++    store.clear()
++  }
+ 
+   fun getPreloadedSources(): List<String> = store.keys().toList()
+ }
+@@ -53,3 +89,64 @@ object AudioPreloadManager {
+ class InMemoryDataSourceFactory(private val data: ByteArray) : DataSource.Factory {
+   override fun createDataSource(): DataSource = ByteArrayDataSource(data)
+ }
++
++/** Earmark: about a minute of a book at usual rates. */
++private const val HEAD_BYTES = 1024 * 1024
++
++/** Earmark: the first `bytes` of a file that is `total` long. */
++class Head(val bytes: ByteArray, val total: Long)
++
++@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
++class HeadDataSourceFactory(private val head: Head, private val rest: DataSource.Factory) : DataSource.Factory {
++  override fun createDataSource(): DataSource = HeadDataSource(head, rest.createDataSource())
++}
++
++/** Earmark: reads from memory while it can, then goes on from the network at exactly the byte where that ends. */
++@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
++class HeadDataSource(private val head: Head, private val rest: DataSource) : DataSource {
++  private var spec: DataSpec? = null
++  private var position = 0L
++  private var end = 0L
++  private var restOpen = false
++
++  override fun open(dataSpec: DataSpec): Long {
++    spec = dataSpec
++    position = dataSpec.position
++    if (position >= head.bytes.size) {
++      restOpen = true // even if this throws, it has to be closed
++      return rest.open(dataSpec)
++    }
++    end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) head.total else minOf(head.total, position + dataSpec.length)
++    return end - position
++  }
++
++  override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
++    if (length == 0) return 0
++    if (restOpen) return rest.read(buffer, offset, length)
++    if (position >= end) return C.RESULT_END_OF_INPUT
++    if (position < head.bytes.size) {
++      val n = minOf(length.toLong(), head.bytes.size - position, end - position).toInt()
++      System.arraycopy(head.bytes, position.toInt(), buffer, offset, n)
++      position += n
++      return n
++    }
++    val from = spec ?: return C.RESULT_END_OF_INPUT
++    restOpen = true
++    rest.open(from.subrange(position - from.position))
++    return rest.read(buffer, offset, length)
++  }
++
++  override fun getUri(): Uri? = (if (restOpen) rest.uri else null) ?: spec?.uri
++
++  override fun getResponseHeaders(): Map<String, List<String>> = if (restOpen) rest.responseHeaders else emptyMap()
++
++  override fun addTransferListener(transferListener: TransferListener) = rest.addTransferListener(transferListener)
++
++  override fun close() {
++    spec = null
++    if (restOpen) {
++      restOpen = false
++      rest.close()
++    }
++  }
++}

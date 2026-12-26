@@ -1,5 +1,12 @@
+import { atOnce } from '../slices';
+
 // Minimal SHA-1 over bytes. Used to compute a torrent's info-hash on device.
 export function sha1Hex(bytes: Uint8Array): string {
+  return atOnce(sha1Steps(bytes));
+}
+
+/** The same, stopping now and then so a long text need not hold up the screen (src/slices.ts). */
+export function* sha1Steps(bytes: Uint8Array): Generator<void, string> {
   const ml = bytes.length * 8;
   const withPad = ((bytes.length + 9 + 63) >> 6) << 6;
   const buf = new Uint8Array(withPad);
@@ -14,6 +21,7 @@ export function sha1Hex(bytes: Uint8Array): string {
   const rotl = (x: number, n: number) => (x << n) | (x >>> (32 - n));
 
   for (let off = 0; off < withPad; off += 64) {
+    if (off && (off & 0x3fff) === 0) yield; // every 16 KB
     for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
     for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
     let a = h0, b = h1, c = h2, d = h3, e = h4;

@@ -3,7 +3,7 @@
 import React, { memo, useMemo, useRef } from 'react';
 import { View, Text } from 'react-native';
 import { C, T, fmtApprox, pct, tint } from '../theme';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayback, usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { remainingBookSeconds, sizeWeightedFraction } from '../book-math';
 import { embeddedLengths, secondsPerByte, stripWeights } from '../chapter-names';
 import { chapterBounds } from '../chapters/embedded';
@@ -23,7 +23,7 @@ export function useChapterSpan(): { start: number; length: number; into: number 
 /** Each chapter's length in seconds, and each file's; null until known. */
 export function useChapterLengths(): { chapters: (number | null)[]; files: (number | null)[] } {
   const { embedded, chapters, index, book } = usePlayer();
-  const { duration } = usePlayerTick();
+  const { duration } = usePlayback();
   // The other files' lengths are estimated from this one's. The last known rate stays while the next loads.
   const rate = useRef<{ book?: number; value: number | null }>({ value: null });
   const measured = secondsPerByte(duration, chapters[index]?.size);

@@ -42,6 +42,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- Not released yet: the seven speed changes on a TV or the desktop app (the user tried a test build on the phone: "works well", without saying which parts).
+- Not released yet: the warning for a place that can't be saved, the unreadable-key page, the crash screen and safer desktop keys, on a phone, a TV or with a real keyring (tried in a browser and in Electron).
 - 1.3.52 on a phone or TV: the storage change on a real library, the options button on TV shelves, TalkBack, large text (tried in a browser only). Its desktop app was only started, up to the sign-in page.
 - 1.3.51's sync fix on a phone, a TV or the desktop app (tried in a browser against a fake gist).
 - 1.3.50 on a TV or the desktop app, and any service but TorBox with a real account (the user tried it on the phone: "works well").
@@ -95,7 +97,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   fields inside a record. Partial read-along records never enter the `readalong` key.
 - **Player** (`PlayerContext.tsx`): only what draws the position may call `usePlayerTick()`; everything else
   uses `usePlayer()`. A newer position from another device wins through `src/player/adopt.ts`.
-- **Player hooks**: a screen that only starts or stops books uses `usePlayerActions()` / `useNowPlayingId()`, which never redraw it for a
+- **Player hooks**: `PlayerScreen` itself uses `usePlayback()`; what follows the playhead is a small component of its own. A screen that only starts or stops books uses `usePlayerActions()` / `useNowPlayingId()`, which never redraw it for a
   chapter change. While `checking` is set (a sync beside playback that just began) nothing may save the position, or, once the
   sync is `late`, only with `holdingStamp` (`src/player/unsure.ts`), so it never beats newer listening elsewhere.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with

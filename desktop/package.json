@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "app.earmark.audiobooks",
-    "files": ["main.js", "preload.js", "readalong.js", "home-network.js", "updater.js", "icon.png", "web/**/*"],
+    "files": ["main.js", "preload.js", "readalong.js", "home-network.js", "updater.js", "secrets.js", "icon.png", "web/**/*"],
     "extraResources": [
       { "from": "../tools/readalong/readalong.py", "to": "readalong/readalong.py" }
     ],

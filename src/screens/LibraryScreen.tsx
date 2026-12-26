@@ -8,7 +8,7 @@ import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -253,12 +253,32 @@ function LibraryScreenView(props: {
     toast('Moved to Want to listen. Your place is kept');
   };
 
+  // Ratings shown but not stored yet. A save that ends meanwhile hands back everything stored, without them.
+  const unsavedRatings = useRef(new Map<string, { rating: number | undefined }>());
+  const withRatings = (all: Record<string, BookMeta>) => {
+    const out = { ...all };
+    for (const [hash, r] of unsavedRatings.current) out[hash] = { ...out[hash], ...r };
+    return out;
+  };
   // A tap on a star sets or clears the book's own rating. The local change is saved and shown at
   // once; a linked Hardcover book is pushed in the background.
   const rate = async (b: TBTorrent, star: number) => {
     if (!b.hash) return;
-    const next = ratingAfterTap(m(b).rating, star);
-    props.onMeta(await saveMeta(b.hash, { rating: next }));
+    const key = b.hash.toLowerCase();
+    const before = m(b).rating, next = ratingAfterTap(before, star);
+    const mine = { rating: next };
+    unsavedRatings.current.set(key, mine);
+    props.onMeta(withRatings(meta));
+    try {
+      const all = await saveMeta(b.hash, { rating: next });
+      if (unsavedRatings.current.get(key) === mine) unsavedRatings.current.delete(key);
+      props.onMeta(withRatings(all));
+    } catch {
+      if (unsavedRatings.current.get(key) === mine) unsavedRatings.current.delete(key);
+      props.onMeta(withRatings(await loadMeta()));
+      toast('Couldn’t save your rating', 'err');
+      return;
+    }
     void syncRating(b.id, next ?? null);
   };
 
@@ -266,8 +286,12 @@ function LibraryScreenView(props: {
   // same as a library book's, but nothing is pushed anywhere.
   const rateElsewhere = async (e: ReadElsewhere, star: number) => {
     const next = ratingAfterTap(e.rating, star);
-    const updated = await editReadElsewhere(e.id, { rating: next });
-    if (updated) props.onReadElsewhere(updated);
+    const show = (rating: number | undefined) => props.onReadElsewhere(props.readElsewhere.map((x) => (x.id === e.id ? { ...x, rating } : x)));
+    show(next);
+    try {
+      const updated = await editReadElsewhere(e.id, { rating: next });
+      if (updated) props.onReadElsewhere(updated);
+    } catch { show(e.rating); toast('Couldn’t save your rating', 'err'); }
   };
   // Changing when a finished book was finished. A library book reaches Hardcover only through its link.
   const [dateFor, setDateFor] = useState<{ book: MarkReadBook; edit: FinishDateEdit } | null>(null);
@@ -457,6 +481,10 @@ function LibraryScreenView(props: {
     player.open(b, meta[b.hash?.toLowerCase()] ?? {}, { autoplay: true });
   }, [onOpen, player, meta]);
   const menuBook = useCallback((b: TBTorrent) => setMenu(b), []);
+  const showGone = useCallback((x: { hash: string; meta: BookMeta }) => setGoneMenu({ hash: x.hash, meta: x.meta }), []);
+  const showElsewhere = useCallback((e: ReadElsewhere) => setElsewhereMenu(e), []);
+  const { onOpenSaved } = props;
+  const openSaved = useCallback((b: CatalogBook) => onOpenSaved(b), [onOpenSaved]);
 
   // One flat array of rows: the shelves, an open shelf as a grid or a list by year, or what a search found on each
   // shelf. A single FlatList with numColumns={1} then renders whatever the page needs.
@@ -489,23 +517,21 @@ function LibraryScreenView(props: {
   const renderTile = (x: GridItem | FinishedItem) => {
     if (x.kind === 'saved') {
       return <ShelfCover key={x.id} title={x.book.title} uri={x.book.cover} size={tile} saved
-        label={[x.book.title, x.book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')} onPress={() => props.onOpenSaved(x.book)} />;
+        label={[x.book.title, x.book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')} item={x.book} onPress={openSaved} />;
     }
     if (x.kind === 'gone') {
-      const show = () => setGoneMenu({ hash: x.hash, meta: x.meta });
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} onPress={show} onMenu={show} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x} onPress={showGone} onMenu={showGone} />;
     }
     if (x.kind === 'elsewhere') {
-      const show = () => setElsewhereMenu(x.entry);
       return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
-        label={[x.entry.title, x.entry.author, 'finished', ratedText(x.entry.rating)].filter(Boolean).join(', ')} rating={x.entry.rating} onPress={show} onMenu={show} />;
+        label={[x.entry.title, x.entry.author, 'finished', ratedText(x.entry.rating)].filter(Boolean).join(', ')} rating={x.entry.rating} item={x.entry} onPress={showElsewhere} onMenu={showElsewhere} />;
     }
     const metric = metrics.get(x.book.id);
     if (!metric) return null;
     const rating = metric.finished ? m(x.book).rating : undefined;
     return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating)].filter(Boolean).join(', ')} rating={rating} download={metric.download}
-      fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} onPress={() => openBook(x.book)} onMenu={() => setMenu(x.book)} />;
+      fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} item={x.book} onPress={openBook} onMenu={menuBook} />;
   };
 
   const renderRow = ({ item: row }: { item: Row }) => {
@@ -949,11 +975,16 @@ const problemText = (error: string, plain: string) => (/network|fetch|time|abort
 
 const ratedText = (rating?: number) => (rating != null ? `rated ${rating} out of 5` : '');
 
-/** One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options. */
-function ShelfCover({ title, uri, size, label, fraction, rating, saved, download, onPress, onMenu }: {
+/**
+ * One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options.
+ * Memoised: the callbacks are given `item`, so they can stay the same and a download redraws only its own cover.
+ */
+const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, fraction, rating, saved, download, item, onPress: press, onMenu: menu }: {
   title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook;
-  onPress: () => void; onMenu?: () => void;
+  item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
 }) {
+  const onPress = () => press(item);
+  const onMenu = menu && (menu === press ? onPress : () => menu(item));
   const cover = isTV ? size - CARD_PAD * 2 : size;
   const under = fraction != null ? <Bar value={fraction} height={3} /> : rating != null ? <StarsShown rating={rating} /> : null;
   return (
@@ -979,7 +1010,10 @@ function ShelfCover({ title, uri, size, label, fraction, rating, saved, download
       ) : under ? <View style={{ marginTop: 8 }}>{under}</View> : null}
     </Tap>
   );
-}
+}) as <T>(props: {
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook;
+  item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
+}) => React.ReactElement;
 
 /** A book saved in Discover but not in TorBox yet: there is nothing to play, so it opens its details. */
 const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress }: {

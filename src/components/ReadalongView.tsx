@@ -42,13 +42,16 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
+export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
   fileId: number;
-  /** Enough player state to estimate the current position between status updates. */
-  clock: PositionClock;
+  /** Enough player state to estimate the current position between status updates. A ref, so a status update redraws nothing here. */
+  clock: React.RefObject<PositionClock>;
+  playing: boolean;
+  /** The place while paused, which moves only by a jump; -1 while playing. */
+  stillAt: number;
   /** How far the build of this book's read-along is, while one is running. */
   build?: BuildProgress | null;
   onSeek: (seconds: number) => void;
@@ -72,8 +75,6 @@ export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek,
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
 
   const listRef = useRef<FlatList<Row>>(null);
-  const clockRef = useRef(clock);
-  clockRef.current = clock;
   const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const programmaticUntil = useRef(0);
 
@@ -169,8 +170,6 @@ export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek,
   // position (not on every status tick). The 0.3 s lead moves the highlight on as the narrator
   // starts a paragraph. While the app is not active the tick is stopped, then resumed with an
   // immediate recompute. While paused the playhead only moves by a jump, so each new place is looked up once.
-  const ticking = clock.playing;
-  const stillAt = ticking ? -1 : clock.position;
   useEffect(() => {
     if (!source || phase !== 'ready' || !hasAnchors) { setCurrent(null); setLocated(false); return; }
     if (!appActive) return;
@@ -562,7 +561,7 @@ export function ReadalongView({ audioHash, record, fileId, clock, build, onSeek,
       </View>
     </View>
   );
-}
+});
 
 const Paragraph = React.memo(function Paragraph({ text, index, current, onPress, onWho }: {
   text: string; index: number; current: boolean; onPress: (index: number) => void; onWho: (index: number) => void;

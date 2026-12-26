@@ -20,6 +20,7 @@ import {
   loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
+import { withRetries } from '../retry';
 import { stripPartial } from '../readalong/anchors';
 import type { ReadElsewhere } from '../reading-history';
 import type { Clip } from '../clips';
@@ -64,13 +65,19 @@ let resolveNext: ((answered: boolean) => void) | null = null;
 let lastAttempt = 0;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
+let listening = false;
 
-/** Reads the stored token and starts listening for local edits. Safe to call repeatedly. */
+/** Reads the stored token and starts listening for local edits. Safe to call repeatedly. Rejects when it can't be read. */
 export function initSync(): Promise<void> {
   return (initPromise ??= (async () => {
-    onLocalChange(() => scheduleSync());
-    token = await getGithubToken();
-    setStatus({ connected: !!token });
+    if (!listening) { listening = true; onLocalChange(() => scheduleSync()); }
+    try { token = await withRetries(getGithubToken); } catch (e) {
+      // Not the same as sync being off: nothing is known, and the next call tries again.
+      initPromise = null;
+      setStatus({ error: 'Sync is paused: its saved token couldn’t be read. Earmark will try again.' });
+      throw e;
+    }
+    setStatus({ connected: !!token, error: '' });
   })());
 }
 
@@ -119,8 +126,7 @@ export function syncAfterProgress(force: boolean): void {
  * false when it is still unknown.
  */
 export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void } = {}): Promise<boolean> {
-  if (!initPromise) void initSync();
-  if (initPromise) await initPromise;
+  try { await initSync(); } catch { if (!token) return false; }
   if (!token) return true;
   let answered = false;
   if (running) {

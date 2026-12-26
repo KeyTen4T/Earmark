@@ -12,6 +12,32 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.51** (25 Dec): the entry below.
+- **Not released: seven changes for speed** (26 Dec), picked by the user from a scan by Claude and opencode.
+  - Links are made ready for up to four books in progress (`src/player/likely.ts`; only the Continue book with services other than TorBox) and for
+    the files before and after the one playing.
+  - Android: 5 to 10 minutes are fetched ahead instead of 50 seconds, still within ExoPlayer's 13 MB for audio. Near the end of a streamed file
+    the first 1 MB of the next is fetched into memory (`HeadDataSource` in the expo-audio patch). expo-audio's own `preload` takes the whole file, so
+    the patch replaces it: `preload` must not be used for anything else on Android, and is not called on the web.
+  - Star ratings show before they are saved, and go back with a toast if that fails. Shelf covers are memoised, with callbacks that are given the item.
+  - `PlayerScreen` no longer uses `usePlayerTick`: `usePlayback()` holds what stays put while a file plays on, and the seek bar, the current
+    chapter's row, the quiz and the read-along clock are small components that follow the playhead themselves.
+  - Read-along text is unpacked, parsed, hashed and indexed in steps of about 8 ms (`src/slices.ts`); `parseEpub` and the others run the same steps in one go.
+  - Measured on the laptop, before and after: components redrawn per second while playing 1,468 and 373, with the read-along open 2,145 and 901;
+    longest freeze when a 180,000-word read-along opens 152 ms and none over 50 ms. The compiled `HeadDataSource` was checked against 4,800 random reads.
+  - Tried in a browser with a made-up account, then by the user on the phone in a test build that also had the fixes below: "works well", without
+    saying which parts. Not on a TV or the desktop app, and the gap between files and the time to start a book were not timed.
+  - Regenerate the patch with `npx patch-package expo-audio --exclude '(^|/)(build|\.gradle|\.cxx)/|package\.json$'`: after a local Android build, the
+    plain command puts megabytes of build output in it.
+- **Not released: four failures that were silent** (26 Dec), found by checking the app against a post about common faults in AI-written apps.
+  - A place that can't be saved is tried once more, then said in a toast, at most every 5 minutes (`src/player/save-watch.ts`). One that
+    failed in the background is told when the app is opened again.
+  - A key that can't be read at start gets a page with "Try again" and "Enter the key again" instead of a blank app (`readKey` in `App.tsx`,
+    `src/retry.ts`). A sync token that can't be read no longer passes for sync being off: `syncNow` answers false (unknown) and tries again.
+  - `CrashGuard` (`src/components/CrashScreen.tsx`) shows a page when drawing fails. The one in `App.tsx` sits below the player, so a book keeps
+    playing through it; `index.js` has another around everything. Its text leaves out addresses, as a stream link holds the key.
+  - Desktop keys (`desktop/secrets.js`) are written beside the file and swapped in; a damaged file is an error and is kept as `secrets.json.damaged`.
+  - Tried in a browser with a made-up account (all but the desktop keys) and in Electron with a throwaway profile (keys saved, reopened, and a
+    damaged file), there without a system keyring. Not on a phone or a TV, nor with a real keyring that is locked.
 - **1.3.52, too: safer storage and less background work** (26 Dec), from an optimisation scan by opencode.
   - A failed read no longer counts as an empty value: a queued change started from one is not saved (`setJSON` in
     `src/storage.ts`), and sync stops instead of sending the missing records as removed. Before, an unreadable downloads list

@@ -466,3 +466,7 @@ test('a source cannot read files of this computer', async () => {
   assert.deepEqual(asked, []);
 });
 import './finish-place.test.ts';
+// Failures that must be told rather than swallowed: saving the place, reading keys, the crash screen's text.
+import './silent-failures.test.ts';
+// Work done ahead of a tap or in small pieces, so the app answers sooner.
+import './speed.test.ts';
