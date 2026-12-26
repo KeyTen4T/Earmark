@@ -119,6 +119,11 @@ const tkhd = (id: number) => {
   new DataView(rest.buffer).setUint32(8, id, false);
   return full('tkhd', 0, 0, rest);
 };
+const tkhdV1 = (id: number) => {
+  const rest = new Uint8Array(24);
+  new DataView(rest.buffer).setUint32(16, id, false);
+  return full('tkhd', 1, 0, rest);
+};
 const chapTref = (ids: number[]) => {
   const p = new Uint8Array(ids.length * 4);
   ids.forEach((id, i) => new DataView(p.buffer).setUint32(i * 4, id, false));
@@ -169,7 +174,7 @@ const co64 = (offsets: number[]) => {
 };
 
 /** text samples as `[2-byte length][UTF-8]`, then a moov at the end pointing at them via stco/co64. */
-function quicktime(buildChunkOffsets: (offsets: number[]) => Uint8Array, titles: string[], durationsMs: number[], extra?: Uint8Array) {
+function quicktime(buildChunkOffsets: (offsets: number[]) => Uint8Array, titles: string[], durationsMs: number[], extra?: Uint8Array, trackHeader = tkhd) {
   const samples = titles.map((t) => {
     const txt = enc(t);
     return cat(Uint8Array.from([txt.length >> 8, txt.length & 0xff]), txt);
@@ -181,8 +186,8 @@ function quicktime(buildChunkOffsets: (offsets: number[]) => Uint8Array, titles:
   for (const s of samples) { offsets.push(at); at += s.length; }
 
   const stbl = box('stbl', cat(stts(durationsMs.map((d) => [1, d] as [number, number])), stsc([[1, 1, 1]]), stsz(samples.map((s) => s.length)), buildChunkOffsets(offsets)));
-  const textTrak = box('trak', cat(tkhd(2), box('mdia', cat(mdhd(1000), box('minf', stbl)))));
-  const audioTrak = box('trak', cat(tkhd(1), chapTref([2])));
+  const textTrak = box('trak', cat(trackHeader(2), box('mdia', cat(mdhd(1000), box('minf', stbl)))));
+  const audioTrak = box('trak', cat(trackHeader(1), chapTref([2])));
   const moov = box('moov', cat(audioTrak, textTrak, extra ?? new Uint8Array(0)));
   return cat(ftyp(), mdat, moov);
 }
@@ -203,6 +208,15 @@ test('chapters: a QuickTime text track with co64', async () => {
   assert.deepEqual(await readEmbeddedChapters(readRange, bytes.length), [
     { title: 'First', start: 0 },
     { title: 'Second', start: 4 },
+  ]);
+});
+
+test('chapters: a version-1 tkhd reads its track id at payload offset 20', async () => {
+  const bytes = quicktime(stco, ['One', 'Two'], [1000, 2000], undefined, tkhdV1);
+  const { readRange } = makeReader(bytes);
+  assert.deepEqual(await readEmbeddedChapters(readRange, bytes.length), [
+    { title: 'One', start: 0 },
+    { title: 'Two', start: 1 },
   ]);
 });
 
@@ -289,11 +303,12 @@ function ctoc(ids: string[], encoding: number, major: number): Uint8Array {
   return id3Frame('CTOC', cat(Uint8Array.from([encoding]), idBytes, Uint8Array.from([0x03, ids.length]), ...children), major);
 }
 
-function id3(frames: Uint8Array[], major: number): Uint8Array {
-  const body = cat(...frames);
+function id3(frames: Uint8Array[], major: number, flags = 0, prefix = new Uint8Array(0)): Uint8Array {
+  const body = cat(prefix, ...frames);
   const head = new Uint8Array(10);
   head.set(ascii('ID3'), 0);
   head[3] = major;
+  head[5] = flags;
   head[6] = (body.length >> 21) & 0x7f; head[7] = (body.length >> 14) & 0x7f;
   head[8] = (body.length >> 7) & 0x7f; head[9] = body.length & 0x7f;
   return cat(head, body, enc('audio'));
@@ -337,6 +352,44 @@ test('chapters: CTOC is read but the result is sorted by start', async () => {
     { title: 'Alpha', start: 0 },
     { title: 'Bravo', start: 5 },
     { title: 'Charlie', start: 9 },
+  ]);
+});
+
+test('chapters: ID3v2.4 extended header size includes its own 4 bytes', async () => {
+  const ext = Uint8Array.from([0, 0, 0, 6, 1, 0]); // size 6 includes these 4 bytes
+  const bytes = id3([
+    chap('a', 0, 4000, 'One', 0, 4),
+    chap('b', 4000, 8000, 'Two', 0, 4),
+  ], 4, 0x40, ext);
+  const { readRange } = makeReader(bytes);
+  assert.deepEqual(await readEmbeddedChapters(readRange, bytes.length), [
+    { title: 'One', start: 0 },
+    { title: 'Two', start: 4 },
+  ]);
+});
+
+test('chapters: ID3 TIT2 encoding 2 is UTF-16BE without a BOM', async () => {
+  const utf16be = (s: string) => {
+    const out = new Uint8Array(s.length * 2);
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      out[i * 2] = c >> 8;
+      out[i * 2 + 1] = c & 0xff;
+    }
+    return out;
+  };
+  const makeChap = (id: string, startMs: number, title: string) => {
+    const times = new Uint8Array(16);
+    new DataView(times.buffer).setUint32(0, startMs, false);
+    const tit2 = id3Frame('TIT2', cat(Uint8Array.from([2]), utf16be(title)), 4);
+    const body = cat(Uint8Array.from([0]), ascii(id), Uint8Array.from([0]), times, tit2);
+    return id3Frame('CHAP', body, 4);
+  };
+  const bytes = id3([makeChap('a', 0, '日本語'), makeChap('b', 3000, 'Über')], 4);
+  const { readRange } = makeReader(bytes);
+  assert.deepEqual(await readEmbeddedChapters(readRange, bytes.length), [
+    { title: '日本語', start: 0 },
+    { title: 'Über', start: 3 },
   ]);
 });
 

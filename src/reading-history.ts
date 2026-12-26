@@ -72,7 +72,21 @@ export type ImportPlan = {
   updated: number;
   fills: ImportFill[];
   entries: ReadElsewhere[];
+  /** The shelf the plan was made from. */
+  base: ReadElsewhere[];
 };
+
+/**
+ * The shelf after an import, for a shelf that may have changed since the plan was made (a sync, a book marked read):
+ * only what the import itself adds, changes or takes off is applied.
+ */
+export function shelfAfterImport(plan: Pick<ImportPlan, 'base' | 'entries'>, now: ReadElsewhere[]): ReadElsewhere[] {
+  const base = new Map(plan.base.map((e) => [e.id, e]));
+  const planned = new Map(plan.entries.map((e) => [e.id, e]));
+  const out = new Map(now.filter((e) => planned.has(e.id) || !base.has(e.id)).map((e) => [e.id, e]));
+  for (const [id, e] of planned) if (base.get(id) !== e) out.set(id, e); // untouched entries are the same objects
+  return [...out.values()];
+}
 
 /**
  * Folds imported books into the library and the shelf. A book matching a finished library book has its
@@ -111,7 +125,7 @@ export function planReadingImport(
     if (old) updated++; else added++;
     byId.set(f.id, old?.cover ? { ...f, cover: old.cover } : f); // the cover may be one the user picked
   }
-  return { found: found.length, matchedFinished, gainRating, gainDate, skippedUnfinished, added, updated, fills, entries: [...byId.values()] };
+  return { found: found.length, matchedFinished, gainRating, gainDate, skippedUnfinished, added, updated, fills, entries: [...byId.values()], base: existing };
 }
 
 // ---- Hardcover's "read" books ----

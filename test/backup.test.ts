@@ -22,7 +22,7 @@ const data = (over: Partial<BackupData> = {}): BackupData => ({
   disabled: ['a'],
   ebookSearchUrl: 'https://ebooks.example/search',
   readalongServerUrl: 'https://readalong.example/api',
-  hardcoverLinks: { '7': { bookId: 1, title: 'Dune' } },
+  hardcoverLinks: { '7': { bookId: 1, title: 'Dune', authors: [], userBookId: 2 } },
   narrators: ['Scott Brick'],
   readElsewhere: [],
   ...over,
@@ -150,6 +150,25 @@ test('backup: narrators ride a backup, parse tolerantly, union on Merge and take
   // Merge unions by normalised name, keeping the device's own spelling first.
   const merged = mergeBackupData(data({ narrators: ['J Smith', 'Orlagh Cassidy'] }), file.data);
   assert.deepEqual(merged.narrators, ['J Smith', 'Orlagh Cassidy', 'Scott Brick']);
+});
+
+test('backup: hardcover links with junk or unusable entries are dropped, valid links kept', () => {
+  const full = {
+    bookId: 1, title: 'Dune', authors: ['Frank Herbert'], image: 'https://img', slug: 'dune',
+    editionId: 3, audioSeconds: 600, userBookId: 4, readId: 5, lastSyncedSeconds: 100,
+    lastSyncedAt: 7, finished: true, hash: 'AB'.repeat(20), fromIndex: 0, toIndex: 2,
+  };
+  const old = { bookId: 2, title: 'Older', authors: [], userBookId: 8 }; // saved before links had a hash
+  const file = parseBackup({
+    app: 'earmark', kind: 'backup', version: 1,
+    data: {
+      sync: {},
+      hardcoverLinks: {
+        '1': full, '2': old, '9': null, '10': { bookId: 1 }, '11': { bookId: '1', userBookId: 2 }, '12': 'nope',
+      },
+    },
+  });
+  assert.deepEqual(file.data.hardcoverLinks, { '1': { ...full, hash: full.hash.toLowerCase() }, '2': old });
 });
 
 test('backup: read-elsewhere entries ride a backup, parse tolerantly and merge by id', () => {

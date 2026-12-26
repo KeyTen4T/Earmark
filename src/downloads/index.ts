@@ -12,7 +12,7 @@ import { formatBytes } from '../scrapers/template';
 import {
   activeBook, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get, hold,
   isComplete, markForRedownload, mayDownload, nextQueued, pause, recordBytes, reconcileAfterRestart,
-  remainingBytes, remove, resume, setBookStatus, settleFile, start, takeIds, totalBytes, upsert, verifyFiles,
+  remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, start, takeIds, totalBytes, upsert, verifyFiles,
   DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net,
 } from './state';
 
@@ -413,7 +413,17 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
       const final = new File(dir, name);
       if (final.exists) final.delete();
       await temp.move(final, { overwrite: true });
-      setState(upsert(state, settleFile(cur, fileId, size)));
+      const after = get(state, key);
+      if (my !== runToken || !after) {
+        if (!after) { try { if (final.exists) final.delete(); } catch { /* ignore */ } }
+        return 'pause';
+      }
+      if (after.status === 'paused' || after.status === 'queued') {
+        setState(upsert(state, settleStoppedFile(after, fileId, size)));
+        persistNow();
+        return 'pause';
+      }
+      setState(upsert(state, settleFile(after, fileId, size)));
       persistNow();
       return 'done';
     }

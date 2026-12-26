@@ -46,13 +46,14 @@ function utf16Decode(b: Uint8Array, littleEndian: boolean): string {
 const hasBomLE = (b: Uint8Array) => b.length >= 2 && b[0] === 0xff && b[1] === 0xfe;
 const hasBomBE = (b: Uint8Array) => b.length >= 2 && b[0] === 0xfe && b[1] === 0xff;
 
-/** ID3 text encodings 0 (Latin-1), 1 (UTF-16 with BOM) and 3 (UTF-8). */
+/** ID3 text encodings 0 (Latin-1), 1 (UTF-16 with BOM), 2 (UTF-16BE) and 3 (UTF-8). */
 function id3Text(b: Uint8Array, encoding: number): string {
   if (encoding === 1) {
     if (hasBomLE(b)) return utf16Decode(b.subarray(2), true);
     if (hasBomBE(b)) return utf16Decode(b.subarray(2), false);
     return utf16Decode(b, false);
   }
+  if (encoding === 2) return utf16Decode(b, false);
   if (encoding === 3) return utf8(b);
   return latin1(b);
 }
@@ -260,9 +261,9 @@ async function quicktimeChapters(readRange: ReadRange, moov: Atom, size: number)
     }
     const tkhd = await child(readRange, t, 'tkhd');
     if (tkhd) {
-      const b = await readRange(tkhd.start, Math.min(tkhd.end - 1, tkhd.start + 19));
+      const b = await readRange(tkhd.start, Math.min(tkhd.end - 1, tkhd.start + 23));
       if (b.length >= 16) {
-        const off = b[0] === 1 ? 16 : 12;
+        const off = b[0] === 1 ? 20 : 12;
         if (b.length >= off + 4) ids.set(t, be32(b, off));
       }
     }
@@ -460,7 +461,7 @@ function parseFrames(tag: Uint8Array, major: number, flags: number): Frame[] {
   let p = 0;
   if (flags & 0x40) { // extended header
     if (tag.length < 4) return [];
-    p = 4 + (major === 4 ? syncsafe(tag, 0) : be32(tag, 0));
+    p = major === 4 ? syncsafe(tag, 0) : 4 + be32(tag, 0);
   }
   const out: Frame[] = [];
   while (p + 10 <= tag.length) {

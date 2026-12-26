@@ -4,7 +4,7 @@ import { displayAuthor, displayTitle } from './book-name';
 import { fetchWithTimeout } from './fetch-timeout';
 import { authorsShareSurname } from './hardcover-api';
 import { sortShelves } from './library-shelves';
-import { nextInSeries, readSeries, shouldGetReady, type SeriesInfo } from './next-in-series';
+import { ReadyAttempts, nextInSeries, readSeries, shouldGetReady, type SeriesInfo } from './next-in-series';
 import { getApiKey, loadHiddenBooks, loadMeta, loadProgress, loadSeriesReadied, loadSetAside, noteSeriesReadied, type BookMeta } from './storage';
 import { isReady, listBooks, type TBTorrent } from './torbox';
 import { getDownloads, queueBook, waitsForWifi } from './downloads';
@@ -57,34 +57,39 @@ export async function findNextInSeries(book: TBTorrent, library: TBTorrent[]): P
   return next;
 }
 
-const tried = new Set<number>();
+const attempts = new ReadyAttempts();
 
 /**
  * Called as the player saves its place: late in a downloaded book, downloads the next one of its series so it
- * is ready offline. Only for a book downloaded on this device, only once per book, and never one the user
+ * is ready offline. Only for a book downloaded on this device, only once answered per book, and never one the user
  * removed after it was got ready before.
  */
 export async function readyNextInSeries(book: TBTorrent, index: number, count: number, position: number, duration: number): Promise<void> {
-  if (Platform.OS === 'web' || tried.has(book.id) || !shouldGetReady(index, count, position, duration)) return;
-  tried.add(book.id);
+  if (Platform.OS === 'web' || !shouldGetReady(index, count, position, duration) || !attempts.take(book.id, Date.now())) return;
   const downloads = getDownloads();
   const own = book.hash ? downloads[bookKey(book.hash)] : undefined;
-  if (!own || !isComplete(own)) return; // streamed: the next one streams just as well
+  if (!own || !isComplete(own)) { attempts.answered(book.id); return; } // streamed: the next one streams just as well
   try {
     const token = await getApiKey();
-    if (!token) return;
+    if (!token) { attempts.failed(book.id, Date.now()); return; }
     const next = await findNextInSeries(book, await listBooks(token));
-    if (!next?.hash || downloads[bookKey(next.hash)]) return;
-    if ((await loadSeriesReadied()).includes(next.hash.toLowerCase())) return;
+    if (!next?.hash || downloads[bookKey(next.hash)]) { attempts.answered(book.id); return; }
+    if ((await loadSeriesReadied()).includes(next.hash.toLowerCase())) { attempts.answered(book.id); return; }
     const meta = (await loadMeta())[next.hash.toLowerCase()] ?? {};
     await queueBook(next);
     await noteSeriesReadied(next.hash);
+    attempts.answered(book.id);
     const title = displayTitle(next.name, meta);
     toast(waitsForWifi(getDownloads()[bookKey(next.hash)])
       ? `${title}, next in the series, will download on Wi-Fi`
       : `Downloading ${title}, next in the series`);
   } catch (e: any) {
     // Not enough space, most likely; the user can start it by hand.
-    if (/space/i.test(e?.message ?? '')) toast(`The next book in the series wasn’t downloaded: ${e.message}`, 'err');
+    if (/space/i.test(e?.message ?? '')) {
+      attempts.answered(book.id);
+      toast(`The next book in the series wasn’t downloaded: ${e.message}`, 'err');
+    } else {
+      attempts.failed(book.id, Date.now());
+    }
   }
 }

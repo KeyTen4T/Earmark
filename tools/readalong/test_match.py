@@ -9,8 +9,12 @@ import io
 import json
 import os
 import random
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -561,6 +565,18 @@ class TestAnchorsCmd(unittest.TestCase):
             # first clip starts at every/2 = 5s, so its midpoint is 5 + 5/2 = 7.5s
             self.assertEqual(clips[0]["t"], 7.5)
             self.assertTrue(all(c["transcribed"] is True for c in clips))
+
+    def test_a_build_without_any_audio_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                rc = self._run(d, out, {}, duration=None, progress=True)
+            events = [json.loads(line)["event"] for line in buf.getvalue().splitlines()]
+            self.assertEqual(rc, 1)
+            self.assertIn("error", events)
+            self.assertNotIn("done", events)
+            self.assertFalse(os.path.exists(out))
 
     def test_file_ids_limits_processed_files(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1150,6 +1166,8 @@ class TestDenseStart(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
                 rc = readalong.cmd_anchors(readalong.build_parser().parse_args(argv))
+        if not os.path.exists(out):
+            return rc, None, buf.getvalue()
         with open(out, encoding="utf-8") as fh:
             docs = json.load(fh)
         return rc, docs, buf.getvalue()
@@ -1277,8 +1295,11 @@ class TestDenseStart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rc, _docs, text = self._run(d, ["foreign words here"], files, durations, transcripts,
                                         progress=True, capture_partial=captured)
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 1)
+            self.assertFalse(os.path.exists(os.path.join(d, "anchors.json")))
         events = [json.loads(line) for line in text.splitlines()]
+        # Nothing matched: an app must not save that over a good read-along.
+        self.assertEqual([e["event"] for e in events if e["event"] in ("done", "error")], ["error"])
         partial_done = [e["done"] for e in events if e["event"] == "partial"]
         self.assertEqual(partial_done, [10, 12])
         # the 10-chunk partial covers chunks 0..9 merged into one contiguous range
@@ -1569,6 +1590,109 @@ class TestSeekmapCmd(unittest.TestCase):
             with open(out, encoding="utf-8") as fh:
                 docs = json.load(fh)
             self.assertEqual(docs, {"files": [{"id": 2, "seek": fake}, {"id": 3}]})
+
+
+class TestSigterm(unittest.TestCase):
+    """SIGTERM runs cleanup and ends a running child instead of killing the tool at once."""
+
+    def test_sigterm_exits_143_and_cleans_up_a_running_child(self):
+        with tempfile.TemporaryDirectory() as d:
+            paras = os.path.join(d, "book.json")
+            with open(paras, "w", encoding="utf-8") as fh:
+                json.dump({"title": "T", "paragraphs": ["alpha beta gamma delta epsilon"]}, fh)
+            out = os.path.join(d, "anchors.json")
+            temp_root = os.path.join(d, "tmp")
+            os.makedirs(temp_root)
+            marker = os.path.join(d, "started")
+            pid_path = os.path.join(d, "grandchild.pid")
+            script = os.path.join(d, "run.py")
+            child_code = f"""
+import os, subprocess, sys, tempfile
+sys.path.insert(0, {os.path.dirname(os.path.abspath(readalong.__file__))!r})
+import readalong
+
+tempfile.tempdir = {temp_root!r}
+torrent = {{"id": 1, "hash": "h", "files": [{{"id": 2, "name": "ch.m4b", "size": 10}}]}}
+readalong.load_api_key = lambda *a, **k: "K"
+readalong.torbox_mylist = lambda k: [torrent]
+readalong.torbox_requestdl = lambda k, t, f: "http://fake/audio"
+readalong.ffprobe_duration = lambda s, timeout=60: 60.0
+readalong.load_model = lambda m, device="auto": (object(), "cpu", "s")
+readalong.transcribe = lambda m, w: {{"text": "", "words": []}}
+
+def cutter(src, start, sec, wav, timeout=120):
+    with open({marker!r}, "w") as fh:
+        fh.write("started")
+    code = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"
+    return subprocess.run([sys.executable, "-c", code, {pid_path!r}],
+                          capture_output=True, text=True, timeout=timeout)
+
+readalong.ffmpeg_clip = cutter
+argv = ["anchors", "--hash", "h", "--paragraphs", {paras!r}, "--out", {out!r},
+        "--mode", "sampled", "--every", "10", "--clip", "5", "--progress-json"]
+raise SystemExit(readalong.main(argv))
+"""
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write(child_code)
+
+            proc = subprocess.Popen([sys.executable, script], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+            pid = None
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and not (os.path.exists(pid_path) and os.path.getsize(pid_path)):
+                    if proc.poll() is not None:
+                        break
+                    time.sleep(0.02)
+                if not os.path.exists(pid_path):
+                    _out, err = proc.communicate(timeout=5)
+                    self.fail(f"child did not reach the ffmpeg call: {proc.returncode} {err}")
+                with open(pid_path) as fh:
+                    pid = int(fh.read())
+
+                proc.terminate()
+                try:
+                    stdout, stderr = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    self.fail("readalong did not exit after SIGTERM")
+
+                self.assertEqual(proc.returncode, 143, stderr)
+                events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+                kinds = [e["event"] for e in events]
+                self.assertNotIn("error", kinds)
+                self.assertNotIn("done", kinds)
+                self.assertEqual(os.listdir(temp_root), [])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+                if pid is not None:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+
+    def test_main_in_worker_thread_skips_signal_handler(self):
+        result = {}
+
+        def target():
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    readalong.main(["--help"])
+            except SystemExit as e:
+                result["code"] = e.code
+            except BaseException as e:  # noqa: BLE001
+                result["error"] = e
+
+        thread = threading.Thread(target=target)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result.get("code"), 0, result)
 
 
 if __name__ == "__main__":

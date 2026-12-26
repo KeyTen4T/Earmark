@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -661,6 +662,59 @@ class ServerTestCase(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(store.job_dir("jobx"), "audio")))
             store.close()
 
+    def test_startup_removes_finished_job_dirs_and_keeps_queued_paragraphs(self):
+        with tempfile.TemporaryDirectory() as d2:
+            store = sv.Store(d2)
+            req = {"audioHash": AUDIO_HASH, "fileIds": [7],
+                   "epub": {"hash": EPUB_HASH, "fileId": 1, "title": "t"},
+                   "paragraphs": ["p"]}
+            statuses = {
+                "jobq": sv.QUEUED, "jobd": sv.DONE, "jobf": sv.FAILED, "jobc": sv.CANCELLED,
+            }
+            for jid, status in statuses.items():
+                store.create(jid, req, ["p"], 1)
+                if status != sv.QUEUED:
+                    store.update(jid, status=status,
+                                 record=json.dumps({"kept": True}) if status == sv.DONE else None)
+                    store.update(jid, **({"error": "boom"} if status == sv.FAILED else {}))
+                jd = store.job_dir(jid)
+                with open(os.path.join(jd, "config.json"), "w") as fh:
+                    fh.write('{"torbox_api_key": "x"}')
+                os.makedirs(os.path.join(jd, "audio"), exist_ok=True)
+                with open(os.path.join(jd, "audio", "part"), "w") as fh:
+                    fh.write("audio")
+
+            store.remove_stale_files()
+
+            queued_dir = store.job_dir("jobq")
+            self.assertTrue(os.path.exists(store.paragraphs_path("jobq")))
+            self.assertFalse(os.path.exists(os.path.join(queued_dir, "config.json")))
+            self.assertFalse(os.path.exists(os.path.join(queued_dir, "audio")))
+            for jid in ("jobd", "jobf", "jobc"):
+                self.assertFalse(os.path.exists(store.job_dir(jid)))
+                self.assertEqual(store.get(jid)["status"], statuses[jid])
+            self.assertEqual(store.get("jobd")["record"], {"kept": True})
+            self.assertEqual(store.get("jobf")["error"], "boom")
+            store.close()
+
+    def test_failure_writing_secret_config_fails_readably_and_cleans_up(self):
+        def fail_config(path):
+            raise OSError(f"disk full writing {TORBOX_KEY}")
+
+        with mock.patch.object(self.app, "_write_secret_config", side_effect=fail_config):
+            status, created = self.post_job()
+            self.assertEqual(status, 200)
+            job_id = created["id"]
+            view = wait_for(
+                lambda: self.get_job(job_id)[1]["status"] == "failed" and self.get_job(job_id)[1])
+
+        self.assertEqual(view["status"], "failed")
+        self.assertIn("disk full", view["error"])
+        self.assertNotIn(TORBOX_KEY, view["error"])
+        self.assertNotIn(GIST_TOKEN, view["error"])
+        self.assertNotIn(API_TOKEN, view["error"])
+        self.assertFalse(os.path.exists(self.app.store.job_dir(job_id)))
+
     # -- lookups --------------------------------------------------------------------
 
     def run_tool(self, source):
@@ -738,6 +792,68 @@ class ServerTestCase(unittest.TestCase):
     def test_requires_token_of_at_least_32_chars(self):
         with self.assertRaises(SystemExit):
             sv.Config.from_env({"API_TOKEN": "short"})
+
+
+class WorkLoopTestCase(unittest.TestCase):
+    """The worker survives database errors and keeps retrying a failed job's final update."""
+
+    class _Store:
+        def __init__(self, next_raises=0, finish_failures=0):
+            self.next_raises = next_raises
+            self.finish_failures = finish_failures
+            self.returned_job = False
+            self.finish_attempts = 0
+            self.finishes = []
+
+        def next_queued(self):
+            if self.next_raises > 0:
+                self.next_raises -= 1
+                raise RuntimeError("database is locked")
+            if not self.returned_job:
+                self.returned_job = True
+                return {"id": "j1"}
+            return None
+
+        def finish(self, job_id, status, error=None, **fields):
+            self.finish_attempts += 1
+            if self.finish_attempts <= self.finish_failures:
+                raise RuntimeError("database is still locked")
+            self.finishes.append((job_id, status, error))
+
+    def _run_loop(self, store, run_job, predicate):
+        config = sv.Config(api_token=API_TOKEN, torbox_api_key=TORBOX_KEY,
+                           github_gist_token="", data_dir=tempfile.gettempdir())
+        app = sv.ReadalongServer(config, gist=None, store=store)
+        app._run_job = run_job
+        thread = threading.Thread(target=app._work_loop, daemon=True)
+        with mock.patch.object(sv, "FAIL_RETRY_SECONDS", 0.01):
+            thread.start()
+            try:
+                self.assertTrue(wait_for(predicate, timeout=5))
+            finally:
+                app._stop.set()
+                app._wake.set()
+                thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+
+    def test_next_queued_error_does_not_kill_the_worker(self):
+        store = self._Store(next_raises=2)
+        ran = []
+
+        def run_job(job):
+            ran.append(job["id"])
+
+        self._run_loop(store, run_job, lambda: ran == ["j1"])
+
+    def test_failed_job_update_is_retried_until_it_sticks(self):
+        store = self._Store(finish_failures=2)
+
+        def run_job(job):
+            raise RuntimeError("boom")
+
+        self._run_loop(store, run_job, lambda: store.finishes)
+        self.assertEqual(store.finish_attempts, 3)
+        self.assertEqual(store.finishes, [("j1", sv.FAILED, "internal error")])
 
 
 class RecordConversionTestCase(unittest.TestCase):

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mapHardcoverHistory, parseFinishedDate, planReadingImport, sameLibraryBook, earmarkEntryId,
+  mapHardcoverHistory, parseFinishedDate, planReadingImport, shelfAfterImport, sameLibraryBook, earmarkEntryId,
   type ReadElsewhere,
 } from '../src/reading-history';
 
@@ -112,4 +112,17 @@ test('importing again keeps the cover an entry already has', () => {
   assert.deepEqual(planReadingImport([again], [], [old]).entries, [{ ...again, cover: 'picked.jpg' }]);
   const { cover: _none, ...bare } = old;
   assert.equal(planReadingImport([again], [], [bare]).entries[0].cover, 'import.jpg');
+});
+
+test('an import leaves alone what reached the shelf after its plan was made', () => {
+  const e = (id: string, extra = {}) => ({ id, source: 'earmark' as const, title: `Book ${id}`, author: 'A', ...extra });
+  const base = [e('kept'), e('gone'), e('rated')];
+  const plan = planReadingImport([e('hc:1')], [], base);
+  // Meanwhile a sync brought a book, removed one and rated another.
+  const now = [e('kept'), e('rated', { rating: 4 }), e('synced')];
+  assert.deepEqual(shelfAfterImport(plan, now).map((x) => [x.id, x.rating]), [['kept', undefined], ['rated', 4], ['synced', undefined], ['hc:1', undefined]]);
+  // An entry the plan takes off (it is in the library now) goes, and one it updates is updated.
+  const plan2 = planReadingImport([e('kept', { rating: 5 })], [], base);
+  assert.equal(shelfAfterImport(plan2, base).find((x) => x.id === 'kept')?.rating, 5);
+  assert.deepEqual(shelfAfterImport({ base, entries: base.slice(1) }, now).map((x) => x.id), ['rated', 'synced']);
 });

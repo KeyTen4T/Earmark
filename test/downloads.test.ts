@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get, hold,
   isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, progressFraction, reconcileAfterRestart,
-  remainingBytes, remove, resume, settleFile, start, takeIds, upsert, usedBytes, verifyFiles,
+  remainingBytes, remove, resume, settleFile, settleStoppedFile, start, takeIds, upsert, usedBytes, verifyFiles,
   type Downloads,
 } from '../src/downloads/state';
 
@@ -64,6 +64,29 @@ test('downloads: a file is done only on an exact size match', () => {
   const exact = settleFile(b, 1, 500);
   assert.equal(exact.files[0].status, 'done');
   assert.ok(isComplete(exact));
+});
+
+test('downloads: settling a file into a paused or queued book keeps that status unless it completes', () => {
+  let paused = pause(beginFile(start(createBook({ id: 1, hash: 'h', name: 'B', files: files(100, 100) })), 1));
+  paused = settleStoppedFile(paused, 1, 100);
+  assert.equal(paused.status, 'paused');
+  assert.equal(paused.files[0].status, 'done');
+
+  let queued = hold(beginFile(start(createBook({ id: 2, hash: 'q', name: 'Q', files: files(100, 100) })), 1));
+  queued = settleStoppedFile(queued, 1, 100);
+  assert.equal(queued.status, 'queued');
+  assert.equal(queued.files[0].status, 'done');
+
+  // A paused book whose last file is done completes.
+  let last = pause(beginFile(start(createBook({ id: 3, hash: 'p', name: 'P', files: files(100) })), 1));
+  last = settleStoppedFile(last, 1, 100);
+  assert.equal(last.status, 'complete');
+  assert.ok(isComplete(last));
+
+  // A failed size on a paused book leaves it paused, not failed.
+  let bad = pause(beginFile(start(createBook({ id: 4, hash: 'x', name: 'X', files: files(100) })), 1));
+  bad = settleStoppedFile(bad, 1, 50);
+  assert.equal(bad.status, 'paused');
 });
 
 test('downloads: verifyFiles drops done files whose bytes no longer match', () => {

@@ -88,7 +88,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 12, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.14)', borderWidth: 1, borderColor: C.danger }}>
                   <Ionicons name="alert-circle" size={22} color={C.danger} />
                   <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 18, fontWeight: '600' }}>{p.error}</Text>
-                  <Tap onPress={() => p.goChapter(p.index)} haptic scaleTo={0.94} accessibilityLabel="Retry"
+                  <Tap onPress={p.retry} haptic scaleTo={0.94} accessibilityLabel="Retry"
                     style={{ height: 48, paddingHorizontal: 18, borderRadius: R.pill, backgroundColor: C.danger, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: '#1A0505', fontWeight: '800', fontSize: 16 }}>Retry</Text>
                   </Tap>

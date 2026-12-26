@@ -87,7 +87,7 @@ type PlayerTick = Pick<PlayerState, TickField>;
 /** The action functions: stable identities, so the stable context value never changes per tick. */
 type PlayerActions = Pick<PlayerApi, 'open' | 'toggle' | 'seek' | 'skip' | 'goChapter' | 'pickChapter'
   | 'prevChapter' | 'nextChapter' | 'setRate' | 'setSleep' | 'setSkips' | 'setSeekStep' | 'setSurround' | 'stop'
-  | 'undoJump' | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying' | 'positionNow'>;
+  | 'retry' | 'undoJump' | 'finishBook' | 'setRewindAfterPause' | 'setSleepFade' | 'sleepMore' | 'touch' | 'updateMeta' | 'isPlaying' | 'positionNow'>;
 
 /**
  * Everything that is NOT a per-tick field, plus the actions and the chapter-derived values. The value
@@ -101,6 +101,8 @@ type PlayerApi = Omit<PlayerState, TickField> & {
   skip: (delta: number) => void;
   /** To the file at `i`, or a spot in it. */
   goChapter: (i: number, startAt?: number) => void;
+  /** Loads the current file again after an error, at the listener's place. */
+  retry: () => void;
   /** Back to where the listener was before jumping. */
   undoJump: () => void;
   /** The listener says the book is over: the book of a series that is playing, or the whole download, which then closes. */
@@ -165,7 +167,7 @@ const CHECK_INTERVAL_MS = 3_000; // how often the stall watchdog runs
 const INTENT_GRACE_MS = 2_000; // ignore a brief "paused" right after we asked to play
 const LISTEN_FLUSH_MS = 30_000; // how often the in-memory listening log is written to storage
 /** Actions only a listener who is awake takes. */
-const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate', 'undoJump'];
+const TOUCHES: readonly string[] = ['toggle', 'seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter', 'setRate', 'undoJump', 'retry'];
 /** Actions that move around the book, so may need a way back. */
 const MOVES: readonly string[] = ['seek', 'skip', 'goChapter', 'pickChapter', 'prevChapter', 'nextChapter'];
 const MIN_PROBE_BYTES = 15 * 1024 * 1024; // smaller files of a set are not searched for chapters (about 30 min)
@@ -216,6 +218,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // True from the start of a load until its source is handed to the player. Reports in between are still
   // about the old file: a second "finished" from it once passed for the end of the next chapter, and the book.
   const awaitingSource = useRef(false);
+  // Set when a file's link could not be had: the player still holds the file before it, whose reports must not
+  // pass for this one's (`awaitingSource` stays on). 'stopping' until that old file is known to be silent.
+  const unloaded = useRef<false | 'stopping' | 'stopped'>(false);
+  /** A spot chosen while the file was still on its way: it wins over the one the load began with. */
+  const aimed = useRef<number | null>(null);
+  /** The next save is written at once: a spot chosen while paused gets no later report to save it. */
+  const saveNow = useRef(false);
   // Which open() call is newest: a slower earlier open must not replace a later one.
   const openToken = useRef(0);
   // True while a long-pause resume is syncing first, so a second tap is ignored rather than starting playback.
@@ -447,8 +456,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (!c.book || !c.chapters.length) return;
     // A recovery reload can briefly report 0; never let that wipe out real progress.
     if (recovering.current && c.position <= 0) return;
+    if (unloaded.current && !done) return; // nothing of this file was heard
     const now = Date.now();
-    if (!force && now - lastSave.current < 5000) return;
+    if (!force && !saveNow.current && now - lastSave.current < 5000) return;
+    saveNow.current = false;
     const g = glance.current;
     if (g && !done) {
       if (g.id === c.book.id && g.index === c.index && Math.abs(c.position - g.from) < GLANCE) return;
@@ -599,7 +610,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const p = createAudioPlayer(null);
     volume.current = 1;
     p.addListener('playbackStatusUpdate', (status: any) => {
-      if (awaitingSource.current) return;
+      if (awaitingSource.current) {
+        if (!unloaded.current) return;
+        if (!status.playing) unloaded.current = 'stopped';
+        else if (unloaded.current === 'stopped') { p.pause(); retry(); } // play on the lock screen: it means this file, not the old one
+        return;
+      }
       const snap = snapshot(status);
       // A seek we did not initiate (a lock-screen / notification / headset skip, handled natively by
       // expo-audio) shows up only as a jump in the reported position. Record it as the seek target
@@ -672,7 +688,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         if (lc.book && chapter) {
           localChapter.current = false;
           markFileForRedownload(lc.book.hash, chapter.id);
-          void loadChapter(lc.index, Math.max(0, lastGoodPosition.current - 2), wantPlaying.current, { forceStream: true });
+          void loadChapter(lc.index, Math.max(0, lastGoodPosition.current - 2), wantPlaying.current, { forceStream: true, keepTrying: true });
         }
         return;
       }
@@ -744,7 +760,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
             loadChapter(c.index + 1, 0, false); // queue next chapter, paused
           } else {
             wantPlaying.current = true;
-            loadChapter(c.index + 1, 0, true);
+            loadChapter(c.index + 1, 0, true, { keepTrying: true });
           }
         }
         return;
@@ -790,11 +806,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     return p;
   };
 
-  const loadChapter = async (i: number, startAt: number, autoplay: boolean, opts?: { forceStream?: boolean }) => {
+  const loadChapter = async (i: number, startAt: number, autoplay: boolean, opts?: { forceStream?: boolean; keepTrying?: boolean }) => {
     const c = st.current;
     if (!c.book || !c.chapters[i]) return;
     const my = ++loadToken.current;
     awaitingSource.current = true;
+    aimed.current = null;
     // A source swap is in progress: its play is not a resume from a pause (see the status listener).
     loadStarted.current = true;
     // A fresh load carries the user's intent and a new progress anchor (recovery keeps its own).
@@ -815,19 +832,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (my !== loadToken.current) return; // a newer request superseded this one
       if (!local) linkTime.current = Date.now();
       const p = ensurePlayer();
-      pending.current = { seek: startAt, play: autoplay && wantPlaying.current }; // the sleep timer may have run out meanwhile
-      awaitingSource.current = false;
+      pending.current = { seek: aimed.current ?? startAt, play: autoplay && wantPlaying.current }; // the sleep timer may have run out meanwhile
       p.replace({ uri: url });
+      awaitingSource.current = false;
+      unloaded.current = false;
       if (!recovering.current) void probeChapters(c.book, c.chapters[i], url, !!local);
-      const lock = (p as any).setActiveForLockScreen;
-      if (typeof lock === 'function') {
-        lock.call(p, true, {
-          title: tidyChapterNames(c.chapters.map(chapterTitle))[i],
-          artist: displayAuthor(c.book.name, c.meta) ?? displayTitle(c.book.name, c.meta),
-          albumTitle: displayTitle(c.book.name, c.meta),
-          artworkUrl: c.meta.cover,
-        });
-      }
+      showOnLockScreen(p, c, i);
       // Fallback in case no "loaded" status arrives (some formats report late).
       setTimeout(() => {
         if (my === loadToken.current && pending.current) {
@@ -841,12 +851,38 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       }, 4000);
     } catch (e: any) {
       if (my === loadToken.current) {
-        awaitingSource.current = false;
-        patch({ loading: false, error: e?.message ?? 'Could not load chapter' });
-        // A recovery reload that can't even fetch a link should line up the next attempt.
-        if (recovering.current) { recovering.current = false; scheduleRecovery(); }
+        pending.current = null;
+        const again = recovering.current;
+        if (again && !unloaded.current) awaitingSource.current = false; // the player holds this very file
+        else {
+          // It holds another file, which must neither play on under this one's name nor save its place as this one's.
+          const p = player.current;
+          unloaded.current = p?.playing ? 'stopping' : 'stopped';
+          p?.pause();
+          if (p) showOnLockScreen(p, c, i);
+        }
+        const error = e?.message ?? 'Could not load chapter';
+        patch({ loading: false, playing: false, error });
+        // A recovery reload that can't even fetch a link lines up the next attempt. So does a file reached by listening
+        // on: the phone may be locked, with nobody to tap "retry". One opened by hand must not start talking minutes later.
+        if (again) recovering.current = false;
+        if (again || (opts?.keepTrying && wantPlaying.current)) {
+          scheduleRecovery();
+          if (unloaded.current) patch({ error }); // trying again hides it, but here a tap can help
+        } else wantPlaying.current = false;
       }
     }
+  };
+
+  const showOnLockScreen = (p: AudioPlayer, c: PlayerState, i: number) => {
+    const lock = (p as any).setActiveForLockScreen;
+    if (typeof lock !== 'function' || !c.book) return;
+    lock.call(p, true, {
+      title: tidyChapterNames(c.chapters.map(chapterTitle))[i],
+      artist: displayAuthor(c.book.name, c.meta) ?? displayTitle(c.book.name, c.meta),
+      albumTitle: displayTitle(c.book.name, c.meta),
+      artworkUrl: c.meta.cover,
+    });
   };
 
   // A sync can bring a newer position from another device. Adopt it only when this book is loaded
@@ -1046,7 +1082,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         wantPlaying.current = true;
         wantPlayingSince.current = Date.now();
         lastProgressAt.current = Date.now();
-        player.current?.play();
+        if (unloaded.current) await loadChapter(cur.index, cur.position, true);
+        else player.current?.play();
       }
       return;
     }
@@ -1117,7 +1154,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         // In-app resume after a pause goes back here, so the bookkeeping is in place before a possible
         // link reload; `resumeRewind` is a no-op when there was no recorded pause.
         resumeRewind();
-        if (!localChapter.current && Date.now() - linkTime.current > LINK_TTL_MS) { loadChapter(st.current.index, st.current.position, true); return; }
+        if (unloaded.current || (!localChapter.current && Date.now() - linkTime.current > LINK_TTL_MS)) { loadChapter(st.current.index, st.current.position, true); return; }
         const live = player.current;
         if (live) live.play();
         else loadChapter(st.current.index, st.current.position, true);
@@ -1131,7 +1168,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     // In-app resume after a pause goes back here, so the bookkeeping is in place before a possible
     // link reload; `resumeRewind` is a no-op when there was no recorded pause.
     resumeRewind();
-    if (!localChapter.current && Date.now() - linkTime.current > LINK_TTL_MS) { loadChapter(c.index, st.current.position, true); return; }
+    if (unloaded.current || (!localChapter.current && Date.now() - linkTime.current > LINK_TTL_MS)) { loadChapter(c.index, st.current.position, true); return; }
     p.play();
   };
 
@@ -1144,10 +1181,17 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     lastGoodPosition.current = t;
     lastProgressAt.current = Date.now();
     setSeekBase(t);
-    jsSeek.current = { target: t, at: Date.now() };
     sleepChapter.current = null; // "end of this chapter" now means the one chosen here
     patch({ position: t, positionAt: Date.now(), seekPending: true });
+    if (awaitingSource.current || pending.current) { // the file is still on its way: it starts here instead
+      aimed.current = t;
+      if (pending.current) pending.current.seek = t;
+      if (unloaded.current && wantPlaying.current) scheduleRecovery(); // `cancelRecovery` above dropped the next try
+      return;
+    }
+    jsSeek.current = { target: t, at: Date.now() };
     player.current?.seekTo(t).catch(() => {});
+    if (!c.playing) { saveNow.current = true; persist(); }
   };
 
   const skip = (d: number) => seek(st.current.position + d);
@@ -1198,6 +1242,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     // Moving on during the closing credits or a glossary finishes a book of a series too.
     if (i === c.index + 1 && c.duration > 0 && c.position / c.duration >= MOVED_ON) noteEnding(false);
     loadChapter(i, startAt, true);
+  };
+
+  /** After an error: this file again, from where it stopped. */
+  const retry = () => {
+    const c = st.current;
+    cancelRecovery();
+    void loadChapter(c.index, c.position > 1 ? c.position : lastGoodPosition.current, true);
   };
 
   const undoJump = () => {
@@ -1333,6 +1384,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     loadToken.current++;
     pending.current = null;
     awaitingSource.current = false;
+    unloaded.current = false;
     player.current?.pause();
     const lock = (player.current as any)?.clearLockScreenControls;
     if (typeof lock === 'function') lock.call(player.current);
@@ -1348,7 +1400,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // identities are stable (the stable value must not change per tick) and a new `token` is still seen.
   const latest = useRef<PlayerActions>(null as unknown as PlayerActions);
   latest.current = {
-    open, toggle, seek, skip, goChapter, undoJump, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
+    open, toggle, seek, skip, goChapter, retry, undoJump, finishBook, pickChapter, prevChapter, nextChapter, setRate, setSleep,
     setSkips, setSeekStep, setSurround, setRewindAfterPause, setSleepFade, sleepMore, touch, stop, updateMeta,
     isPlaying: () => st.current.playing,
     positionNow: () => st.current.position,

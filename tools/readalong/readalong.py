@@ -25,10 +25,12 @@ import os
 import posixpath
 import random
 import re
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import unicodedata
@@ -1954,6 +1956,18 @@ def cmd_anchors(args) -> int:
             all_anchors.sort(key=lambda a: (a["file_i"], a["t"]))
             kept, dropped = enforce_order(all_anchors, key="word")
 
+        # Nothing timed is a failed build: saved as a finished one it would replace a good read-along.
+        # (Run by hand, a build that matched nothing still writes its report.)
+        problem = None
+        if not any(sources.values()):
+            problem = "None of the audio could be downloaded or read. Try again later."
+        elif not kept and args.progress_json:
+            problem = "None of the audio matched this EPUB. It may be another book or another edition."
+        if problem:
+            log(problem)
+            progress.emit("error", message=problem)
+            return 1
+
         doc = _anchors_doc(torrent.get("hash", args.hash), book, file_entries, all_anchors, kept)
 
         # ----- write anchors.json (no book text) -----
@@ -2614,7 +2628,16 @@ def build_parser():
     return p
 
 
+def _sigterm_handler(signum, frame):
+    raise SystemExit(143)
+
+
 def main(argv=None) -> int:
+    if threading.current_thread() is threading.main_thread():
+        try:
+            signal.signal(signal.SIGTERM, _sigterm_handler)
+        except (AttributeError, ValueError, OSError):
+            pass  # no SIGTERM on this platform
     args = build_parser().parse_args(argv)
     progress = Progress(bool(getattr(args, "progress_json", False)))
     try:

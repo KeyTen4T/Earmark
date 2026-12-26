@@ -13,12 +13,16 @@ test('a month is laid out in whole weeks from Sunday', () => {
   assert.equal(monthWeeks({ year: 2026, month: 1 }).length, 4); // starts on a Sunday, 28 days
 });
 
-test('months stop at the current one, and a day to come cannot be picked', () => {
+test('months stop at the current one and January 1970, and a day to come or before 1970 cannot be picked', () => {
   assert.deepEqual(shiftMonth({ year: 2026, month: 0 }, -1, now), { year: 2025, month: 11 });
   assert.deepEqual(shiftMonth({ year: 2026, month: 5 }, 12, now), { year: 2026, month: 11 });
+  assert.deepEqual(shiftMonth({ year: 1970, month: 0 }, -1, now), { year: 1970, month: 0 });
+  assert.deepEqual(shiftMonth({ year: 1970, month: 5 }, -12, now), { year: 1970, month: 0 });
   assert.equal(dayTime({ year: 2026, month: 11 }, 24, now), null);
   assert.equal(dayTime({ year: 2026, month: 11 }, 23, now), now);
   assert.equal(new Date(dayTime({ year: 2024, month: 2 }, 5, now)!).getDate(), 5);
+  assert.equal(dayTime({ year: 1969, month: 11 }, 31, now), null);
+  assert.equal(dayTime({ year: 1970, month: 0 }, 1, now), new Date(1970, 0, 1, 12).getTime());
 });
 
 test('a picked date goes to the right read on Hardcover', () => {

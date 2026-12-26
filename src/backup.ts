@@ -6,7 +6,7 @@
 // (or written by the caller): see SECRET_KEYS.
 
 import { restampSetAside } from './set-aside';
-import { emptyDoc, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
+import { emptyDoc, hcLinkFields, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
 import { validateScraper, type ScraperDef } from './scrapers/engine';
 import { unionNarrators } from './narrators';
 import type { ReadElsewhere } from './reading-history';
@@ -134,6 +134,18 @@ function readReadElsewhere(d: Record<string, unknown>): ReadElsewhere[] {
   return out;
 }
 
+/** Hardcover links read tolerantly: entries the sync parser would drop are left out. */
+function readHcLinks(d: Record<string, unknown>): Record<string, unknown> {
+  if (!isObj(d.hardcoverLinks)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [id, link] of Object.entries(d.hardcoverLinks)) {
+    if (!isObj(link)) continue;
+    const valid = hcLinkFields(link);
+    if (valid) out[id] = valid;
+  }
+  return out;
+}
+
 /** Reads a backup, throwing a readable error for the wrong file, a newer version or a bad section. */
 export function parseBackup(raw: unknown): BackupFile {
   if (!isObj(raw)) throw new Error('Not a backup file');
@@ -157,7 +169,7 @@ export function parseBackup(raw: unknown): BackupFile {
       disabled: readDisabled(d, 'backup'),
       ebookSearchUrl: typeof d.ebookSearchUrl === 'string' ? d.ebookSearchUrl : '',
       readalongServerUrl: typeof d.readalongServerUrl === 'string' ? d.readalongServerUrl : '',
-      hardcoverLinks: isObj(d.hardcoverLinks) ? d.hardcoverLinks : {},
+      hardcoverLinks: readHcLinks(d),
       narrators: readNarrators(d),
       readElsewhere: readReadElsewhere(d),
     },

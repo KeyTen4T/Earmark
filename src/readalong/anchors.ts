@@ -362,15 +362,16 @@ export function timeForWord(record: ReadalongRecord, fileId: number, word: numbe
   const clamp = (t: number) => Math.max(0, Math.min(hi, t));
 
   // Outside the anchors, undo locate()'s median-pace extrapolation.
+  const covered = (t: number) => !file.covered?.length || file.covered.some(([s, e]) => t >= s && t <= e);
   if (word <= first[2]) {
     const pace = medianPace(anchors);
-    if (pace <= 0) return clamp(first[0]);
-    return clamp(first[0] - (first[2] - word) / pace);
+    const t = pace <= 0 ? first[0] : first[0] - (first[2] - word) / pace;
+    return covered(t) ? clamp(t) : null;
   }
   if (word >= last[2]) {
     const pace = medianPace(anchors);
-    if (pace <= 0) return clamp(last[0]);
-    return clamp(last[0] + (word - last[2]) / pace);
+    const t = pace <= 0 ? last[0] : last[0] + (word - last[2]) / pace;
+    return covered(t) ? clamp(t) : null;
   }
 
   const i = lowerBound(anchors, word, 2); // first anchor whose word is at or after `word`

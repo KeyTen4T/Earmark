@@ -94,7 +94,7 @@ export async function checkPartialForBook(
   }
   if (!partial) return { hadJob: true, running: jobRunning(job.status), partialDone: lastPartialDone, job };
 
-  await saveReadalongPartial(key, partial);
+  if (!await saveReadalongPartial(key, partial, entry.jobId)) return { hadJob: false, running: false, partialDone: lastPartialDone };
   notifyPartial(key, partial);
   onPartial?.(partial);
   return { hadJob: true, running: jobRunning(job.status), partialDone: job.partialDone, job };

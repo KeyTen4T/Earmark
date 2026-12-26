@@ -248,6 +248,12 @@ export function settleFile(book: DownloadBook, fileId: number, actualBytes: numb
   return failFile(book, fileId, 'Downloaded file didn’t match its expected size', now);
 }
 
+/** Settles a file into a paused or queued record without resuming it; a finished book still completes. */
+export function settleStoppedFile(book: DownloadBook, fileId: number, actualBytes: number, now = Date.now()): DownloadBook {
+  const next = settleFile(book, fileId, actualBytes, now);
+  return next.status === 'complete' ? next : { ...next, status: book.status };
+}
+
 /** Reconciles a record with what is actually on disk; anything short is queued to download again. */
 export function verifyFiles(book: DownloadBook, onDisk: Record<number, number>, now = Date.now()): DownloadBook {
   const files = book.files.map((f) => {

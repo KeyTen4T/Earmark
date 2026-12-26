@@ -22,9 +22,9 @@ import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
 import type { EbookCandidate } from '../readalong/ebookSearch';
 import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, cancelBuild, submitServerBuild } from '../readalong/create';
 import { defaultScope } from '../readalong/scope';
-import { getJob, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
+import { getJob, getJobBook, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
 import {
-  serverConfig, getJob as fetchServerJob, getJobPartial, cancelJob, jobRunning, chooseBuildPath,
+  ServerError, serverConfig, getJob as fetchServerJob, getJobPartial, cancelJob, jobRunning, chooseBuildPath,
   type ServerConfig, type ServerJob,
 } from '../readalong/server';
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
@@ -32,6 +32,7 @@ import { pendingError, clearPendingError } from '../readalong/background';
 import { serverState } from '../readalong/build-progress';
 
 /** Subscribes to the shared build job (in ReadalongSheet.tsx so job.ts stays React-free). */
+const NO_JOB: ReadalongJobState = { status: 'idle' };
 export function useReadalongJob(): ReadalongJobState {
   return useSyncExternalStore(subscribeJob, getJob, getJob);
 }
@@ -63,7 +64,10 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   onRead: (partial: ReadalongRecord) => void;
 }) {
   const bridge = readalongBridge();
-  const jobState = useReadalongJob();
+  // One build at a time is shared by all books; another book's is not this sheet's to show as its own, or to cancel.
+  const anyJob = useReadalongJob();
+  const mine = getJobBook() === book.hash.toLowerCase();
+  const jobState = mine ? anyJob : NO_JOB;
   const title = displayTitle(book.name, meta);
   const currentFile = chapters[index];
 
@@ -105,7 +109,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setSearchUrl(undefined);
     setServerJob(null);
     setServerError('');
-    setView(jobActive(getJob()) ? 'progress' : 'home');
+    setView(jobActive(getJob()) && getJobBook() === book.hash.toLowerCase() ? 'progress' : 'home');
+    setReadError('');
     loadReadalong(book.hash).then((r) => { if (alive) setRecord(r); }, () => {});
 
     if (bridge) {
@@ -270,7 +275,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     try {
       const partial = await getJobPartial(serverJob.id);
       if (!partial) { setReadError('That part isn’t available right now. Try again in a moment.'); return; }
-      await saveReadalongPartial(book.hash, partial);
+      if (!await saveReadalongPartial(book.hash, partial, serverJob.id)) { setReadError('That build has just ended.'); return; }
       onRead(partial);
     } catch (e: any) {
       setReadError(e?.message ?? 'Could not get the text from the server.');
@@ -281,7 +286,14 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
 
   const cancelServer = useCallback(async () => {
     if (serverJob && jobRunning(serverJob.status)) {
-      try { await cancelJob(serverJob.id); } catch { /* it may already be gone */ }
+      try { await cancelJob(serverJob.id); } catch (e: any) {
+        // Gone already, or its server was removed from Settings: forget it. Anything else, and it is still building there.
+        if (server && !(e instanceof ServerError && e.status === 404)) {
+          setReadError(`Not cancelled: ${e?.message ?? 'the server could not be reached.'}`);
+          return;
+        }
+      }
+      setReadError('');
       await changePendingJobs((all) => clearPending(all, book.hash, serverJob.id));
       await clearReadalongPartial(book.hash);
       setServerJob({ ...serverJob, status: 'cancelled' });
@@ -292,7 +304,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
       resetJob();
       setView('home');
     }
-  }, [serverJob, book.hash]);
+  }, [serverJob, server, book.hash]);
 
   const remove = useCallback(async () => {
     const ok = await confirmAction('Remove read-along?', 'This deletes the saved anchors for this book on every synced device.', 'Remove');
@@ -332,6 +344,9 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           <Notice icon="desktop-outline" title="Read-along is a desktop feature"
             body="The read-along tool runs on your computer, or add a read-along server in Settings. Open this book in the Earmark desktop app to build it." />
         )
+      ) : jobActive(anyJob) && !mine ? (
+        <Notice icon="hourglass-outline" title="Another book is being built"
+          body="Read-alongs are built one at a time. This book can have its turn when that one is done." />
       ) : view === 'progress' || jobActive(jobState) ? (
         <ProgressView state={jobState}
           hint={path === 'server' ? 'Uploading to the read-along server…' : undefined}

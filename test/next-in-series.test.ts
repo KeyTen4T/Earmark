@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nameNumber, nextInSeries, readSeries, shareWord, shouldGetReady, type SeriesCandidate } from '../src/next-in-series';
+import { READY_RETRY_MS, ReadyAttempts, nameNumber, nextInSeries, readSeries, shareWord, shouldGetReady, type SeriesCandidate } from '../src/next-in-series';
+
+test('ready attempts guard parallel runs and retry a failure only after five minutes', () => {
+  const attempts = new ReadyAttempts();
+  assert.equal(attempts.take(1, 0), true);
+  assert.equal(attempts.take(1, 0), false); // still running
+  attempts.failed(1, 1000);
+  assert.equal(attempts.take(1, 1000 + READY_RETRY_MS - 1), false);
+  assert.equal(attempts.take(1, 1000 + READY_RETRY_MS), true);
+  assert.equal(attempts.take(1, 1000 + READY_RETRY_MS), false); // running again
+  attempts.answered(1);
+  assert.equal(attempts.take(1, 1000 + 10 * READY_RETRY_MS), false); // answered: never again
+  assert.equal(attempts.take(2, 0), true);
+});
 
 test('the next book is got ready late in a book, by its files', () => {
   assert.equal(shouldGetReady(0, 1, 80, 100), false);

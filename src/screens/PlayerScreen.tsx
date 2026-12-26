@@ -36,6 +36,7 @@ import { bookSeries, onSeriesShelf, shareSeriesShelf } from '../series-shelf';
 import type { ReadElsewhere } from '../reading-history';
 import { sameBook } from '../year-review';
 import { ClipsSheet, ReturnBar, useClipButton, useReturnSpot } from '../components/ClipsSheet';
+import { storyPlace } from '../story';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
@@ -148,6 +149,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // The way back after a jump. After a clip the bar above the controls offers it already.
   const clipReturn = useReturnSpot();
   const jump = p.jump?.offer && !clipReturn ? p.jump : null;
+  // How far the book was really heard: a quiz must not tell what a jump ahead passed over.
+  const heard = storyPlace({ index: p.index, position: t.position }, jump, clipReturn);
   const back = useMemo(() => {
     if (!jump) return null;
     const into = jump.position - span.start;
@@ -602,7 +605,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const controls = (desktop: boolean, compact = false, dense = false) => (
     <>
       {p.error ? (
-        <Tap onPress={() => p.goChapter(p.index)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.12)', marginBottom: 10 }}>
+        <Tap onPress={p.retry} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: 'rgba(255,107,107,0.12)', marginBottom: 10 }}>
           <Ionicons name="refresh" size={16} color={C.danger} />
           <Text style={{ color: C.text, flex: 1, fontSize: 13 }}>{p.error} · tap to retry</Text>
         </Tap>
@@ -850,7 +853,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'quiz' && <QuizSheet onClose={() => setSheet(null)} book={p.book} meta={p.meta}
-          live={{ fileId: p.chapters[p.index]?.id ?? 0, position: t.position }} />}
+          live={{ fileId: p.chapters[heard.index]?.id ?? 0, position: heard.position }} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
         {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} />}

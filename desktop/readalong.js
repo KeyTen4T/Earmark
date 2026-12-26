@@ -56,13 +56,19 @@ function status({ python, script } = {}) {
   return result;
 }
 
+const EPUB_TIMEOUT_MS = 5 * 60_000;
+const epubTurns = new Map(); // destination -> how many downloads were started for it
+
 /**
  * Download an EPUB over HTTPS to `destPath` (parent directories are created).
  * Returns the bytes as a Uint8Array. Refuses anything over 50 MB.
  */
-async function fetchEpub(url, destPath) {
+async function fetchEpub(url, destPath, signal) {
+  const turn = (epubTurns.get(destPath) ?? 0) + 1;
+  epubTurns.set(destPath, turn);
   await fsp.mkdir(path.dirname(destPath), { recursive: true });
-  const res = await fetch(url);
+  const limit = AbortSignal.timeout(EPUB_TIMEOUT_MS);
+  const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
   if (!res.ok) throw new Error(`fetchEpub: HTTP ${res.status} ${res.statusText}`.trim());
   const announced = Number(res.headers.get('content-length') || 0);
   if (announced && announced > MAX_EPUB_BYTES) {
@@ -83,7 +89,16 @@ async function fetchEpub(url, destPath) {
     chunks.push(buf);
   }
   const out = Buffer.concat(chunks, total);
-  await fsp.writeFile(destPath, out);
+  // Written beside it first, so a copy cut short never passes for the EPUB. Only the newest download of a book may
+  // take its place: an earlier one that finishes late is another EPUB.
+  const part = `${destPath}.${turn}.part`;
+  try {
+    await fsp.writeFile(part, out);
+    signal?.throwIfAborted();
+    if (epubTurns.get(destPath) === turn) await fsp.rename(part, destPath);
+  } finally {
+    await fsp.rm(part, { force: true }).catch(() => {});
+  }
   return new Uint8Array(out);
 }
 

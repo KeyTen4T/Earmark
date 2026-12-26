@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
-import { Button, Input } from '../components/ui';
+import { Button, Input, Tap } from '../components/ui';
 import { verifyKey } from '../torbox';
 import { setApiKey } from '../storage';
 
@@ -53,9 +53,9 @@ export function SetupScreen({ onDone }: { onDone: (key: string) => void }) {
           </View>
           {err ? <Text style={{ color: C.danger }}>{err}</Text> : null}
           <Button label="Continue" icon="arrow-forward" onPress={save} loading={busy} disabled={!key.trim()} />
-          <Text onPress={() => Linking.openURL('https://torbox.app/settings')} style={[T.small, { textAlign: 'center', marginTop: 4 }]}>
-            Find it at torbox.app → Settings → API. It stays on this device.
-          </Text>
+          <Tap onPress={() => Linking.openURL('https://torbox.app/settings')} accessibilityRole="link" style={{ marginTop: 4 }}>
+            <Text style={[T.small, { textAlign: 'center' }]}>Find it at torbox.app → Settings → API. It stays on this device.</Text>
+          </Tap>
         </View>
       </View>
     </KeyboardAvoidingView>

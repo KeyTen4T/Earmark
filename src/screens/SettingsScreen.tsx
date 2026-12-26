@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,12 +18,12 @@ import {
   loadReadalongServerUrl, saveReadalongServerUrl, getReadalongServerToken,
   setReadalongServerToken, clearReadalongServer,
   loadEbookSearchUrl, saveEbookSearchUrl,
-  saveDismissedUpdate, loadRemovedReadElsewhere,
+  saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere,
 } from '../storage';
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
-import { testServer, normalizeServerUrl, insecureServerUrl } from '../readalong/server';
+import { testServer, normalizeServerUrl, insecureServerUrl, sameServer } from '../readalong/server';
 import { isHttpUrl } from '../readalong/ebookSearch';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
@@ -501,7 +501,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
       <AiKeySheet visible={aiOpen} onClose={() => setAiOpen(false)} provider={aiProvider} onProvider={setAiProvider} />
       <HardcoverSheet visible={hcOpen} onClose={() => setHcOpen(false)} user={hcUser} onUser={setHcUser} />
       <ReadingHistorySheet visible={historyOpen} onClose={() => setHistoryOpen(false)}
-        library={library} existing={readElsewhere} onReadElsewhere={onReadElsewhere} onImported={onImported} />
+        library={library} onReadElsewhere={onReadElsewhere} onImported={onImported} />
       <SyncSheet visible={syncOpen} onClose={() => setSyncOpen(false)} status={syncStatus} />
       <ReadalongServerSheet visible={raOpen} onClose={() => setRaOpen(false)} onChanged={reloadRaServer} />
       <EbookSearchSheet visible={ebookOpen} onClose={() => setEbookOpen(false)} onChanged={reloadEbookUrl} />
@@ -583,8 +583,12 @@ function AiKeySheet({ visible, onClose, provider, onProvider }: { visible: boole
             <Input value={key} onChangeText={setKey} placeholder="Gemini, Groq (gsk_…) or Grok (xai-…) key" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="AI API key"
               style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
             <Button label="Connect" icon="link" onPress={connect} loading={busy} disabled={!key.trim()} />
-            <Text onPress={() => Linking.openURL('https://aistudio.google.com/apikey')} style={[T.small, { textAlign: 'center', color: C.accent }]}>Get a free Gemini key</Text>
-            <Text onPress={() => Linking.openURL('https://console.groq.com/keys')} style={[T.small, { textAlign: 'center', color: C.accent }]}>Get a free Groq key</Text>
+            <Tap onPress={() => Linking.openURL('https://aistudio.google.com/apikey')} accessibilityRole="link">
+              <Text style={[T.small, { textAlign: 'center', color: C.accent }]}>Get a free Gemini key</Text>
+            </Tap>
+            <Tap onPress={() => Linking.openURL('https://console.groq.com/keys')} accessibilityRole="link">
+              <Text style={[T.small, { textAlign: 'center', color: C.accent }]}>Get a free Groq key</Text>
+            </Tap>
           </>
         )}
       </View>
@@ -619,7 +623,9 @@ function HardcoverSheet({ visible, onClose, user, onUser }: { visible: boolean; 
             <Input value={tok} onChangeText={setTok} placeholder="Token" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Hardcover API token"
               style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
             <Button label="Connect" icon="link" onPress={connect} loading={busy} disabled={!tok.trim()} />
-            <Text onPress={() => Linking.openURL('https://hardcover.app/account/api')} style={[T.small, { textAlign: 'center', color: C.accent }]}>Open hardcover.app/account/api</Text>
+            <Tap onPress={() => Linking.openURL('https://hardcover.app/account/api')} accessibilityRole="link">
+              <Text style={[T.small, { textAlign: 'center', color: C.accent }]}>Open hardcover.app/account/api</Text>
+            </Tap>
           </>
         )}
       </View>
@@ -627,41 +633,44 @@ function HardcoverSheet({ visible, onClose, user, onUser }: { visible: boolean; 
   );
 }
 
-function ReadingHistorySheet({ visible, onClose, library, existing, onReadElsewhere, onImported }: {
+function ReadingHistorySheet({ visible, onClose, library, onReadElsewhere, onImported }: {
   visible: boolean; onClose: () => void;
-  library: LibraryBook[]; existing: ReadElsewhere[];
+  library: LibraryBook[];
   onReadElsewhere: (list: ReadElsewhere[]) => void; onImported: () => void;
 }) {
   const [hasToken, setHasToken] = useState<boolean | null>(null);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const run = useRef(0);
+  const latest = useRef(library); latest.current = library; // the fetch can take a while
   const [busy, setBusy] = useState<null | 'hardcover' | 'goodreads' | 'import'>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    run.current++; // a fetch from before the sheet was closed no longer counts
     if (!visible) return;
-    setPlan(null); setError(null);
+    setPlan(null); setError(null); setBusy(null);
     getHcToken().then((t) => setHasToken(!!t), () => setHasToken(false));
   }, [visible]);
 
   // Fetches or parses first, then shows a summary; nothing is written until Import.
   const load = async (source: 'hardcover' | 'goodreads') => {
+    const my = ++run.current;
     setError(null); setPlan(null); setBusy(source);
     try {
       const books = source === 'hardcover' ? await fetchHardcoverHistory() : await pickGoodreadsExport();
       if (!books) return; // the picker was cancelled
-      const removed = await loadRemovedReadElsewhere();
-      setPlan(planReadingImport(books, library, existing, removed));
+      const [shelf, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+      if (my === run.current) setPlan(planReadingImport(books, latest.current, shelf, removed));
     } catch (e: any) {
-      setError(e?.message ?? 'Could not read your reading history');
-    } finally { setBusy(null); }
+      if (my === run.current) setError(e?.message ?? 'Could not read your reading history');
+    } finally { if (my === run.current) setBusy(null); }
   };
 
   const runImport = async () => {
     if (!plan) return;
     setBusy('import');
     try {
-      await applyReadingPlan(plan);
-      onReadElsewhere(plan.entries);
+      onReadElsewhere(await applyReadingPlan(plan));
       onImported();
       toast(`${plan.added} added, ${plan.updated} updated, ${plan.matchedFinished} already in your library, ${plan.skippedUnfinished} skipped`);
       onClose();
@@ -751,6 +760,7 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
 }) {
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
+  const [savedUrl, setSavedUrl] = useState(''); // the saved token is for this address only
   const [hasToken, setHasToken] = useState(false);
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [result, setResult] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -761,7 +771,7 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
     (async () => {
       const [u, t] = await Promise.all([loadReadalongServerUrl(), getReadalongServerToken()]);
       if (!alive) return;
-      setUrl(u); setHasToken(!!t); setToken(''); setResult(null);
+      setUrl(u); setSavedUrl(u); setHasToken(!!t); setToken(''); setResult(null);
     })();
     return () => { alive = false; };
   }, [visible]);
@@ -773,8 +783,11 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
     setBusy('save');
     try {
       await saveReadalongServerUrl(normalizeServerUrl(url));
-      if (token.trim()) { await setReadalongServerToken(token); setHasToken(true); setToken(''); }
-      setResult({ kind: 'ok', text: 'Saved.' });
+      setSavedUrl(url);
+      const has = !!token.trim() || !!(await getReadalongServerToken());
+      if (token.trim()) { await setReadalongServerToken(token); setToken(''); }
+      setHasToken(has);
+      setResult(has ? { kind: 'ok', text: 'Saved.' } : { kind: 'err', text: 'Saved. Now enter the token for this server.' });
       onChanged();
     } catch (e: any) { setResult({ kind: 'err', text: e?.message ?? 'Could not save.' }); }
     finally { setBusy(null); }
@@ -782,7 +795,7 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
 
   const test = async () => {
     const base = normalizeServerUrl(url);
-    const tok = token.trim() || (hasToken ? (await getReadalongServerToken()) ?? '' : '');
+    const tok = token.trim() || (hasToken && sameServer(savedUrl, url) ? (await getReadalongServerToken()) ?? '' : '');
     if (!base || !tok) { setResult({ kind: 'err', text: 'Enter both the URL and the token to test.' }); return; }
     const insecure = insecureServerUrl(base);
     if (insecure) { setResult({ kind: 'err', text: insecure }); return; }

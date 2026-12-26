@@ -446,3 +446,16 @@ import './ai-errors.test.ts';
 import './ending.test.ts';
 import './calendar.test.ts';
 import './theme.test.ts';
+
+test('a source cannot read files of this computer', async () => {
+  const asked: string[] = [];
+  const fetcher = async (url: string) => { asked.push(url); return new Response('[]'); };
+  const def = (url: string) => validateScraper({ id: 'x', name: 'X', type: 'json', search: { url }, results: { fields: { title: '{t}', magnet: '{m}' } } });
+  for (const url of ['file:///home/me/{query}', ' FILE:///etc/{query}', 'app://earmark/{query}', '/etc/{query}']) {
+    await assert.rejects(runSearch(def(url), 'q', fetcher), /http/, url);
+  }
+  await assert.rejects(resolveMagnet(undefined, { id: '1', scraperId: 'x', scraperName: 'X', title: 't', torrentUrl: 'file:///etc/passwd', vars: {} }, fetcher), /http/);
+  assert.deepEqual(asked, []);
+  await runSearch(def('http://192.168.1.5:9117/{query}'), 'q', fetcher); // a source at home is fine
+  assert.equal(asked.length, 1);
+});

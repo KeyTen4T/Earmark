@@ -116,6 +116,9 @@ function regexRows(text: string, pattern: string, flags = 'gi'): Vars[] {
 }
 
 async function request(fetcher: Fetcher, url: string, method = 'GET', headers?: Record<string, string>, body?: string) {
+  // A source is someone else's file. In the desktop app a `file:` address would read this computer's own files, and
+  // the source could send what they say along in a cover's address.
+  if (!/^https?:\/\//i.test(url)) throw new Error('A source can only use http:// and https:// addresses');
   const res = await fetchWithTimeout(url, { method, headers: { 'User-Agent': UA, ...headers }, body: method === 'POST' ? body : undefined }, 20_000, fetcher);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url.replace(/\?.*/, '')}`);
   return res;

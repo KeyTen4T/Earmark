@@ -9,6 +9,31 @@ export type SeriesCandidate = { id: number; name: string; title: string; author?
 /** How far through a book (by its files) the next one is got ready: late enough to be sure, early enough to finish. */
 export const READY_AT = 0.85;
 
+/** How long to wait before trying again after a failed attempt to get the next book ready. */
+export const READY_RETRY_MS = 5 * 60_000;
+
+/** One attempt per book at a time; an answered attempt is final, a failed one can be retried later. */
+export class ReadyAttempts {
+  private state = new Map<number, 'running' | 'done' | number>();
+
+  /** Claims the next try for `id` if none is running, done, or cooling down. */
+  take(id: number, now: number): boolean {
+    const s = this.state.get(id);
+    if (s === 'running' || s === 'done') return false;
+    if (typeof s === 'number' && now < s) return false;
+    this.state.set(id, 'running');
+    return true;
+  }
+
+  answered(id: number): void {
+    this.state.set(id, 'done');
+  }
+
+  failed(id: number, now: number): void {
+    this.state.set(id, now + READY_RETRY_MS);
+  }
+}
+
 export function shouldGetReady(index: number, count: number, position: number, duration: number): boolean {
   if (count <= 0 || !(duration > 0) || index < 0 || index >= count) return false;
   return (index + Math.min(1, position / duration)) / count >= READY_AT;

@@ -14,7 +14,7 @@ import { computeWindow, shouldRecentre, growWindow, WINDOW_BEHIND, WINDOW_AHEAD,
 // --------------------------------------------------------------------------------------
 // A tiny EPUB built in-memory. The spine deliberately lists ch2 before ch1.
 // --------------------------------------------------------------------------------------
-function tinyEpub(): Uint8Array {
+function tinyEpub(extra: Record<string, Uint8Array> = {}): Uint8Array {
   const container =
     '<?xml version="1.0"?>' +
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">' +
@@ -49,7 +49,28 @@ function tinyEpub(): Uint8Array {
     'OEBPS/content.opf': strToU8(opf),
     'OEBPS/ch1.xhtml': strToU8(ch1),
     'OEBPS/ch2.xhtml': strToU8(ch2),
+    ...extra,
   });
+}
+
+/** Edits one entry's central-directory header (where unzipSync reads its sizes and method). */
+function patchCentralZip(bytes: Uint8Array, name: string, patch: (dv: DataView, at: number) => void): Uint8Array {
+  const out = bytes.slice();
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  let e = out.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zip end not found');
+  const count = dv.getUint16(e + 10, true);
+  let at = dv.getUint32(e + 16, true);
+  for (let i = 0; i < count; i++) {
+    const nameLen = dv.getUint16(at + 28, true);
+    const extra = dv.getUint16(at + 30, true);
+    const comment = dv.getUint16(at + 32, true);
+    const entry = Buffer.from(out.subarray(at + 46, at + 46 + nameLen)).toString('utf8');
+    if (entry === name) { patch(dv, at); return out; }
+    at += 46 + nameLen + extra + comment;
+  }
+  throw new Error(`zip entry not found: ${name}`);
 }
 
 test('parseEpub follows spine order and collects the same blocks as Python', () => {
@@ -70,6 +91,30 @@ test('parseEpub follows spine order and collects the same blocks as Python', () 
   // div with text only inside a span is skipped, and empty paragraphs are dropped.
   assert.ok(!paragraphs.includes('skipped'));
   assert.ok(!paragraphs.some((p) => p === ''));
+});
+
+test('parseEpub skips media and fonts, and refuses more than 200 MB of unpacked text', () => {
+  const base = parseEpub(tinyEpub());
+  const skipped = ['OEBPS/cover.jpg', 'OEBPS/art.PNG', 'OEBPS/audio.mp3', 'OEBPS/book.m4b', 'OEBPS/trailer.mp4', 'OEBPS/font.ttf', 'OEBPS/font.woff2'];
+  let zip = tinyEpub(Object.fromEntries(skipped.map((name) => [name, strToU8('x')])) as Record<string, Uint8Array>);
+  // An unsupported compression method would throw if these were decompressed.
+  for (const name of skipped) zip = patchCentralZip(zip, name, (dv, at) => dv.setUint16(at + 10, 99, true));
+  assert.deepEqual(parseEpub(zip), base);
+
+  // A skipped file with a huge declared size does not count towards the limit.
+  const hugeSkipped = patchCentralZip(tinyEpub({ 'OEBPS/cover.jpg': strToU8('x') }), 'OEBPS/cover.jpg',
+    (dv, at) => dv.setUint32(at + 24, 500 * 1024 * 1024, true));
+  assert.deepEqual(parseEpub(hugeSkipped), base);
+
+  // Kept files over the total limit are refused before decompression.
+  const oversized = patchCentralZip(tinyEpub({ 'OEBPS/extra.xhtml': strToU8('x') }), 'OEBPS/extra.xhtml',
+    (dv, at) => dv.setUint32(at + 24, 200 * 1024 * 1024 + 1, true));
+  assert.throws(() => parseEpub(oversized), /too large/i);
+
+  // A file declaring a smaller size than it really has is decompressed into a buffer of the declared size.
+  const small = patchCentralZip(tinyEpub({ 'OEBPS/extra.xhtml': strToU8('A'.repeat(100_000)) }), 'OEBPS/extra.xhtml',
+    (dv, at) => dv.setUint32(at + 24, 16, true));
+  assert.deepEqual(parseEpub(small), base);
 });
 
 test('paragraphsSha1 hashes "\n"-joined UTF-8 and matches node:crypto', () => {
@@ -310,6 +355,18 @@ test('timeForWord returns null when bracketing anchors span an uncovered gap', (
   // A final record (no covered) keeps the exact current behaviour.
   const final: ReadalongRecord = { ...r, files: [{ ...r.files[0], covered: undefined }], partial: undefined };
   assert.equal(timeForWord(final, 7, 30), 15);
+});
+
+test('timeForWord does not extrapolate outside the covered ranges of a partial record', () => {
+  const r = partialRecord(); // covered [[0,15],[20,30]], anchors at t=0/10/20/29, duration 30
+  assert.equal(timeForWord(r, 7, -10), null); // estimated -5 s, before the first covered range
+  assert.equal(timeForWord(r, 7, 0), 0);      // estimated 0 s, inside [0,15)
+  assert.equal(timeForWord(r, 7, 60), 29.5);  // estimated just inside [20,30)
+  assert.equal(timeForWord(r, 7, 69), null);  // estimated 34 s, past the last covered range
+  // Without a covered list, extrapolation and clamping stay exactly as before.
+  const final: ReadalongRecord = { ...r, files: [{ ...r.files[0], covered: undefined }], partial: undefined };
+  assert.equal(timeForWord(final, 7, -10), 0);
+  assert.equal(timeForWord(final, 7, 69), 30);
 });
 
 test('fromAnchorsJson carries partial and covered onto the record', () => {

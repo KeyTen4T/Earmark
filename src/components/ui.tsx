@@ -11,7 +11,7 @@ import { useEscape } from '../escape';
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 /** The same mark for a control that is not a Tap (the Switch): an outline, which needs room around it. */
-export const tvFocusRing: ViewStyle = { outlineWidth: 3, outlineColor: C.text, outlineOffset: 2, outlineStyle: 'solid', borderRadius: 8 };
+export const tvFocusRing = (): ViewStyle => ({ outlineWidth: 3, outlineColor: C.text, outlineOffset: 2, outlineStyle: 'solid', borderRadius: 8 });
 
 /**
  * Marks the focused control on a TV. It is drawn inside the control's own box: an outline around it
@@ -176,7 +176,7 @@ function TVInput({ style, autoFocus, onBlur, onSubmitEditing, ...props }: React.
   const shown = value ? (props.secureTextEntry ? '•'.repeat(Math.min(value.length, 24)) : value) : props.placeholder ?? '';
   const focusProps: any = reclaim ? { hasTVPreferredFocus: true } : null;
   return (
-    <Tap {...focusProps} scaleTo={1} onPress={() => setEditing(true)} onBlur={() => setReclaim(false)}
+    <Tap {...focusProps} scaleTo={1} disabled={props.editable === false} onPress={() => setEditing(true)} onBlur={() => setReclaim(false)}
       accessibilityLabel={props.accessibilityLabel ?? props.placeholder} accessibilityHint="Select to type"
       style={[{ minHeight: 44, justifyContent: props.multiline ? 'flex-start' : 'center', overflow: 'hidden' }, box]}>
       <Text numberOfLines={props.multiline ? undefined : 1} style={{ color: value ? color ?? C.text : props.placeholderTextColor ?? C.faint, fontSize, fontWeight, fontFamily, lineHeight, letterSpacing, textAlign }}>{shown}</Text>
@@ -471,21 +471,30 @@ export async function confirmAction(title: string, message: string, confirmLabel
 export function ToastHost() {
   const [msg, setMsg] = React.useState<ToastMessage | null>(null);
   const y = useRef(new Animated.Value(0)).current;
+  const seq = useRef<ReturnType<typeof Animated.sequence> | null>(null);
   const insets = useSafeAreaInsets();
   React.useEffect(() => {
     const setter: ToastSetter = (m) => {
+      const old = seq.current;
+      seq.current = null;
+      old?.stop();
       setMsg(m);
       y.setValue(0);
-      Animated.sequence([
+      const next = Animated.sequence([
         Animated.spring(y, { toValue: 1, useNativeDriver: true }),
         Animated.delay(m?.onPress ? 5500 : 2600),
         Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: true }),
-      // A newer message cuts this animation short, and that ends here too: only a finished one clears the screen,
-      // or the newer message would vanish as it appeared.
-      ]).start(({ finished }) => { if (finished) setMsg(null); });
+      ]);
+      seq.current = next;
+      // A newer message stops this sequence, and that ends here too: only a finished one still current clears the
+      // screen, or the newer message would vanish as it appeared.
+      next.start(({ finished }) => { if (finished && seq.current === next) { seq.current = null; setMsg(null); } });
     };
     toastSetters.push(setter);
     return () => {
+      const old = seq.current;
+      seq.current = null;
+      old?.stop();
       const i = toastSetters.lastIndexOf(setter);
       if (i >= 0) toastSetters.splice(i, 1);
     };
@@ -502,13 +511,19 @@ export function ToastHost() {
     </>
   );
   const onPress = msg.onPress;
+  const dismiss = () => {
+    const old = seq.current;
+    seq.current = null;
+    old?.stop();
+    setMsg(null);
+  };
   return (
     <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} style={{
       position: 'absolute', left: 16, right: 16, top: insets.top + 8, zIndex: 100, maxWidth: 520, alignSelf: 'center', width: '100%',
       opacity: y, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] }) }],
     }}>
       {onPress ? (
-        <Tap onPress={() => { setMsg(null); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
+        <Tap onPress={() => { dismiss(); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
           {content}
         </Tap>
       ) : (
@@ -522,7 +537,7 @@ export function ToastHost() {
 export function FocusSwitch(props: React.ComponentProps<typeof Switch>) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={isTV && focused ? tvFocusRing : null}>
+    <View style={isTV && focused ? tvFocusRing() : null}>
       <Switch {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
     </View>
   );

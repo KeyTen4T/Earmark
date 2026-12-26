@@ -24,6 +24,7 @@ import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { addToShelf } from './series-books';
+import { sameServer } from './readalong/server';
 import type { Inside } from './year-inside';
 import { mergeSettings, syncedSettingsChanged, type Settings } from './settings';
 import { addListeningLog, mergeListening, mergeListeningEstimates, mergeListeningHours, sumListeningHours, type ListeningHours, type ListeningLog, type ListeningEstimate } from './listening-log';
@@ -293,19 +294,20 @@ export async function noteSeriesReadied(hash: string): Promise<boolean> {
 // ---- Books the user moved out of the main library (info-hashes). Local only; TorBox is untouched. ----
 export const loadHiddenBooks = () => getJSON<string[]>('hidden_books', []);
 const writeHidden = (hashes: string[]) => setJSON('hidden_books', hashes);
-export async function saveHiddenBooks(hashes: string[]) {
-  await serial(async () => {
-    const before = new Set((await loadHiddenBooks()).map((h) => h.toLowerCase()));
-    const after = [...new Set(hashes.map((h) => h.toLowerCase()))];
-    const afterSet = new Set(after);
-    if (before.size === afterSet.size && after.every((h) => before.has(h))) return;
+/** Hides or shows one book and answers the list as it is now. Never the whole list from a screen: a book another
+ * device hid a moment ago would be missing from it, and count as unhidden here. */
+export async function hideBook(hash: string, hide: boolean): Promise<string[]> {
+  return serial(async () => {
+    const h = hash.toLowerCase();
+    const before = [...new Set((await loadHiddenBooks()).map((x) => x.toLowerCase()))];
+    if (before.includes(h) === hide) return before;
+    const after = hide ? [...before, h] : before.filter((x) => x !== h);
     await writeHidden(after);
     const stamps = await loadStamps();
-    const now = Date.now();
-    for (const h of after) if (!before.has(h)) stamps.hidden[h] = now;
-    for (const h of before) if (!afterSet.has(h)) stamps.hidden[h] = now; // removal -> tombstone stamp
+    stamps.hidden[h] = Date.now(); // a removal's stamp is its tombstone
     await saveStamps(stamps);
     emitLocalChange();
+    return after;
   });
 }
 export async function applyRemoteHidden(entries: { hash: string; value: boolean; updated: number }[]) {
@@ -328,19 +330,19 @@ export async function applyRemoteHidden(entries: { hash: string; value: boolean;
 // ---- "Want to listen": books saved from the catalogue search ----
 export const loadWishlist = () => getJSON<CatalogBook[]>('wishlist', []);
 const writeWishlist = (books: CatalogBook[]) => setJSON('wishlist', books);
-export async function saveWishlist(books: CatalogBook[]) {
-  await serial(async () => {
+/** Saves or removes one book and answers the list as it is now (one at a time for the reason `hideBook` gives). */
+export async function setWanted(book: CatalogBook, want: boolean): Promise<CatalogBook[]> {
+  return serial(async () => {
+    const id = String(book.id);
     const before = await loadWishlist();
-    const beforeIds = new Set(before.map((b) => String(b.id)));
-    const afterIds = new Set(books.map((b) => String(b.id)));
-    if (beforeIds.size === afterIds.size && [...afterIds].every((id) => beforeIds.has(id))) return;
-    await writeWishlist(books);
+    if (before.some((b) => String(b.id) === id) === want) return before;
+    const after = want ? [book, ...before] : before.filter((b) => String(b.id) !== id);
+    await writeWishlist(after);
     const stamps = await loadStamps();
-    const now = Date.now();
-    for (const id of afterIds) if (!beforeIds.has(id)) stamps.wishlist[id] = now;
-    for (const id of beforeIds) if (!afterIds.has(id)) stamps.wishlist[id] = now; // removal -> tombstone stamp
+    stamps.wishlist[id] = Date.now(); // a removal's stamp is its tombstone
     await saveStamps(stamps);
     emitLocalChange();
+    return after;
   });
 }
 export async function applyRemoteWishlist(entries: { id: string; value: CatalogBook | null; updated: number }[]) {
@@ -442,11 +444,15 @@ export async function loadReadalongPartial(hash: string): Promise<ReadalongRecor
   return all[hash.toLowerCase()] ?? null;
 }
 /** Saves a partial for one book. No stamp, no sync change, not in backups. */
-export async function saveReadalongPartial(hash: string, record: ReadalongRecord) {
-  await serial(async () => {
+/** `jobId` is the server build it came from: false, and nothing saved, when that was cancelled or ended while it was
+ * being fetched. Nothing would come after it to replace a partial saved then. */
+export async function saveReadalongPartial(hash: string, record: ReadalongRecord, jobId?: string): Promise<boolean> {
+  return serial(async () => {
+    if (jobId && (await loadPendingJobs())[hash.toLowerCase()]?.jobId !== jobId) return false;
     const all = await loadAllReadalongPartials();
     all[hash.toLowerCase()] = record;
     await setJSON(READALONG_PARTIAL_KEY, all);
+    return true;
   });
 }
 /** Drops a book's partial. */
@@ -549,7 +555,11 @@ export async function loadDeviceId(): Promise<string> {
 const READALONG_SERVER_TOKEN = 'readalong_server_token';
 const READALONG_SERVER_URL = 'readalong_server_url';
 export const loadReadalongServerUrl = () => getJSON<string>(READALONG_SERVER_URL, '');
-export const saveReadalongServerUrl = (url: string) => setJSON(READALONG_SERVER_URL, url.trim());
+/** The token belongs to the server it was entered for: another address, also one out of a backup, never gets it. */
+export async function saveReadalongServerUrl(url: string) {
+  if (!sameServer(await loadReadalongServerUrl(), url)) await deleteSecret(READALONG_SERVER_TOKEN);
+  await setJSON(READALONG_SERVER_URL, url.trim());
+}
 export const getReadalongServerToken = () => getSecret(READALONG_SERVER_TOKEN);
 export const setReadalongServerToken = (token: string) => setSecret(READALONG_SERVER_TOKEN, token.trim());
 export async function clearReadalongServer() {
@@ -588,10 +598,14 @@ export const saveRemovedReadElsewhere = (ids: string[]) => setJSON('read_elsewhe
 
 const sameReadEntry = (a: ReadElsewhere, b: ReadElsewhere) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Saves the whole list, stamping only entries added, edited or removed, and emitting a local change. */
-export async function saveReadElsewhere(list: ReadElsewhere[]) {
-  await serial(async () => {
+/**
+ * Saves the whole list, stamping only entries added, edited or removed, and emitting a local change. What is left out
+ * counts as removed on every device, so a caller holding an older copy passes a function of the list as it is now.
+ */
+export async function saveReadElsewhere(next: ReadElsewhere[] | ((now: ReadElsewhere[]) => ReadElsewhere[])): Promise<ReadElsewhere[]> {
+  return serial(async () => {
     const [before, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
+    const list = typeof next === 'function' ? next(before) : next;
     const beforeById = new Map(before.map((e) => [e.id, e]));
     const afterIds = new Set(list.map((e) => e.id));
     const stamps = await loadStamps();
@@ -609,6 +623,7 @@ export async function saveReadElsewhere(list: ReadElsewhere[]) {
     await setJSON('read_elsewhere', list);
     if (nextRemoved.length !== removed.length) await saveRemovedReadElsewhere(nextRemoved);
     if (changed) { await saveStamps(stamps); emitLocalChange(); }
+    return list;
   });
 }
 
@@ -650,11 +665,13 @@ export async function addSeriesEntries(entries: ReadElsewhere[], live: boolean):
 }
 
 /** Sets a shelf entry's rating; null when it is not on the shelf (yet). */
-export async function rateReadElsewhere(id: string, rating: number | undefined): Promise<ReadElsewhere[] | null> {
+export const rateReadElsewhere = (id: string, rating: number | undefined) => editReadElsewhere(id, { rating });
+/** Changes some fields of a shelf entry; null when it is not on the shelf. */
+export async function editReadElsewhere(id: string, patch: Partial<ReadElsewhere>): Promise<ReadElsewhere[] | null> {
   return serial(async () => {
     const list = await loadReadElsewhere();
     if (!list.some((e) => e.id === id)) return null;
-    const next = list.map((e) => (e.id === id ? { ...e, rating } : e));
+    const next = list.map((e) => (e.id === id ? { ...e, ...patch } : e));
     const stamps = await loadStamps();
     stamps.readElsewhere[id] = Date.now();
     await setJSON('read_elsewhere', next);
@@ -665,8 +682,8 @@ export async function rateReadElsewhere(id: string, rating: number | undefined):
 }
 
 /** Takes one entry off the shelf and remembers its id, so a later import does not restore it. */
-export async function removeReadElsewhere(id: string) {
-  await serial(async () => {
+export async function removeReadElsewhere(id: string): Promise<ReadElsewhere[]> {
+  return serial(async () => {
     const [list, removed] = await Promise.all([loadReadElsewhere(), loadRemovedReadElsewhere()]);
     const next = list.filter((e) => e.id !== id);
     const added = !removed.includes(id);
@@ -677,6 +694,7 @@ export async function removeReadElsewhere(id: string) {
     if (added) await saveRemovedReadElsewhere(nextRemoved);
     await saveStamps(stamps);
     emitLocalChange();
+    return next;
   });
 }
 

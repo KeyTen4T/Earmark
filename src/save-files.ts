@@ -95,8 +95,15 @@ export async function saveBookFiles(book: TBTorrent, meta: BookMeta, onStart: (f
     const put = async (from: File, name: string) => {
       const to = dir.createFile(name, 'application/octet-stream');
       made.push(to);
-      const size = from.size;
-      if (await copyInto(from.uri, to.uri) !== size) throw new Error('a file wasn’t copied completely');
+      try {
+        const size = from.size;
+        if (await copyInto(from.uri, to.uri) !== size) throw new Error('a file wasn’t copied completely');
+      } catch (e) {
+        try { to.delete(); } catch { /* never got there */ }
+        const at = made.indexOf(to);
+        if (at >= 0) made.splice(at, 1);
+        throw e;
+      }
     };
     try {
       for (const [i, f] of rec.files.entries()) {

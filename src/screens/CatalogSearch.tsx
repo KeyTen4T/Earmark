@@ -11,7 +11,7 @@ import { CatalogBook, GENRES, searchCatalog, lookupCatalog, topCharts, fullCastS
 import { cleanFullCastTitle } from '../scrapers/cast';
 import { loadBookInfo, type BookInfo, type Rating } from '../ratings';
 import { formatAverage, formatRatings, ratingAccessibilityLabel, type Review } from '../ratings-match';
-import { loadWishlist, saveWishlist, getAiKey } from '../storage';
+import { loadWishlist, setWanted, getAiKey } from '../storage';
 import { onSyncApplied } from '../sync';
 import { HistoryItem, KnownBook, isKnownBook, noKeyPick, recommend } from '../recommend';
 import { loadHcLinks } from '../hardcover';
@@ -33,11 +33,13 @@ const HERO_TV_TARGET = 112; // makes the TV fit about five covers per row
 const CARD_PAD = 4; // inner padding that keeps the TV focus ring off the card's text
 /** A book another screen wants shown here; `n` tells two requests for the same book apart. */
 export type OpenRequest = { book: CatalogBook; n: number } | null;
-export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottomPad, onFindInSources, history, known, goSettings, readElsewhere, onReadElsewhere }: {
+export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, modeToggle, bottomPad, onFindInSources, history, known, goSettings, readElsewhere, onReadElsewhere, active = true }: {
   modeToggle: React.ReactNode; bottomPad: number; onFindInSources: (query: string) => void;
   history: HistoryItem[]; known: KnownBook[]; goSettings: () => void;
   readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void;
   openRequest: OpenRequest; onRequestClosed: () => void; // closing a requested book goes back to where it was tapped
+  onRequestCleared?: () => void; // any close of a requested book's sheet drops the pending request
+  active?: boolean; // false while its tab or mode is hidden
 }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -94,16 +96,22 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
   const [surprising, setSurprising] = useState(false);
   const [pick, setPick] = useState<{ id: string; reason: string; personal: boolean; hadKey?: boolean } | null>(null);
   const suggested = useRef<string[]>([]);
+  const choosing = useRef(0); // bumped by any action that leaves the pick in flight stale
+  useEffect(() => { if (!active) choosing.current++; }, [active]);
+  useEffect(() => () => { choosing.current++; }, []);
   const surprise = async () => {
     if (surprising) return;
+    const my = ++choosing.current;
     setSurprising(true);
     try {
       const pool0 = shelf === SAVED ? await topCharts('') : chart.length ? chart : shelf === FULL_CAST ? await fullCastShelf() : await topCharts(shelf);
+      if (my !== choosing.current) return;
       // Leave out everything they already know: the library (any status), finished-gone books, books
       // read elsewhere and the wishlist. Never fall back to known books when the chart runs out.
       // Hardcover links name the book actually being heard inside a multi-book torrent (the saga's
       // chapter 2 is Dune Messiah), which the torrent's own title does not.
       const linked = Object.values(await loadHcLinks().catch(() => ({}))).filter((l) => !!l?.title);
+      if (my !== choosing.current) return;
       const linkedHistory: HistoryItem[] = linked
         .filter((l) => !history.some((h) => isKnownBook({ title: l.title, author: l.authors?.[0] }, [h])))
         .map((l) => ({ title: l.title, author: l.authors?.[0], status: l.finished ? 'finished' : 'listening' }));
@@ -115,24 +123,28 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
       if (!pool.length) throw new Error(pool0.length ? 'Nothing new in this chart to suggest' : 'The charts haven’t loaded yet');
       pool = [...pool].sort(() => Math.random() - 0.5);
       const key = await getAiKey();
+      if (my !== choosing.current) return;
       const fallback = () => noKeyPick(pool, taste) ?? pool[0];
       let chosen = { id: fallback().id, reason: '', personal: false };
       if (key) {
         try {
           const full: HistoryItem[] = [...taste, ...wishlist.map((w): HistoryItem => ({ title: w.title, author: w.author, status: 'wants to listen' }))];
           const r = await recommend(key, full, pool.map((b) => ({ id: b.id, title: b.title, author: b.author, genre: b.genre })), suggested.current.slice(-10));
+          if (my !== choosing.current) return;
           chosen = pool.some((b) => b.id === r.id) ? { ...r, personal: true } : { id: fallback().id, reason: '', personal: false };
         } catch (e: any) {
+          if (my !== choosing.current) return;
           toast(`${e.message ?? 'The AI pick failed'} Here’s a random one instead.`, 'err');
           chosen = { id: fallback().id, reason: '', personal: false };
         }
       }
+      if (my !== choosing.current) return;
       suggested.current.push(chosen.id);
       haptic('bump');
       setPick({ ...chosen, hadKey: !!key });
       openDetail(pool.find((b) => b.id === chosen.id)!);
     } catch (e: any) {
-      toast(e.message ?? 'Couldn’t pick a book', 'err');
+      if (my === choosing.current) toast(e.message ?? 'Couldn’t pick a book', 'err');
     } finally {
       setSurprising(false);
     }
@@ -140,6 +152,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
 
   // Chart entries arrive without a description; fetch it when one is opened.
   const openDetail = (b: CatalogBook) => {
+    choosing.current++;
     setDetail(b);
     if (b.description) return;
     lookupCatalog(b.id).then((full) => {
@@ -158,6 +171,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
     const query = q.trim();
     if (!query) return;
     Keyboard.dismiss();
+    choosing.current++;
     const my = ++run.current;
     setBusy(true); setError(''); setSearched(query); setResults([]);
     try {
@@ -170,13 +184,13 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
     }
   };
 
-  const clear = () => { run.current++; setQ(''); setSearched(''); setResults([]); setError(''); setBusy(false); };
+  const clear = () => { choosing.current++; run.current++; setQ(''); setSearched(''); setResults([]); setError(''); setBusy(false); };
 
   const wanted = (b: CatalogBook) => wishlist.some((w) => w.id === b.id);
   const toggleWanted = (b: CatalogBook) => {
-    const next = wanted(b) ? wishlist.filter((w) => w.id !== b.id) : [b, ...wishlist];
-    setWishlist(next);
-    saveWishlist(next);
+    const want = !wanted(b);
+    setWishlist((all) => (want ? [b, ...all] : all.filter((w) => w.id !== b.id)));
+    void setWanted(b, want).then(setWishlist);
     haptic('bump');
     toast(wanted(b) ? 'Removed from Want to listen' : 'Saved to Want to listen');
   };
@@ -200,7 +214,14 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
       toast(e.message ?? 'Could not play the sample', 'err');
     }
   };
-  const closeDetail = () => { requested.current = false; stopSample(); setDetail(null); setPick(null); setMarkOpen(false); };
+  const closeDetail = () => {
+    choosing.current++;
+    const back = requested.current;
+    requested.current = false;
+    stopSample(); setDetail(null); setPick(null); setMarkOpen(false);
+    if (back) onRequestCleared?.();
+  };
+  const pickShelf = (next: string) => { if (next === shelf) return; choosing.current++; setShelf(next); };
   // Dismissed rather than followed on to a search: a book opened from the Library returns there.
   const dismissDetail = () => { const back = requested.current; closeDetail(); if (back) onRequestClosed(); };
   useEffect(() => stopSample, []);
@@ -249,10 +270,10 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
       </View>
       {browsing ? (
         <ChipRow style={{ paddingTop: 14 }}>
-          {GENRES.slice(0, 1).map((g) => <Chip key={g.id} label={g.name} active={shelf === g.id} onPress={() => setShelf(g.id)} />)}
-          <Chip label={wishlist.length ? `Want to listen · ${wishlist.length}` : 'Want to listen'} active={shelf === SAVED} onPress={() => setShelf(SAVED)} />
-          <Chip label="Full cast" active={shelf === FULL_CAST} onPress={() => setShelf(FULL_CAST)} />
-          {GENRES.slice(1).map((g) => <Chip key={g.id} label={g.name} active={shelf === g.id} onPress={() => setShelf(g.id)} />)}
+          {GENRES.slice(0, 1).map((g) => <Chip key={g.id} label={g.name} active={shelf === g.id} onPress={() => pickShelf(g.id)} />)}
+          <Chip label={wishlist.length ? `Want to listen · ${wishlist.length}` : 'Want to listen'} active={shelf === SAVED} onPress={() => pickShelf(SAVED)} />
+          <Chip label="Full cast" active={shelf === FULL_CAST} onPress={() => pickShelf(FULL_CAST)} />
+          {GENRES.slice(1).map((g) => <Chip key={g.id} label={g.name} active={shelf === g.id} onPress={() => pickShelf(g.id)} />)}
           {/* On a TV "Surprise me" rides at the end of the single chip row, not on a line of its own. */}
           {isTV ? <Chip icon="dice-outline" label={surpriseLabel} onPress={surprise} disabled={surprising} loading={surprising} /> : null}
         </ChipRow>
@@ -392,10 +413,12 @@ export function CatalogSearch({ openRequest, onRequestClosed, modeToggle, bottom
                 <Text style={[T.label, { color: C.accent }]}>{pick.personal ? 'Picked for you' : 'Random pick'}</Text>
                 {pick.personal && pick.reason ? <Text style={[T.body, { lineHeight: 21 }]}>{pick.reason}</Text> : null}
                 {!pick.personal && !pick.hadKey ? (
-                  <Text style={T.small}>
-                    Want picks based on what you’ve listened to?{' '}
-                    <Text style={{ color: C.accent, fontWeight: '700' }} onPress={() => { closeDetail(); goSettings(); }}>Add an AI key in Settings.</Text>
-                  </Text>
+                  <View>
+                    <Text style={T.small}>Want picks based on what you’ve listened to?</Text>
+                    <Tap onPress={() => { closeDetail(); goSettings(); }} accessibilityRole="link">
+                      <Text style={[T.small, { color: C.accent, fontWeight: '700' }]}>Add an AI key in Settings.</Text>
+                    </Tap>
+                  </View>
                 ) : null}
                 <Button kind="ghost" icon="dice-outline" label="Try another" onPress={surprise} loading={surprising} />
               </FadeIn>

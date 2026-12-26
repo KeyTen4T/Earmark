@@ -6,7 +6,7 @@ import { mapHardcoverHistory, type ReadElsewhere } from './reading-history';
 import { serial } from './write-queue';
 import { fetchWithTimeout } from './fetch-timeout';
 import { makeTurns } from './turns';
-import { hardcoverErrorMessage, linksNeedingCatchUp, pickMatchingEdition } from './hardcover-api';
+import { hardcoverErrorMessage, hcLinksToSave, linksNeedingCatchUp, pickMatchingEdition } from './hardcover-api';
 import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange, undatedReads, readToDate } from './hardcover-math';
 import { emitLocalChange } from './sync/events';
 import { loadStamps, saveStamps } from './storage';
@@ -247,26 +247,15 @@ async function updateSyncedLink(torrentId: number, userBookId: number, patch: Sy
 
 /** All torrent <-> Hardcover links, for a backup. Not secret: contains no token. */
 export const loadHcLinks = (): Promise<Record<string, HcLink>> => loadLinks();
-/** Writes the links from a backup import, stamping every written or removed hash and scheduling sync. */
+/** Writes the links from a backup import, stamping only added, changed or removed hashes and scheduling sync. */
 export const saveHcLinks = (all: Record<string, HcLink>) => serial(async () => {
   const before = await loadLinks();
-  const next: Record<string, HcLink> = {};
-  const hashes = new Set<string>();
-  for (const [id, link] of Object.entries(all)) {
-    const h = normHash(link?.hash ?? before[id]?.hash);
-    next[id] = h ? { ...link, hash: h } : link;
-    if (h) hashes.add(h);
-  }
-  for (const [id, old] of Object.entries(before)) {
-    if (id in next) continue;
-    const h = normHash(old?.hash);
-    if (h) hashes.add(h);
-  }
+  const { next, changedHashes } = hcLinksToSave(before, all);
   await AsyncStorage.setItem('hc_links', JSON.stringify(next));
-  if (hashes.size) {
+  if (changedHashes.length) {
     const stamps = await loadStamps();
     const now = Date.now();
-    for (const h of hashes) stamps.hcLinks[h] = now;
+    for (const h of changedHashes) stamps.hcLinks[h] = now;
     await saveStamps(stamps);
   }
   emitLocalChange();
@@ -417,7 +406,9 @@ function notifyRangeFinished(e: HcRangeFinished) {
 /** Pushes progress to Hardcover. Throttled per book; pass force on pause/finish. */
 export type Spot = { sizes: number[]; index: number; position: number; duration: number };
 export async function syncProgress(torrentId: number, spot: Spot, finished: boolean, force = false, hash?: string) {
-  if (!finished && turns.busy(torrentId)) return;
+  // At a file's end it may be the last of a linked range: that finishes a book, and nothing may come after to repeat it.
+  const mayFinish = finished || (spot.duration > 0 && spot.position >= spot.duration - 30);
+  if (!mayFinish && turns.busy(torrentId)) return;
   return turns.take(torrentId, () => pushProgress(torrentId, spot, finished, force, hash));
 }
 
@@ -465,6 +456,7 @@ async function pushProgress(torrentId: number, spot: Spot, finished: boolean, fo
     const update: SyncLinkUpdate = {};
     if (readId !== link.readId) update.readId = readId;
     if (finishing) update.finished = true;
+    else if (link.finished) update.finished = false; // listened to again: its next end has to count as well
     const saved = update.readId !== undefined || update.finished !== undefined
       ? await updateSyncedLink(torrentId, link.userBookId, update, hash)
       : true;

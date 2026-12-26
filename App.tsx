@@ -106,25 +106,37 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [whatsNew, setWhatsNew] = useState<{ version: string; blocks: NoteBlock[] } | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const awaited = useRef(NOT_WAITING); // books just sent to TorBox that the list doesn't show yet
+  const mounted = useRef(false);
+  const refreshSeq = useRef(0);
+  const appliedSeq = useRef(0); // latest fresh TorBox list that was applied
   const corruptChecked = useRef(false);
   const updateChecked = useRef(false);
   const hcReconciled = useRef(false);
   const legacyFinishedChecked = useRef(false);
 
   const refresh = useCallback(async (quiet = false) => {
+    const my = ++refreshSeq.current;
     if (!quiet) setRefreshing(true);
     try {
       const [p, m, s] = await Promise.all([loadProgress(), loadMeta(), loadSettings()]);
+      if (!mounted.current) return;
       let b: TBTorrent[];
       let usedCache = false;
+      let failure = 'Could not load library';
       try {
         b = await listBooks(token);
       } catch (e: any) {
         // Offline: fall back to the books already downloaded on this device rather than showing empty.
         b = await cachedBooks();
         usedCache = true;
-        if (!b.length && !quiet) toast(e.message ?? 'Could not load library', 'err');
+        failure = e?.message ?? failure;
       }
+      if (!mounted.current) return;
+      // An older answer than a fresh TorBox list already applied must not overwrite it; a failed or cached
+      // newer answer does not count as applied, so an older good one still lands.
+      if (my < appliedSeq.current) return;
+      if (usedCache && !b.length && !quiet) toast(failure, 'err');
+      if (!usedCache) appliedSeq.current = my;
       const sorted = b.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
       // A transient failure while books are already on screen shouldn't replace them with the smaller cache.
       setBooks((prev) => (usedCache && prev.length ? prev : sorted));
@@ -139,24 +151,28 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       if (stillWaiting(awaited.current, Date.now())) pollTimer.current = setTimeout(() => refresh(true), ADD_POLL_MS);
       else if (!usedCache && b.some((t) => !isReady(t) && !isStuck(t))) pollTimer.current = setTimeout(() => refresh(true), 15000);
     } catch (e: any) {
-      if (!quiet) toast(e.message ?? 'Could not load library', 'err');
+      if (mounted.current && !quiet && my >= appliedSeq.current) toast(e.message ?? 'Could not load library', 'err');
     } finally {
-      setLoaded(true);
-      setRefreshing(false);
+      if (mounted.current) {
+        setLoaded(true);
+        setRefreshing(false);
+      }
     }
   }, [token]);
 
   useEffect(() => {
+    mounted.current = true;
     refresh(true);
     Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere()]).then(([s, d, n, r]) => {
       // An import from before a source became built-in would otherwise show up twice.
+      if (!mounted.current) return;
       setUserScrapers(s.filter((u) => !BUILTIN_SCRAPERS.some((b) => b.id === u.id)));
       setDisabled(d);
       setNarrators(n);
       setReadElsewhere(r);
     });
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { refresh(true); void syncNow(); } });
-    return () => { sub.remove(); if (pollTimer.current) clearTimeout(pollTimer.current); };
+    return () => { mounted.current = false; sub.remove(); if (pollTimer.current) clearTimeout(pollTimer.current); };
   }, [refresh]);
 
   // Once the first load is done, warn about any stored value that could not be read (a copy was kept).
@@ -320,7 +336,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // A saved book tapped in the Library opens its details in Discover; closing them comes back here.
   const [savedRequest, setSavedRequest] = useState<{ book: CatalogBook; n: number } | null>(null);
   const openSaved = useCallback((book: CatalogBook) => { setSavedRequest({ book, n: Date.now() }); setTab('search'); }, []);
-  const goLibrary = useCallback(() => setTab('library'), []);
+  const clearSavedRequest = useCallback(() => setSavedRequest(null), []);
+  const goLibrary = useCallback(() => { setSavedRequest(null); setTab('library'); }, []);
 
   // The per-book numbers, done once per change of the underlying data so history and the import
   // match set share the same work rather than each mapping the books again.
@@ -386,6 +403,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }, [ending]);
 
   const [addRequest, setAddRequest] = useState(0); // bumped to ask the library to open its "add a book" sheet
+  const clearAddRequest = useCallback((handled: number) => setAddRequest((cur) => (cur === handled ? 0 : cur)), []);
   useEffect(applyDesktopStyles, []);
 
   // Desktop keyboard: space plays and pauses, the arrows skip. Typing in a field is left alone.
@@ -431,12 +449,12 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>
       <TabPane active={tab === 'library'}>
         <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded}
-          lastBookId={lastBookId} addRequest={addRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
+          lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
       <TabPane active={tab === 'search'}>
         <DiscoverScreen token={token} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
           narrators={narrators} onNarrators={(l) => { setNarrators(l); saveFavNarrators(l); }}
-          readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} />
+          readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} onRequestCleared={clearSavedRequest} />
       </TabPane>
       <TabPane active={tab === 'sources'}>
         <SettingsScreen builtins={builtins} userScrapers={userScrapers} disabled={disabled} bottomPad={bottomPad}

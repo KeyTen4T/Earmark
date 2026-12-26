@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  hardcoverErrorMessage, linksNeedingCatchUp, titlesPlausiblyMatch, authorsShareSurname,
+  hardcoverErrorMessage, hcLinksToSave, linksNeedingCatchUp, titlesPlausiblyMatch, authorsShareSurname,
   pickMatchingEdition, pickMatchingBook,
 } from '../src/hardcover-api';
 
@@ -37,6 +37,37 @@ test('Hardcover catch-up chooses only unfinished links whose local progress is f
   // A link's finished flag already true means the catch-up has nothing to do.
   assert.deepEqual(linksNeedingCatchUp({ '10': { finished: true } }, { '10': { finished: true } }), []);
   assert.deepEqual(linksNeedingCatchUp({ '10': { finished: false } }, {}), []);
+});
+
+test('saving Hardcover links stamps only added, changed or removed ones', () => {
+  const link = (over: Record<string, unknown> = {}) => ({
+    bookId: 1, title: 'Dune', authors: ['Frank Herbert'], userBookId: 2, hash: 'AA'.repeat(20), ...over,
+  });
+  const before = { '1': link(), '2': link({ userBookId: 3, hash: 'BB'.repeat(20) }) };
+  // Same values in another key order, with the hash in another case: nothing changed.
+  const reordered = { hash: 'aa'.repeat(20), userBookId: 2, authors: ['Frank Herbert'], title: 'Dune', bookId: 1 };
+  let out = hcLinksToSave(before, { '1': reordered, '2': link({ userBookId: 3, hash: 'bb'.repeat(20) }) });
+  assert.deepEqual(out.changedHashes, []);
+  assert.deepEqual(out.next, {
+    '1': link({ hash: 'aa'.repeat(20) }),
+    '2': link({ userBookId: 3, hash: 'bb'.repeat(20) }),
+  });
+
+  // A changed field stamps only that link's hash.
+  out = hcLinksToSave(before, { '1': link(), '2': link({ userBookId: 3, hash: 'bb'.repeat(20), readId: 9 }) });
+  assert.deepEqual(out.changedHashes, ['bb'.repeat(20)]);
+
+  // Removing a link stamps its old hash; adding one stamps its hash.
+  out = hcLinksToSave(before, { '1': link() });
+  assert.deepEqual(out.changedHashes, ['bb'.repeat(20)]);
+  out = hcLinksToSave({}, { '1': link() });
+  assert.deepEqual(out.changedHashes, ['aa'.repeat(20)]);
+
+  // An older link without a hash still saves, and unchanged stamps nothing.
+  const older = { bookId: 1, title: 'Dune', authors: [], userBookId: 2 };
+  out = hcLinksToSave({ '5': older }, { '5': { userBookId: 2, authors: [], title: 'Dune', bookId: 1 } });
+  assert.deepEqual(out.changedHashes, []);
+  assert.deepEqual(out.next['5'], older);
 });
 
 test('Hardcover title matching accepts the same book and rejects a wrong edition', () => {

@@ -171,9 +171,22 @@ function extractBlocks(root: DomNode): string[] {
 // Public API
 // --------------------------------------------------------------------------------------
 
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+const SKIP_EXT = /\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|tiff?|avif|heic|heif|ico|svg|svgz|mp3|m4a|m4b|m4p|aac|ogg|oga|opus|wav|flac|wma|aiff?|amr|ape|mka|mp4|m4v|mov|avi|mkv|webm|wmv|mpg|mpeg|3gp|ttf|ttc|otf|otc|woff2?|eot)$/i;
+
 /** Parses an EPUB's spine into reading-order paragraphs. Mirrors `readalong.parse_epub`. */
 export function parseEpub(bytes: Uint8Array): { title: string; paragraphs: string[] } {
-  const files = unzipSync(bytes);
+  let unpacked = 0;
+  // fflate decompresses each kept deflated entry into a fixed buffer of its declared size (never
+  // grown), and a stored entry's size is its compressed size, so this total bounds memory.
+  const files = unzipSync(bytes, {
+    filter: (f) => {
+      if (SKIP_EXT.test(f.name)) return false;
+      unpacked += f.compression === 0 ? f.size : f.originalSize;
+      if (unpacked > MAX_UNPACKED_BYTES) throw new Error('EPUB is too large to read (its unpacked text is over 200 MB)');
+      return true;
+    },
+  });
 
   const containerBytes = zipOpen(files, 'META-INF/container.xml');
   if (!containerBytes) throw new Error('EPUB is missing META-INF/container.xml');

@@ -1,5 +1,7 @@
 // Pure Hardcover API helpers (no react-native/expo imports), so tests can exercise them in Node.
 
+import { stableStringify } from './sync/merge';
+
 const normalise = (s: string) =>
   String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/['’]s\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -91,6 +93,38 @@ export function hardcoverErrorMessage(status: number, body: unknown): string | n
     return 'Hardcover error';
   }
   return null;
+}
+
+/**
+ * Builds the links to save and the hashes whose stored link really changed. Hashes are normalised and
+ * values compared without key order, so restoring identical links stamps nothing.
+ */
+export function hcLinksToSave<T extends { hash?: string }>(
+  before: Record<string, T>,
+  all: Record<string, T>,
+): { next: Record<string, T>; changedHashes: string[] } {
+  const lower = (link: T | undefined): T | undefined => {
+    const h = link?.hash?.toLowerCase();
+    return link && h ? { ...link, hash: h } : link;
+  };
+  const next: Record<string, T> = {};
+  const changed = new Set<string>();
+  for (const [id, link] of Object.entries(all)) {
+    const old = lower(before[id]);
+    const h = (link?.hash ?? before[id]?.hash)?.toLowerCase();
+    const stored = (h ? { ...link, hash: h } : link) as T;
+    next[id] = stored;
+    if (!old || stableStringify(old) !== stableStringify(stored)) {
+      if (h) changed.add(h);
+      if (old?.hash) changed.add(old.hash);
+    }
+  }
+  for (const [id, old] of Object.entries(before)) {
+    if (id in next) continue;
+    const h = old?.hash?.toLowerCase();
+    if (h) changed.add(h);
+  }
+  return { next, changedHashes: [...changed] };
 }
 
 type LinkFinished = { finished?: boolean };

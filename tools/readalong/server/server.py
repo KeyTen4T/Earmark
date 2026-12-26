@@ -53,6 +53,7 @@ MAX_PARAGRAPHS = 50000
 MAX_TITLE = 300
 MAX_QUEUED = 10
 MAX_START_SECONDS = 200000          # --start-seconds upper bound (~55 h; a 23 h book is ~83 ks)
+FAIL_RETRY_SECONDS = 2.0            # retry delay when a crashed job cannot be marked failed
 HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")  # uuid4().hex, the only ids this server creates
 
@@ -409,17 +410,22 @@ class Store:
             return cur.rowcount
 
     def remove_stale_files(self) -> None:
-        """Remove leftover temp configs and audio dirs for queued jobs (e.g. after a crash)."""
+        """Remove leftover temp files for queued jobs and whole dirs for finished jobs."""
         with self._lock:
-            rows = self._conn.execute(
+            queued = self._conn.execute(
                 "SELECT id FROM jobs WHERE status = ?", (QUEUED,)).fetchall()
-        for row in rows:
+            finished = self._conn.execute(
+                "SELECT id FROM jobs WHERE status IN (?, ?, ?)",
+                (DONE, FAILED, CANCELLED)).fetchall()
+        for row in queued:
             jd = self.job_dir(row["id"])
             try:
                 os.remove(os.path.join(jd, "config.json"))
             except OSError:
                 pass
             shutil.rmtree(os.path.join(jd, "audio"), ignore_errors=True)
+        for row in finished:
+            shutil.rmtree(self.job_dir(row["id"]), ignore_errors=True)
 
     # -- reads ----------------------------------------------------------------------
 
@@ -593,8 +599,17 @@ class ReadalongServer:
     # -- worker ---------------------------------------------------------------------
 
     def _work_loop(self) -> None:
+        last_error_log = None
         while not self._stop.is_set():
-            job = self.store.next_queued()
+            try:
+                job = self.store.next_queued()
+            except Exception:  # noqa: BLE001 - a worker must never die
+                now = time.monotonic()
+                if last_error_log is None or now - last_error_log >= 60.0:
+                    log.exception("could not read the queued jobs")
+                    last_error_log = now
+                self._stop.wait(timeout=FAIL_RETRY_SECONDS)
+                continue
             if job is None:
                 self._wake.wait(timeout=1.0)
                 self._wake.clear()
@@ -603,7 +618,21 @@ class ReadalongServer:
                 self._run_job(job)
             except Exception:  # noqa: BLE001 - a worker must never die
                 log.exception("job %s crashed in the worker", job["id"])
-                self.store.finish(job["id"], FAILED, error="internal error")
+                self._fail_job_until_stored(job["id"])
+
+    def _fail_job_until_stored(self, job_id: str) -> None:
+        """Keep trying to mark a crashed job failed so it does not look busy forever."""
+        next_log = 0.0
+        while not self._stop.is_set():
+            try:
+                self.store.finish(job_id, FAILED, error="internal error")
+                return
+            except Exception:  # noqa: BLE001 - a worker must never die
+                now = time.monotonic()
+                if now >= next_log:
+                    log.exception("could not mark job %s failed; will keep trying", job_id)
+                    next_log = now + 60.0
+                self._stop.wait(timeout=FAIL_RETRY_SECONDS)
 
     def _run_job(self, job: dict) -> None:
         job_id = job["id"]
@@ -632,13 +661,19 @@ class ReadalongServer:
             self._cleanup(job_id, config_path, audio_dir, jd)
             return
 
-        self._write_secret_config(config_path)
-        cmd = self._build_command(request, self.store.paragraphs_path(job_id), anchors_path, audio_dir)
-        log.info("job %s launching readalong.py", job_id)
-
         proc = None
         interrupted = False  # stopped by the server closing: it starts over, so its input stays
         try:
+            try:
+                self._write_secret_config(config_path)
+                cmd = self._build_command(request, self.store.paragraphs_path(job_id),
+                                          anchors_path, audio_dir)
+                log.info("job %s launching readalong.py", job_id)
+            except Exception as e:  # noqa: BLE001 - fail readably, never show the key
+                message = self._redact(f"could not prepare the job: {e}")
+                log.error("job %s: %s", job_id, message)
+                self.store.finish(job_id, FAILED, error=message)
+                return
             with open(stderr_path, "wb") as errfh:
                 # Launch while holding the lock so a concurrent cancel either sees no process (and
                 # cleans up) or sees the registered process (and terminates it).

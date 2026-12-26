@@ -106,11 +106,24 @@ export function insecureServerUrl(raw: string): string | null {
   // Split as a browser does: a backslash ends the host too, and "http:/host" is still an address.
   const host = url.slice(5).replace(/^[/\\]*/, '').split(/[/?#\\]/)[0].replace(/^.*@/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
   const ip = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
-  const a = ip ? Number(ip[1]) : -1, b = ip ? Number(ip[2]) : -1;
-  const local = host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')
+  const leadingZero = ip ? host.split('.').some((p) => p.length > 1 && p[0] === '0') : false;
+  const a = ip && !leadingZero ? Number(ip[1]) : -1, b = ip && !leadingZero ? Number(ip[2]) : -1;
+  const local = !leadingZero && (host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')
     || host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host)
-    || a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+    || a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31));
   return local ? null : 'Use an https:// address: over plain http the token and the book\u2019s text would travel unencrypted.';
+}
+
+/** Whether two addresses are the same server (scheme, host and port), so a token given for one may go to the other. Pure. */
+export function sameServer(a: string, b: string): boolean {
+  const origin = (raw: string) => {
+    const m = /^(https?):[/\\]*([^/?#\\]+)/i.exec((raw ?? '').trim());
+    if (!m) return null;
+    const scheme = m[1].toLowerCase();
+    return `${scheme}://${m[2].toLowerCase().replace(scheme === 'https' ? /:443$/ : /:80$/, '')}`;
+  };
+  const one = origin(a);
+  return one !== null && one === origin(b);
 }
 
 /** Join a normalised server URL and an endpoint path (`/v1/...`). Pure. */

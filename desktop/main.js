@@ -71,6 +71,7 @@ function assertStart(start) {
 }
 
 let activeRun = null;
+const epubFetches = new Set(); // a build starts with its EPUB, so cancelling has to stop that too
 
 ipcMain.handle('window:capture', async (event, rect) => (await event.sender.capturePage(rect)).toPNG());
 ipcMain.handle('readalong:status', () =>
@@ -79,7 +80,10 @@ ipcMain.handle('readalong:status', () =>
 ipcMain.handle('readalong:fetchEpub', async (_e, url, audioHash) => {
   const hash = assertHash(audioHash);
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) throw new Error('readalong: invalid EPUB url');
-  return readalong.fetchEpub(url.trim(), path.join(readalongWorkDir(hash), 'book.epub'));
+  const stop = new AbortController();
+  epubFetches.add(stop);
+  try { return await readalong.fetchEpub(url.trim(), path.join(readalongWorkDir(hash), 'book.epub'), stop.signal); }
+  finally { epubFetches.delete(stop); }
 });
 
 // The bytes of the EPUB saved for this hash, or null when it was never downloaded (or has gone).
@@ -116,6 +120,7 @@ ipcMain.handle('readalong:run', async (event, opts = {}) => {
 
 ipcMain.handle('readalong:cancel', () => {
   if (activeRun) activeRun.cancel();
+  for (const stop of epubFetches) stop.abort();
   return true;
 });
 
@@ -225,6 +230,10 @@ app.whenReady().then(() => {
     const inside = wanted.startsWith(WEB_ROOT + path.sep) && fs.existsSync(wanted) && fs.statSync(wanted).isFile();
     return net.fetch(pathToFileURL(inside ? wanted : path.join(WEB_ROOT, 'index.html')).toString());
   });
+
+  // `webSecurity: false` also lets the page read any file on this computer. The app never needs that (its own files
+  // come through app://, above), and what an imported source asks for must not get that far.
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (d, done) => done({ cancel: d.webContentsId !== undefined }));
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

@@ -127,17 +127,19 @@ export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> 
     return Promise.race([next, gaveUp]).finally(() => clearTimeout(timer));
   }
   running = true;
+  const mine = token;
   lastAttempt = Date.now();
   setStatus({ busy: true });
   try {
     const result = await runCycle(opts.timeoutMs);
-    if (result.tooNew) setStatus({ error: 'This sync was written by a newer version of Earmark. Update the app.', versionTooNew: true });
+    if (token !== mine) { if (result.changed) emitSyncApplied(); } // disconnected meanwhile
+    else if (result.tooNew) setStatus({ error: 'This sync was written by a newer version of Earmark. Update the app.', versionTooNew: true });
     else {
       setStatus({ error: '', versionTooNew: false, lastSyncAt: Date.now() });
       if (result.changed) emitSyncApplied();
     }
   } catch (e: any) {
-    setStatus({ error: e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'Sync timed out' : (e?.message ?? 'Sync failed') });
+    if (token === mine) setStatus({ error: e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'Sync timed out' : (e?.message ?? 'Sync failed') });
   } finally {
     running = false;
     setStatus({ busy: false });
@@ -177,26 +179,40 @@ async function runCycle(timeoutMs?: number): Promise<{ tooNew: boolean; changed:
   const controller = new AbortController();
   const timer = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
   const signal = controller.signal;
+  // Disconnected, or connected to another account, while this cycle was waiting: it must not go on for the old one.
+  const over = () => token !== t;
+  const nothing = { tooNew: false, changed: false };
   try {
     const local = await buildLocalDoc();
     let id = await loadGistId();
-    if (!id) { id = (await findGist(t, signal)) ?? (await createGist(t, JSON.stringify(local), signal)); await saveGistId(id); }
+    if (over()) return nothing;
+    if (!id) {
+      id = await findGist(t, signal);
+      if (over()) return nothing;
+      id ??= await createGist(t, JSON.stringify(local), signal);
+      if (over()) return nothing;
+      await saveGistId(id);
+    }
 
     let remote: SyncDoc;
     try {
       remote = await readDoc(t, id, signal);
     } catch (e) {
       if (!(e instanceof GistMissing)) throw e;
-      id = (await findGist(t, signal)) ?? (await createGist(t, JSON.stringify(local), signal)); // cached id went stale
+      id = await findGist(t, signal); // cached id went stale
+      if (over()) return nothing;
+      id ??= await createGist(t, JSON.stringify(local), signal);
+      if (over()) return nothing;
       await saveGistId(id);
       remote = await readDoc(t, id, signal);
     }
 
     if (isTooNew(remote)) return { tooNew: true, changed: false }; // never write over a document from a newer app version
 
+    if (over()) return nothing;
     const merged = mergeDocs(local, remote);
     const changed = await applyMerged(merged, local);
-    if (!docEquals(merged, remote)) await writeGist(t, id, JSON.stringify(merged), signal);
+    if (!over() && !docEquals(merged, remote)) await writeGist(t, id, JSON.stringify(merged), signal);
     return { tooNew: false, changed };
   } finally {
     if (timer) clearTimeout(timer);

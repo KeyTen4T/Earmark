@@ -8,7 +8,7 @@ import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, addMagnet, deleteTorrent, magnetForHash, prepStatus, reannounceTorrent } from '../torbox';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, saveHiddenBooks, saveMeta, fillMissingMeta, loadProgress, saveProgress, saveReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -94,6 +94,7 @@ export function LibraryScreen(props: {
   loaded: boolean;
   lastBookId?: number;
   addRequest?: number; // changes when something outside the screen asks for the add sheet
+  onAddRequestHandled?: (request: number) => void; // clears the request once the sheet has opened
   bottomPad: number;
   refresh: () => void;
   onAdded: (hash?: string) => void; // a book was just sent to TorBox: look for it until it is listed
@@ -129,7 +130,11 @@ export function LibraryScreen(props: {
     return () => sub.remove();
   }, [open, goHome]);
   const [addOpen, setAddOpen] = useState(false);
-  useEffect(() => { if (props.addRequest) setAddOpen(true); }, [props.addRequest]);
+  useEffect(() => {
+    if (!props.addRequest) return;
+    setAddOpen(true);
+    props.onAddRequestHandled?.(props.addRequest);
+  }, [props.addRequest]);
   const [menu, setMenu] = useState<TBTorrent | null>(null);
   const [elsewhereMenu, setElsewhereMenu] = useState<ReadElsewhere | null>(null);
   // The finished book outside TorBox whose cover is being changed: a synced meta record or a shelf entry.
@@ -173,9 +178,8 @@ export function LibraryScreen(props: {
   const setBookHidden = (b: TBTorrent, hide: boolean) => {
     const hash = b.hash?.toLowerCase();
     if (!hash) return;
-    const next = hide ? [...hiddenHashes.filter((h) => h !== hash), hash] : hiddenHashes.filter((h) => h !== hash);
-    setHiddenHashes(next);
-    saveHiddenBooks(next);
+    setHiddenHashes((all) => (hide ? [...all.filter((h) => h !== hash), hash] : all.filter((h) => h !== hash)));
+    void hideBook(hash, hide).then(setHiddenHashes);
   };
   const shelf = useMemo(() => books.filter((b) => !isHidden(b)), [books, isHidden]);
   const hiddenBooks = useMemo(() => books.filter(isHidden), [books, isHidden]);
@@ -267,9 +271,8 @@ export function LibraryScreen(props: {
   // same as a library book's, but nothing is pushed anywhere.
   const rateElsewhere = async (e: ReadElsewhere, star: number) => {
     const next = ratingAfterTap(e.rating, star);
-    const updated = props.readElsewhere.map((x) => (x.id === e.id ? { ...x, rating: next } : x));
-    await saveReadElsewhere(updated);
-    props.onReadElsewhere(updated);
+    const updated = await editReadElsewhere(e.id, { rating: next });
+    if (updated) props.onReadElsewhere(updated);
   };
   // Changing when a finished book was finished. A library book reaches Hardcover only through its link.
   const [dateFor, setDateFor] = useState<{ book: MarkReadBook; edit: FinishDateEdit } | null>(null);
@@ -292,15 +295,13 @@ export function LibraryScreen(props: {
     const x = shelfCoverFor;
     if (!x) return;
     if ('hash' in x) { props.onMeta(await saveMeta(x.hash, { cover })); return; }
-    const updated = props.readElsewhere.map((e) => (e.id === x.id ? { ...e, cover: cover || undefined } : e));
-    await saveReadElsewhere(updated);
-    props.onReadElsewhere(updated);
+    const updated = await editReadElsewhere(x.id, { cover: cover || undefined });
+    if (updated) props.onReadElsewhere(updated);
   };
   // Removes the entry and remembers its id, so a later import does not bring it back.
   const removeElsewhere = async (e: ReadElsewhere) => {
     setElsewhereMenu(null);
-    await removeReadElsewhere(e.id);
-    props.onReadElsewhere(props.readElsewhere.filter((x) => x.id !== e.id));
+    props.onReadElsewhere(await removeReadElsewhere(e.id));
     toast('Removed from shelf');
   };
 

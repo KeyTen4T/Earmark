@@ -22,7 +22,7 @@ import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
 
-type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void };
+type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: () => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void; onRequestCleared?: () => void };
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
@@ -46,7 +46,7 @@ export function DiscoverScreen(props: Props) {
       <View style={{ flex: 1, display: mode === 'catalog' ? 'flex' : 'none' }}>
         <CatalogSearch modeToggle={modeToggle} bottomPad={props.bottomPad} history={props.history} known={props.known} goSettings={props.goSources}
           readElsewhere={props.readElsewhere} onReadElsewhere={props.onReadElsewhere}
-          openRequest={props.openRequest} onRequestClosed={props.onRequestClosed}
+          openRequest={props.openRequest} onRequestClosed={props.onRequestClosed} onRequestCleared={props.onRequestCleared} active={props.active && mode === 'catalog'}
           onFindInSources={(q) => { setSeed({ q, n: Date.now() }); setMode('sources'); }} />
       </View>
       <View style={{ flex: 1, display: mode === 'sources' ? 'flex' : 'none' }}>

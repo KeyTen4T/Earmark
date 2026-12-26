@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chooseBuildPath, normalizeServerUrl, insecureServerUrl, serverEndpoint, errorForStatus, networkErrorMessage,
+  chooseBuildPath, normalizeServerUrl, insecureServerUrl, sameServer, serverEndpoint, errorForStatus, networkErrorMessage,
   validateJob, validateJobSummary, isJobStatus, jobRunning, getJobPartial, ServerError,
   type ServerJob,
 } from '../src/readalong/server';
@@ -232,8 +232,23 @@ test('insecureServerUrl reads the address as a browser does, so no trick passes 
   for (const u of ['http://192.168.1.2:8080/readalong', 'http://me@nas.local', 'http://[::1]:80/', 'https://books.example']) assert.equal(insecureServerUrl(u), null, u);
 });
 
+test('insecureServerUrl refuses IPv4 parts with leading zeros and keeps normal private addresses', () => {
+  for (const u of ['http://010.0.0.1', 'http://10.0.0.01', 'http://192.168.01.0', 'http://172.010.0.1', 'http://127.00.0.1']) {
+    assert.ok(insecureServerUrl(u), u);
+  }
+  for (const u of ['http://10.0.0.1', 'http://192.168.1.0']) assert.equal(insecureServerUrl(u), null, u);
+});
+
 test('clearPending leaves another job of the same book alone when told which one ended', () => {
   const all = addPending({}, 'AA', 'new', 1);
   assert.equal(clearPending(all, 'aa', 'old'), all);
   assert.deepEqual(clearPending(all, 'aa', 'new'), {});
+});
+
+test('a token goes only to the server it was entered for', () => {
+  const home = 'https://books.example.org/readalong';
+  for (const same of ['https://books.example.org', 'HTTPS://Books.Example.org:443/other', ' https://books.example.org/readalong/ ']) assert.ok(sameServer(home, same), same);
+  for (const other of ['', 'https://evil.example', 'http://books.example.org', 'https://books.example.org:8443', 'https://books.example.org@evil.example/',
+    'https://evil.example\\@books.example.org', 'https://books.example.org.evil.example']) assert.ok(!sameServer(home, other), other);
+  assert.ok(!sameServer('', '')); // no address yet: nothing to match
 });
