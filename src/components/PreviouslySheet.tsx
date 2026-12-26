@@ -96,7 +96,7 @@ export function PreviouslySheet({ onClose }: { onClose: () => void }) {
         {missing ? (
           <Empty icon={missing === 'key' ? 'key-outline' : 'book-outline'} title={missing === 'key' ? 'It needs an AI key' : 'It needs a read-along'}
             body={missing === 'key'
-              ? 'Add a free key in Settings → Recommendations → Personal picks.'
+              ? 'Add a free key in Settings → AI features.'
               : 'Recaps are made from the book’s own text, so they never go past your spot. This part of the book has no read-along yet.'} />
         ) : error ? (
           <>

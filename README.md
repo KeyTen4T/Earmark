@@ -39,15 +39,20 @@ Several people can use the same TorBox key, each on their own device. Keep in mi
 - **Library**: every torrent in TorBox that contains audio, on three shelves (In progress, Want to listen, Finished) under a "Continue listening" card. A book moves along by itself as you start and finish it, and books saved in Discover wait under Want to listen. Tap a shelf's name to open it. One line shows what TorBox is still preparing. Long-press a book (right-click on desktop) to edit its details, mark it finished, hide it, restart it or remove it from TorBox.
 - **Finished shelf**: opening Finished lists what you've finished by year, with the date and your own half-star rating.
 - **Player**: a full-screen player with a draggable scrubber, skip buttons (intervals set in Settings), speed from 0.75× to 3×, a sleep timer (minutes or end of chapter) that fades out and helps you find your place if you fell asleep, and a chapter list. On a wide desktop window the chapters sit beside the player. The bottom mini player stays up while you browse. It plays in the background and shows lock-screen/notification controls.
-- **Resume**: your chapter and position are saved per book every few seconds and when you pause. On resume it rewinds 3 seconds.
+- **Resume**: your chapter and position are saved per book every few seconds and when you pause. After a pause it goes back 2 to 20 seconds, more after a longer one; Settings can turn that off. After a jump, "Back to …" returns you to where you were.
 - **Discover**: browse a catalogue with ratings and reviews, or search all enabled sources in parallel. Results show the narrator where the source gives one, a **FULL CAST** mark for dramatised recordings, and **INSTANT** when TorBox already has them cached. One tap sends a result to TorBox. Cover and author are remembered for your library.
 - **Custom sources**: import `.json` files (several at once), a URL, or pasted JSON. You can toggle each source on or off. See [SCRAPERS.md](SCRAPERS.md).
 - **Hardcover**: connect your account in Settings, then tap **Track** in the player to match the book. It's marked Currently Reading, listening progress syncs about every 2 minutes and when you pause, the book is marked Read when you finish, and your rating is sent along.
 - **Read-along** (experimental): the book's text beside the audio, with the current paragraph highlighted; tap a paragraph to jump there.
+- **Clips and notes**: save the moment you're hearing with a note, and find it again under Clips.
+- **Listening stats**: time per week and year, streaks, a weekly goal, and a year in review every December.
+- **AI features** (optional, with your own free Gemini or Groq key): ask questions about the book, get a recap of the last part or of each chapter, take a quiz, or have a book picked for you. Answers come from the part you've heard only, and most need a read-along. Using one sends short parts of the book's text to that service.
+- **Backups**: Settings → Backup can save a file every day, in a folder you pick on Android or in Documents/Earmark backups on the desktop. It keeps the last week and one for each of three earlier months. Keys are never in them.
+- **Themes**: five looks, and a Christmas one in December.
 
 ## Sync between devices
 
-Earmark can keep the phone and the desktop in step through one private GitHub Gist of your own. In Settings → Sync, paste a GitHub personal access token that has **only the `gist` scope** (create one at [github.com/settings/tokens](https://github.com/settings/tokens)), then use the same token on your other device. The app finds (or creates) a single private gist named `earmark-sync.json` and merges changes per record with last-write-wins.
+Earmark can keep the phone and the desktop in step through one secret GitHub Gist of your own. "Secret" is GitHub's word for unlisted: it shows up nowhere, but anyone who has its link can read it, so don't share the link. In Settings → Sync, paste a GitHub personal access token that has **only the `gist` scope** (create one at [github.com/settings/tokens](https://github.com/settings/tokens)), then use the same token on your other device. The app finds (or creates) a single secret gist named `earmark-sync.json` and merges changes per record with last-write-wins.
 
 It syncs listening progress, cover/author overrides, hidden books, your Want to listen list, finish dates and ratings, read-along records, and the playback settings (speed, skip intervals) — never the TorBox, AI or GitHub keys, and not scraper or Hardcover link state. Disconnecting removes the token and gist id from the device and leaves the gist itself alone.
 
@@ -95,7 +100,7 @@ That installs the build tools, the app's packages, the generated Android project
 - **In the desktop app**: paste your TorBox key, and your GitHub sync token under Settings → Sync. Listening progress, wishlist, covers and settings then arrive through sync.
 - **NVIDIA driver**: the read-along tool uses the GPU when the driver is installed, and falls back to the CPU otherwise.
 
-Android APKs built on any computer install over each other: they are signed with the stock debug key that the Android project generator creates, which is identical everywhere.
+The build signs the APK with the stock debug key that the Android project generator creates. Released APKs are then signed with Earmark's own key (`tools/build/sign-apk.sh`), so one you build yourself doesn't install over a released Earmark; uninstall that first, after a backup.
 
 ## Read-along tool (experimental)
 

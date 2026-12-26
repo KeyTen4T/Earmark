@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('earmarkDesktop', {
     set: (key, value) => ipcRenderer.invoke('secret:set', key, value),
     delete: (key) => ipcRenderer.invoke('secret:delete', key),
   },
+  // One backup file a day in Documents/Earmark backups.
+  backup: {
+    save: (day, text) => ipcRenderer.invoke('backup:save', day, text),
+    remove: (day) => ipcRenderer.invoke('backup:remove', day),
+  },
   // A PNG of part of this window, for saving the year in review.
   capture: (rect) => ipcRenderer.invoke('window:capture', rect),
   // Updating the app in place. `kind` is null where it can't, e.g. when run from source.

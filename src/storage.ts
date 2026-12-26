@@ -17,6 +17,7 @@ import { parseBedtime, type Bedtime } from './bedtime';
 import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening-goal';
 import { sizeWeightedFraction } from './book-math';
 import { bookStore } from './book-store';
+import { parseAutoBackup, type AutoBackup } from './auto-backup';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { isThemeName, type ThemeName } from './theme';
@@ -59,10 +60,15 @@ export async function saveLibraryCopy(books: TBTorrent[]) {
   copied = text;
 }
 
-// Key for the AI service behind personal "Surprise me" picks (Gemini, Groq or Grok). Encrypted, like the TorBox key.
+// Key for the AI service (Gemini, Groq or Grok) behind Ask the book, recaps, quizzes and "Surprise me". Encrypted, like the TorBox key.
 const AI_KEY = 'ai_api_key';
 export const getAiKey = () => getSecret(AI_KEY);
-export const setAiKey = (k: string | null) => (k ? setSecret(AI_KEY, k) : deleteSecret(AI_KEY));
+const aiKeyWatchers = new Set<() => void>();
+export const onAiKeyChange = (f: () => void) => { aiKeyWatchers.add(f); return () => { aiKeyWatchers.delete(f); }; };
+export const setAiKey = async (k: string | null) => {
+  await (k ? setSecret(AI_KEY, k) : deleteSecret(AI_KEY));
+  aiKeyWatchers.forEach((f) => f());
+};
 
 // ---- GitHub gist sync token, kept in the same secure storage as the TorBox key ----
 const GH_KEY = 'github_sync_token';
@@ -108,6 +114,10 @@ async function setJSON(key: string, v: unknown): Promise<void> {
   if (task && unread.get(key) === task) throw new Error('Saved data couldn’t be read, so this change was not saved.');
   await AsyncStorage.setItem(key, JSON.stringify(v));
 }
+
+// ---- Automatic backups (src/auto-backup.ts). Of this device only: never synced and never in a backup. ----
+export const loadAutoBackup = async () => parseAutoBackup(await getJSON<unknown>('auto_backup', null));
+export const saveAutoBackup = (s: AutoBackup) => setJSON('auto_backup', s);
 
 // ---- The gist Earmark found or created. Cached so the token alone is enough to reconnect. ----
 export const loadGistId = () => getJSON<string | null>('sync_gist_id', null);

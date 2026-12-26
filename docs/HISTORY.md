@@ -12,6 +12,18 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.53** (26 Dec): the entry below.
+- **Not released: simpler, safer, better checked** (26 Dec), after a critical review the user asked for.
+  - "Ask the book" is the one page for the AI: a question, "Previously on…", "The story so far" and "Quiz me" (was "Catch me up"). It and the quizzes
+    are only offered with an AI key (`src/use-ai-key.ts`), which now sits under Settings → Connections → AI features.
+  - The player's ⋯ menu went from eight entries to four; "Change cover" moved into "Edit details and cover". Settings starts with playback, and sources,
+    read-along, importing history and sharing a setup are under Advanced.
+  - "Back up every day" (`src/auto-backup.ts`, `src/auto-backup-io.ts`, `desktop/backups.js`): a week, and one for each of three earlier months. Off
+    until turned on, because Android needs a folder picked. Each file is read back; a failure shows in Settings, and in a toast after three days.
+  - Earmark's own signing key. Tried on an Android 15 emulator: it installs over 1.3.53's signature and keeps the data, and an APK with the stock key is
+    then refused. The old key needs the "permission" capability, or Android refuses the update (`INSTALL_FAILED_DUPLICATE_PERMISSION`).
+    Android 7 and 8 can't change keys and still check the old one.
+  - `npm run test:screens` (`tools/screens/`): nine checks in headless Chrome, at the size of a phone and of a window, also on GitHub.
+  - The README was behind on resuming, clips, themes and the AI, and called the sync gist private: a secret gist can be read by anyone with its link.
 - **1.3.53: seven changes for speed** (26 Dec), picked by the user from a scan by Claude and opencode.
   - Links are made ready for up to four books in progress (`src/player/likely.ts`; only the Continue book with services other than TorBox) and for
     the files before and after the one playing.

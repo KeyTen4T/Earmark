@@ -38,11 +38,16 @@ read-along work.
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
+**Feature pause** since 26 Dec, agreed with the user: until the TV checklist is done, fix and simplify instead of adding.
+
 **Ideas**: every earlier one is built. Offered on 24 Dec and not yet picked: a note on a clip shown on the ending
 page, and sharing progress with one other person. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- Not released yet: automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
+  and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
+- A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.
 - 1.3.53: the seven speed changes on a TV or the desktop app (the user tried a test build on the phone: "works well", without saying which parts).
 - 1.3.53: the warning for a place that can't be saved, the unreadable-key page, the crash screen and safer desktop keys, on a phone, a TV or with a real keyring (tried in a browser and in Electron).
 - 1.3.52 on a phone or TV: the storage change on a real library, the options button on TV shelves, TalkBack, large text (tried in a browser only). Its desktop app was only started, up to the sign-in page.
@@ -122,6 +127,9 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Read-along server**: the token goes only to https, or plain http on this computer or the home network
   (`insecureServerUrl`).
 - **Sources** are strangers: any address one gives goes through `publicAddress` / `publicCover` (`src/scrapers/home-network.ts`).
+- **AI features** are only offered while `useHasAiKey()` is true, and live on one page (`AskSheet`): add a new one there, not to the player's menu.
+- **Settings**: what is set up once goes under Advanced.
+- **Automatic backups** (`src/auto-backup*.ts`) delete only files this device wrote itself.
 - **Narrator preview** may delete only a torrent its own add returned.
 - **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history). The expo-audio patch
   also makes ExoPlayer own audio focus (`setAudioAttributes(…, true)`) and turns off expo-audio's own focus requests;
@@ -138,7 +146,11 @@ The delegation and round-trip rules are global, in `~/.claude/CLAUDE.md` (source
 ```bash
 npm run typecheck
 npm test
+npm run test:screens   # opens every main screen in headless Chrome with a made-up account; needs a minute
 ```
+
+A changed button label or menu usually needs its check in `tools/screens/run.mjs` changed too. A picture of each screen:
+`node tools/screens/run.mjs <web folder> <folder for pictures>`.
 
 Pure logic lives in modules with no react-native/expo imports so it runs under the Node test runner:
 `src/sync/merge.ts`, `src/player/recovery.ts`, `src/book-math.ts`, `src/downloads/state.ts`. New test
@@ -173,14 +185,15 @@ files are registered in `test/engine.test.ts`.
   from `npx expo prebuild --platform android`; keep `expo.version` and `expo.android.versionCode` in
   `app.json` as the source of truth, and raise `versionCode` on every release or the APK will not
   install over the previous one.
-- The APK is signed with the stock React Native debug key that prebuild generates, which is the same on
-  every machine, so builds from any computer install over each other.
+- The build signs with the stock debug key, then `tools/build/sign-apk.sh` (run by both `apk:` scripts) signs again with Earmark's own key from
+  `~/.config/earmark-signing`, made once by `tools/build/signing-key.sh`. Never print, copy into the repo or replace that key: a lost one means no more
+  updates without a reinstall. On a computer without it, copy the folder there first; its APKs otherwise don't install over a release from after 1.3.53.
 
 ## Releasing
 
 Bump `version` in `package.json`, `package-lock.json`, `app.json`, `desktop/package.json` and
 `versionCode` in `app.json` (and in `android/app/build.gradle` if `android/` already exists). Build the
-APK and desktop packages, push, then `gh release create vX.Y.Z` with `Earmark-X.Y.Z.apk`, the `.deb`
+APK (it must say "Signed with Earmark's own key") and desktop packages, push, then `gh release create vX.Y.Z` with `Earmark-X.Y.Z.apk`, the `.deb`
 and the AppImage attached. Ask the user before pushing or publishing. Pushing to `main` is part of
 a release the user has approved. The release files must keep those exact names (`Earmark-X.Y.Z.AppImage`,
 `earmark-desktop_X.Y.Z_amd64.deb`): the desktop updater looks for them. Afterwards update "Now" above and add

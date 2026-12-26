@@ -1,0 +1,85 @@
+// The web version of the app with a made-up account, on this computer only. Nothing in it reaches a real service: the page's
+// `fetch` answers for TorBox itself and refuses everything else.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { zipSync, strToU8 } from 'fflate';
+
+/** Ten minutes of near silence. Small, as it is only 8-bit at 2 kHz... which browsers still play. */
+function tone(seconds) {
+  const rate = 3000, n = seconds * rate, b = Buffer.alloc(44 + n);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(4 * Math.sin(i / 3));
+  return b;
+}
+
+const FILES = 12, SECONDS = 600, HASH = 'a'.repeat(40);
+const paragraphs = Array.from({ length: 150 }, (_, i) => `Paragraph ${i} says that Maria walked to the harbour and counted ${i} boats before supper.`);
+const epub = zipSync({
+  'META-INF/container.xml': strToU8('<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>'),
+  'c.opf': strToU8('<package><metadata><dc:title>The Test Book</dc:title></metadata><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>'),
+  'a.xhtml': strToU8(`<html><body>${paragraphs.map((p) => `<p>${p}</p>`).join('')}</body></html>`),
+});
+const WORDS = paragraphs[0].split(' ').length;
+const record = {
+  epub: { hash: 'b'.repeat(40), fileId: 1, title: 'The Test Book', paragraphs: paragraphs.length, paragraphsSha1: '' }, timing: 2, created: 1,
+  files: Array.from({ length: FILES }, (_, i) => ({ id: i + 1, duration: SECONDS, anchors: paragraphs.map((_p, k) => [k * 4, k, k * WORDS]) })),
+};
+const torrent = {
+  id: 7, hash: HASH, name: 'Jane Tester - The Test Book', size: 1, created_at: '2026-12-01T00:00:00Z', download_finished: true, download_present: true,
+  download_state: 'completed', progress: 1,
+  files: Array.from({ length: FILES }, (_, i) => { const n = `${String(i + 1).padStart(2, '0')}.mp3`; return { id: i + 1, name: `b/${n}`, short_name: n, size: 2_400_000, mimetype: 'audio/mpeg' }; }),
+};
+
+/** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along. */
+function setUp(torrent, record) {
+  const real = window.fetch.bind(window), q = new URLSearchParams(location.search);
+  const put = (k, on, v) => (on ? localStorage.setItem(k, v) : localStorage.removeItem(k));
+  put('secret:torbox_api_key', !q.has('nokey'), 'made-up');
+  put('secret:ai_api_key', q.has('ai'), 'AIza-made-up');
+  put(`readalong:${torrent.hash}`, !q.has('noread'), JSON.stringify(record));
+  window.__errors = [];
+  addEventListener('error', (e) => window.__errors.push(String(e.message)));
+  addEventListener('unhandledrejection', (e) => window.__errors.push(`rejected: ${e.reason?.message ?? e.reason}`));
+  window.__saved = {};
+  window.earmarkDesktop = {
+    backup: { save: async (day, text) => { if (window.__noDisk) throw new Error('disk full'); window.__saved[day] = text; return day; }, remove: async (day) => { delete window.__saved[day]; } },
+    readalong: { status: async () => ({ available: false, python: '', script: '' }), readEpub: async () => new Uint8Array(await (await real('/book.epub')).arrayBuffer()), onEvent: () => () => {}, cancel: async () => {} },
+  };
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
+  window.fetch = async (u, init) => {
+    u = String(u?.url ?? u);
+    if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent] });
+    if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
+    if (u.startsWith(location.origin) || u.startsWith('/')) return real(u, init);
+    return json({ error: 'made-up account' }, 503);
+  };
+}
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mp3': 'audio/wav', '.ttf': 'font/ttf', '.png': 'image/png', '.json': 'application/json', '.css': 'text/css' };
+
+/** Serves `web` (an `expo export --platform web`). Resolves with the address and a way to stop. */
+export function serve(web, port = 0) {
+  const root = path.resolve(web);
+  const start = `<script>(${setUp})(${JSON.stringify(torrent)},${JSON.stringify(record)})</script>`.replace(/<\/(?!script>$)/g, '<\\/');
+  const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('<head>', () => `<head>${start}`);
+  const made = { '/a.mp3': tone(SECONDS), '/book.epub': Buffer.from(epub) };
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path.join(root, p);
+    let body = made[p];
+    if (!body && file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile() && p !== '/index.html') body = fs.readFileSync(file);
+    if (!body) { res.setHeader('content-type', 'text/html'); return res.end(page); }
+    res.setHeader('content-type', TYPES[path.extname(p)] ?? 'application/octet-stream');
+    res.setHeader('accept-ranges', 'bytes');
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+    if (!m) return res.end(body);
+    const a = +m[1], b = Math.min(m[2] ? +m[2] : Infinity, body.length - 1);
+    res.writeHead(206, { 'content-range': `bytes ${a}-${b}/${body.length}` });
+    res.end(body.subarray(a, b + 1));
+  });
+  return new Promise((done) => server.listen(port, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, stop: () => { server.closeAllConnections(); server.close(); } })));
+}
+
+// `node tools/screens/site.mjs <web folder> [port]` keeps it open, to look around by hand.
+if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) serve(process.argv[2] ?? 'dist', Number(process.argv[3] ?? 8792)).then((s) => console.log(s.url));

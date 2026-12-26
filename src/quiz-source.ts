@@ -1,4 +1,4 @@
-// The glue between "Catch me up" and the app: the book's files, read-along, saved position, ebooks in
+// The glue between "Quiz me" and the app: the book's files, read-along, saved position, ebooks in
 // TorBox and the AI key.
 import { chapterList, chapterTitle, isReady, type TBTorrent } from './torbox';
 import { getAiKey, getApiKey, loadProgress, loadQuizEbooks, loadReadalongEffective, saveQuizEbook, type BookMeta } from './storage';
@@ -120,7 +120,7 @@ export async function heardText(book: TBTorrent) {
 
 export async function createQuiz(book: QuizSubject, target: QuizTarget): Promise<Quiz> {
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
+  if (!key) throw new Error('Add a free AI key in Settings → AI features first.');
   let text = null, ebook = null;
   if (target.kind === 'memory') ebook = target.ebook ? await loadEbook(target.ebook) : null;
   else {

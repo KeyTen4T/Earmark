@@ -142,7 +142,7 @@ function Mentions({ context }: { context: WhoContext }) {
         </View>
       ))}
       {!context.hasKey ? (
-        <Text style={T.small}>{found.length ? '' : 'No names were found around here. '}To see who is speaking, and proper reminders, add a free AI key in Settings → Recommendations → Personal picks.</Text>
+        <Text style={T.small}>{found.length ? '' : 'No names were found around here. '}To see who is speaking, and proper reminders, add a free AI key in Settings → AI features.</Text>
       ) : null}
     </>
   );

@@ -1,0 +1,204 @@
+// Opens every main screen in Chrome with a made-up account and uses it:  node tools/screens/run.mjs [web folder] [folder for pictures]
+// Needs Google Chrome or Chromium (CHROME=/path/to/it) and a web export. Exits with 1 when something is wrong.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { serve } from './site.mjs';
+
+const [web = 'dist', shots] = process.argv.slice(2);
+const chrome = [process.env.CHROME, 'google-chrome', 'chromium', 'chromium-browser'].find((c) => c && !spawnSync(c, ['--version']).error);
+if (!chrome) { console.error('No Chrome found: set CHROME to its path.'); process.exit(1); }
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-screens-'));
+const site = await serve(web);
+const browser = spawn(chrome, ['--headless=new', '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0',
+  `--user-data-dir=${profile}`, ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
+
+/** A page of its own, with nothing stored in it yet. */
+async function open(port, width, height) {
+  const at = `http://127.0.0.1:${port}/json`;
+  const ws0 = new WebSocket((await (await fetch(`${at}/version`)).json()).webSocketDebuggerUrl);
+  await new Promise((r) => { ws0.onopen = r; });
+  let id = 0;
+  const waiting = new Map();
+  ws0.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { waiting.get(d.id)?.(d); waiting.delete(d.id); } };
+  const send = (method, params = {}, sessionId) => new Promise((done, fail) => {
+    const n = ++id;
+    waiting.set(n, (d) => (d.error ? fail(new Error(`${method}: ${d.error.message}`)) : done(d.result)));
+    ws0.send(JSON.stringify({ id: n, method, params, sessionId }));
+  });
+  const { browserContextId } = await send('Target.createBrowserContext');
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const cdp = (method, params) => send(method, params, sessionId);
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+  const run = async (js) => {
+    const r = await cdp('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const text = () => run('document.body.innerText');
+  const names = () => run(`[...document.querySelectorAll('[role=button],button,[role=tab],[role=switch],input[type=checkbox]')].filter(e=>e.getClientRects().length).map(e=>e.getAttribute('aria-label')||e.innerText.trim())`);
+  const until = async (what, test) => {
+    for (const end = Date.now() + 9000; Date.now() < end; await wait(100)) if (await test()) return;
+    throw new Error(`never saw ${what}`);
+  };
+  return {
+    go: async (query) => { await cdp('Page.navigate', { url: site.url + query }); await wait(300); },
+    run, text, names,
+    sees: (re) => until(re, async () => re.test(await text())),
+    offers: (re) => until(`a button ${re}`, async () => (await names()).some((n) => re.test(n))),
+    /** The last match is the one on top. */
+    tap: async (re) => {
+      await until(`a button ${re}`, async () => (await names()).some((n) => re.test(n)));
+      await run(`(()=>{const e=[...document.querySelectorAll('[role=button],button,[role=tab],[role=switch],input[type=checkbox]')].filter(e=>e.getClientRects().length&&${re}.test(e.getAttribute('aria-label')||e.innerText.trim())).pop(); e.click()})()`);
+      await wait(450);
+    },
+    picture: async (name) => {
+      if (!shots) return;
+      fs.mkdirSync(shots, { recursive: true });
+      fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
+    },
+    close: () => { ws0.close(); },
+  };
+}
+
+const no = (ok, what) => { if (!ok) throw new Error(what); };
+/** Seconds into the chapter, from the open player's own clock. */
+const clock = async (p) => { const m = [...(await p.text()).matchAll(/(?:^|\n)(\d+):(\d\d)(?=\n)/g)].pop(); return m ? +m[1] * 60 + +m[2] : NaN; };
+
+const checks = {
+  'sign-in page': async (p) => {
+    await p.go('?nokey');
+    await p.sees(/YOUR SERVICE/i);
+    await p.offers(/^Continue$/);
+  },
+  'library and a book’s menu': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book, Jane Tester/);
+    await p.picture('library');
+    await p.run(`[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await p.offers(/^Mark as finished$/);
+    await p.offers(/^Edit details and cover$/);
+    await p.picture('library-menu');
+    no(!(await p.names()).includes('Quiz me'), 'a quiz is offered without an AI key');
+  },
+  'player: play, skip, pause': async (p) => {
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.picture('player');
+    const a = await clock(p); await wait(2500); const b = await clock(p);
+    no(b > a, `the clock stood still (${a}, ${b})`);
+    await p.tap(/^Pause$/);
+    const c = await clock(p);
+    await p.tap(/^Skip forward 30/);
+    await wait(500);
+    const d = await clock(p);
+    no(d >= c + 29 && d <= c + 32, `skipping 30 s went from ${c} to ${d}`);
+    if ((await p.names()).includes('Chapters') && !(await p.names()).some((n) => /^Chapter 5, /.test(n))) await p.tap(/^Chapters$/); // beside the player in a wide window
+    await p.tap(/^Chapter 5, /);
+    await p.sees(/Chapter 5 of 12/);
+  },
+  'player menu without an AI key': async (p) => {
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.tap(/^More for this book$/);
+    await p.offers(/^Clips and notes$/);
+    await p.picture('player-menu');
+    no(!(await p.names()).includes('Ask the book'), 'Ask the book is offered without an AI key');
+    await p.tap(/^Edit details and cover$/);
+    await p.tap(/^Change cover$/);
+    await p.sees(/cover/i);
+  },
+  'ask the book and its pages': async (p) => {
+    await p.go('?ai');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    for (let i = 0; i < 8; i++) await p.tap(/^Skip forward 30/);
+    await p.tap(/^Pause$/);
+    // What a jump passed over doesn't count as heard, so the page is opened afresh at the new place.
+    await p.go('?ai');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.tap(/^More for this book$/);
+    await p.tap(/^Ask the book$/);
+    await p.offers(/^Previously on/);
+    await p.offers(/^The story so far/);
+    await p.offers(/^Ask$/);
+    await p.picture('ask');
+    await p.tap(/^Quiz me/);
+    await p.sees(/questions on the story so far/);
+  },
+  'read-along': async (p) => {
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.sees(/Paragraph 3 says that Maria/);
+    await p.picture('read-along');
+  },
+  'discover without a connection': async (p) => {
+    await p.go('');
+    await p.tap(/^Discover$/);
+    await p.offers(/^Try again$/);
+    await p.picture('discover');
+  },
+  'settings, advanced and backups': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book/);
+    await p.tap(/^Settings$/);
+    await p.offers(/^Skip|^15s$/);
+    await p.picture('settings');
+    no(!/LibriVox/.test(await p.text()), 'sources show before Advanced is opened');
+    await p.tap(/^Back up every day$/);
+    await p.sees(/Saved .* · 1 kept/);
+    const saved = JSON.parse(await p.run('Object.values(window.__saved)[0]'));
+    no(saved.kind === 'backup' && !JSON.stringify(saved).includes('made-up'), 'the backup is not a backup, or holds a key');
+    await p.tap(/advanced settings/);
+    await p.sees(/LibriVox/);
+    await p.picture('settings-advanced');
+  },
+  'a backup that fails says so': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book/);
+    await p.run('window.__noDisk = true');
+    await p.tap(/^Settings$/);
+    await p.tap(/^Back up every day$/);
+    await p.sees(/disk full/);
+  },
+};
+
+let failed = 0;
+try {
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await wait(100);
+  await wait(200);
+  const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
+  const jobs = [['phone', 412, 900], ['window', 1200, 900]].flatMap(([size, w, h]) => Object.entries(checks).map(([name, check]) => async () => {
+    const p = await open(port, w, h);
+    const picture = p.picture;
+    p.picture = (n) => picture(`${size}-${n}`);
+    try {
+      await check(p);
+      no(!/Something went wrong/i.test(await p.text()), 'the crash page is up');
+      const errors = await p.run('window.__errors');
+      no(!errors.length, `errors in the page: ${errors.join(' | ')}`);
+      console.log(`ok      ${size}: ${name}`);
+    } catch (e) {
+      failed++;
+      console.log(`FAILED  ${size}: ${name}\n        ${e.message}`);
+      await p.picture(`FAILED-${name.replace(/\W+/g, '-')}`).catch(() => {});
+    }
+    p.close();
+  }));
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
+} finally {
+  browser.kill();
+  site.stop();
+  await wait(500);
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+}
+console.log(failed ? `${failed} failed` : 'every screen works');
+process.exit(failed ? 1 : 0);

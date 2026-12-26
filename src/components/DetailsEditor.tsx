@@ -15,8 +15,8 @@ import { usePlayer } from '../player/PlayerContext';
  * saved here is marked as the user's, so the automatic lookup leaves it alone. Mounted per opening,
  * so its fields start from the book as it is now.
  */
-export function DetailsEditor({ onClose, book, meta, onSaved }: {
-  onClose: () => void; book: TBTorrent; meta: BookMeta; onSaved: (all: Record<string, BookMeta>) => void;
+export function DetailsEditor({ onClose, onCover, book, meta, onSaved }: {
+  onClose: () => void; /** Opens the cover picker instead. */ onCover: () => void; book: TBTorrent; meta: BookMeta; onSaved: (all: Record<string, BookMeta>) => void;
 }) {
   const player = usePlayer();
   const { height } = useWindowDimensions();
@@ -122,6 +122,8 @@ export function DetailsEditor({ onClose, book, meta, onSaved }: {
         {meta.detailsSource === 'user' && !nameless ? (
           <Button kind="ghost" icon="refresh" label="Reset to automatic" onPress={reset} disabled={busy} />
         ) : null}
+
+        <Button kind="ghost" icon="image-outline" label="Change cover" onPress={onCover} disabled={busy} />
 
         <Text style={[T.label, { marginTop: 8 }]}>Fill in from a catalogue</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, height: 48 }}>

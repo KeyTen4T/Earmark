@@ -83,7 +83,7 @@ export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: (
   // One told before but past the spot stays saved, and shows again once the listener has finished it.
   const shown = useMemo(() => (story ? story.chapters.filter((c) => c.heard).reverse() : []), [story]);
   const nothing = !story ? null
-    : !story.hasKey && !shown.some(told) ? { icon: 'key-outline' as const, title: 'It needs an AI key', body: 'Add a free key in Settings → Recommendations → Personal picks.' }
+    : !story.hasKey && !shown.some(told) ? { icon: 'key-outline' as const, title: 'It needs an AI key', body: 'Add a free key in Settings → AI features.' }
       : !shown.length ? {
         icon: 'book-outline' as const, title: 'Nothing to tell yet',
         body: story.divided ? 'Each chapter appears here a little after you finish it.' : 'This book has no chapter marks, so it can’t be told chapter by chapter.',

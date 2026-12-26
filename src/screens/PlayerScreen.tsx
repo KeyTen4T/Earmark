@@ -55,6 +55,7 @@ import { buildProgress, serverState, type BuildProgress } from '../readalong/bui
 import { onSyncApplied } from '../sync';
 import { useLayout, isTV } from '../layout';
 import { outputMode } from '../surround';
+import { useHasAiKey } from '../use-ai-key';
 import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
 import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
@@ -159,6 +160,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const appInsets = useSafeAreaInsets();
   const bottomPad = 16 + Math.max(appInsets.bottom, !isTV && Platform.OS === 'android' ? 48 : 0);
   const { dialogWidth: width, wide, width: windowWidth } = useLayout(); // the player is a centred column on desktop
+  const aiOn = useHasAiKey();
   const [sheet, setSheet] = useState<null | 'chapters' | 'speed' | 'sleep' | 'hardcover' | 'menu' | 'cover' | 'details' | 'readalong' | 'quiz' | 'clips' | 'previously' | 'story' | 'who' | 'bedtime' | 'ask'>(null);
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
@@ -671,7 +673,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <>
           <View style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="Edit details or cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} />
                 <SnowCap inset={R.lg} h={12} seed={2} />
               </Tap>
@@ -697,7 +699,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           {headerRow(true)}
           <View style={{ alignItems: 'center', marginTop: shortPane ? 2 : 8, marginBottom: shortPane ? 8 : 18 }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="Edit details or cover" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={paneArt} radius={R.lg} />
                 <SnowCap inset={R.lg} h={12} seed={4} />
               </Tap>
@@ -812,22 +814,18 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle} book>
           <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Button kind="ghost" icon="play-back-circle-outline" label="Previously on…" onPress={() => setSheet('previously')} />
-            <Button kind="ghost" icon="git-commit-outline" label="The story so far" onPress={() => setSheet('story')} />
-            <Button kind="ghost" icon="chatbubble-ellipses-outline" label="Ask the book" onPress={() => setSheet('ask')} />
-            <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => setSheet('quiz')} />
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
             <Button kind="ghost" icon="checkmark-circle-outline" label="Mark as finished" onPress={() => { void markFinished(); }} />
-            <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => setSheet('details')} />
-            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => setSheet('cover')} />
+            {aiOn ? <Button kind="ghost" icon="sparkles" label="Ask the book" onPress={() => setSheet('ask')} /> : null}
+            <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => setSheet('details')} />
           </ScrollView>
         </Sheet>
-        {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
+        {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} onCover={() => setSheet('cover')} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
         {sheet === 'quiz' && <LiveQuiz onClose={() => setSheet(null)} book={p.book} meta={p.meta} />}
 
         {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
-        {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} />}
+        {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} onMore={setSheet} />}
         {sheet === 'story' && <StorySheet onClose={() => setSheet(null)} onJump={() => setSheet(null)} />}
         <BedtimeSheet visible={sheet === 'bedtime'} onClose={() => setSheet(null)} />
         {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}

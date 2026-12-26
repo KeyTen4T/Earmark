@@ -26,6 +26,8 @@ import { restoreEnding } from './src/ending-source';
 import { TBTorrent, chapterList, isReady, isStuck } from './src/torbox';
 import { streamLinks } from './src/player/stream-links';
 import { likelyBooks } from './src/player/likely';
+import { runAutoBackup } from './src/auto-backup-io';
+import { backupsStopped } from './src/auto-backup';
 import { placeIndex } from './src/progress-carry';
 import { keepSame } from './src/library-copy';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
@@ -515,6 +517,19 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // A new theme redraws everything below Shell (its state, the library and the open tab, stays), because
   // memoised cards would not redraw by themselves. The player's state lives above, in PlayerProvider.
   const themeKey = useThemeVersion();
+
+  // A backup a day, if that is on: a little after the start, when the app comes back, and hourly for a window left open.
+  useEffect(() => {
+    let told = false;
+    const run = () => { void runAutoBackup().then((s) => {
+      if (told || !backupsStopped(s, Date.now())) return;
+      told = true;
+      toast('Automatic backups have stopped working. See Settings → Backup.', 'err');
+    }); };
+    const first = setTimeout(run, 20_000), hourly = setInterval(run, 3_600_000);
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') run(); });
+    return () => { clearTimeout(first); clearInterval(hourly); sub.remove(); };
+  }, []);
 
   return (
     <View key={themeKey} style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>

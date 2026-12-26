@@ -1,4 +1,4 @@
-// "Catch me up": a short multiple-choice quiz on what the listener has already heard, each question
+// "Quiz me": a short multiple-choice quiz on what the listener has already heard, each question
 // with a recap for when it is missed. Pure: no react-native, expo or storage imports, so the Node
 // test runner covers it (test/quiz.test.ts). The platform glue is in quiz-source.ts.
 //

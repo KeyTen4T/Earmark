@@ -50,7 +50,7 @@ export async function fillStory(b: StoryBook, signal: AbortSignal, on: {
   start: (key: string) => void; done: (key: string, story: ChapterStory | null) => void; waiting: (yes: boolean) => void;
 }): Promise<void> {
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
+  if (!key) throw new Error('Add a free AI key in Settings → AI features first.');
   // Waiting happens per request: a long chapter takes several, and starting it over would hit the limit again.
   const ask = async (prompt: string, check: boolean) => {
     for (let waits = 0; ; waits++) {

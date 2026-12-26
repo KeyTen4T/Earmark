@@ -8,6 +8,7 @@ import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
+import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
@@ -145,6 +146,7 @@ function LibraryScreenView(props: {
   // The finished book outside TorBox whose cover is being changed: a synced meta record or a shelf entry.
   const [shelfCoverFor, setShelfCoverFor] = useState<{ hash: string; meta: BookMeta } | ReadElsewhere | null>(null);
   const [goneMenu, setGoneMenu] = useState<{ hash: string; meta: BookMeta } | null>(null);
+  const aiOn = useHasAiKey();
   const [coverFor, setCoverFor] = useState<TBTorrent | null>(null);
   const [editFor, setEditFor] = useState<TBTorrent | null>(null);
   const [quizFor, setQuizFor] = useState<TBTorrent | null>(null);
@@ -850,11 +852,9 @@ function LibraryScreenView(props: {
               <Button kind="ghost" icon="play-skip-back" label="Play from the beginning"
                 onPress={() => { const b = menu; setMenu(null); onOpen(b); player.open(b, m(b), { autoplay: true, chapter: 0 }); }} />
             )}
-            {isReady(menu) && (
-              <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const b = menu; setMenu(null); setQuizFor(b); }} />
+            {aiOn && isReady(menu) && (
+              <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const b = menu; setMenu(null); setQuizFor(b); }} />
             )}
-            <Button kind="ghost" icon="create-outline" label="Edit details" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
-            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const b = menu; setMenu(null); setCoverFor(b); }} />
             {isReady(menu) && !!menu.hash && progress[menu.id] && !progress[menu.id].finished && !aside(menu) && (
               <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
                 onPress={() => { const b = menu; setMenu(null); void putBack(b); }} />
@@ -897,6 +897,7 @@ function LibraryScreenView(props: {
               <Button kind="ghost" icon="cloud-download-outline" label={`Download · ${formatBytes(menuBytes)}`}
                 onPress={() => { const b = menu; setMenu(null); void queueBook(b).then(() => toast(startedText(b.hash, 'Download started'))).catch((e: any) => toast(e?.message ?? 'Could not download', 'err')); }} />
             ))}
+            <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
             {isHidden(menu) ? (
               <Button kind="ghost" icon="eye-outline" label="Move back to library"
                 onPress={() => { const b = menu; setMenu(null); setBookHidden(b, false); toast('Moved back to library'); }} />
@@ -918,7 +919,7 @@ function LibraryScreenView(props: {
         {elsewhereMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · not in your ${debridName()} library, so there is nothing to play.`}</Text>
-            <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} />
+            {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
@@ -930,8 +931,8 @@ function LibraryScreenView(props: {
         {goneMenu && (
           <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · not in your {debridName()} library, so there is nothing to play.</Text>
-            {goneMenu.meta.title ? (
-              <Button kind="ghost" icon="school-outline" label="Catch me up" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
+            {aiOn && goneMenu.meta.title ? (
+              <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
             ) : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
@@ -943,7 +944,7 @@ function LibraryScreenView(props: {
       {dateFor && <MarkReadSheet visible book={dateFor.book} edit={dateFor.edit} onClose={() => setDateFor(null)} />}
       {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
       {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
-      {editFor && <DetailsEditor onClose={() => setEditFor(null)} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
+      {editFor && <DetailsEditor onClose={() => setEditFor(null)} onCover={() => { const b = editFor; setEditFor(null); setCoverFor(b); }} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
       {shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}
       {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
       {yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}

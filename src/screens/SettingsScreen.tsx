@@ -40,7 +40,9 @@ import { ListeningStatsSheet } from './ListeningStats';
 import { debridName } from '../debrid';
 
 /** A section to show, for a link from another screen. A new object each time, so the same one can be asked for again. */
-export type SettingsJump = { to: 'Sources' | 'Recommendations' };
+import { canAutoBackup, getAutoBackup, onAutoBackup, startAutoBackup, stopAutoBackup } from '../auto-backup-io';
+
+export type SettingsJump = { to: 'Sources' | 'Connections' };
 
 function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
   jump?: SettingsJump | null;
@@ -72,6 +74,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   const [hcUser, setHcUser] = useState<HcUser | null>(null);
   const [hcOpen, setHcOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const page = useRef<ScrollView>(null);
   const tops = useRef<Partial<Record<SettingsJump['to'], number>>>({});
   const wanted = useRef<SettingsJump['to'] | null>(null);
@@ -84,6 +87,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   const onTop = (section: SettingsJump['to']) => (at: number) => { tops.current[section] = at; if (wanted.current === section) setTimeout(goThere, 50); };
   useEffect(() => {
     if (!jump) return;
+    if (jump.to === 'Sources') setAdvanced(true); // they are in there
     wanted.current = jump.to;
     const id = setTimeout(goThere, 300); // once the page is on screen again
     return () => clearTimeout(id);
@@ -94,7 +98,9 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => getSyncStatus());
   useEffect(() => subscribeSyncStatus(setSyncStatus), []);
   const [importData, setImportData] = useState<ImportFile | null>(null);
-  const [backupBusy, setBackupBusy] = useState<null | 'export' | 'setup' | 'merge' | 'replace'>(null);
+  const [backupBusy, setBackupBusy] = useState<null | 'export' | 'setup' | 'merge' | 'replace' | 'auto'>(null);
+  const [auto, setAuto] = useState(getAutoBackup);
+  useEffect(() => onAutoBackup(setAuto), []);
   const [downloads, setDownloads] = useState<Downloads>(() => getDownloads());
   useEffect(() => subscribeDownloads(setDownloads), []);
   const [checking, setChecking] = useState(false);
@@ -216,6 +222,16 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     onSignOut();
   };
 
+  const setAutoOn = async (on: boolean) => {
+    if (backupBusy) return;
+    setBackupBusy('auto');
+    try {
+      if (!on) await stopAutoBackup();
+      else if (await startAutoBackup()) toast('First backup saved');
+    } catch (e: any) { toast(e?.message ?? 'Could not save a backup there', 'err'); }
+    finally { setBackupBusy(null); }
+  };
+
   const exportData = async () => {
     if (backupBusy) return;
     setBackupBusy('export');
@@ -308,10 +324,6 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <Animated.ScrollView ref={page} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: bottomPad + 24, paddingHorizontal: 20, maxWidth: 720 }}>
         <HeroHeader y={y} label="Make it yours" title="Settings" style={{ marginBottom: 22 }} />
 
-        <Section title="Look">
-          <ThemePicker />
-        </Section>
-
         <Section title="Playback">
           <View style={{ padding: 14, gap: 10 }}>
             <Text style={T.body}>Skip back</Text>
@@ -373,24 +385,15 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           </Section>
         )}
 
+        <Section title="Look">
+          <ThemePicker />
+        </Section>
+
         <Section title="Listening">
-          <Row last onPress={() => setStatsOpen(true)}
+          <Row onPress={() => setStatsOpen(true)}
             left={<Badge icon="stats-chart" color={C.accent} />}
             title="Listening stats"
             sub="Time listened this week and this year, streaks and top books"
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
-        <Section title="Tracking">
-          <Row onPress={() => setHcOpen(true)}
-            left={<Badge icon="bookmarks" color={C.hc} />}
-            title="Hardcover"
-            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row onPress={() => setHistoryOpen(true)}
-            left={<Badge icon="time-outline" color={C.hc} />}
-            title="Import reading history"
-            sub="Books you finished elsewhere, for the Finished shelf"
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
           <Row last onPress={() => setNarratorsOpen(true)}
             left={<Badge icon="heart" color="#FF6B6B" />}
@@ -399,7 +402,17 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
-        <Section title="Sync">
+        <Section title="Connections" onTop={onTop('Connections')}>
+          <Row onPress={() => setAiOpen(true)}
+            left={<Badge icon="sparkles" color="#2BB673" />}
+            title="AI features"
+            sub={aiProvider ? `On, with ${providerName(aiProvider)}` : 'Recaps, answers and quizzes, with a free key of your own'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row onPress={() => setHcOpen(true)}
+            left={<Badge icon="bookmarks" color={C.hc} />}
+            title="Hardcover"
+            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
           <Row last onPress={() => setSyncOpen(true)}
             left={<Badge icon="sync-outline" color="#3D7BFF" />}
             title="Sync between devices"
@@ -410,6 +423,71 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
+        <Section title="Backup">
+          {isTV ? (
+            <Text style={[T.body, { padding: 14 }]}>Backups are made from the phone or desktop app.</Text>
+          ) : (
+            <>
+              {canAutoBackup() ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderBottomWidth: 1, borderBottomColor: C.line }}>
+                  <Badge icon="shield-checkmark-outline" color="#4ADE80" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={T.title}>Back up every day</Text>
+                    <Text style={[T.small, { marginTop: 2 }, auto.error ? { color: C.danger } : null]}>
+                      {auto.error ? `The last one failed: ${auto.error}`
+                        : auto.on && auto.at ? `Saved ${relativeTime(auto.at)} · ${auto.files.length} kept`
+                          : `Keeps a week, and one for each of three months, in ${Platform.OS === 'web' ? 'Documents/Earmark backups' : 'a folder you pick'}`}
+                    </Text>
+                  </View>
+                  {backupBusy === 'auto' ? <ActivityIndicator color={C.accent} /> : (
+                    <FocusSwitch value={auto.on} onValueChange={(v) => { void setAutoOn(v); }} accessibilityLabel="Back up every day"
+                      trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
+                      {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
+                  )}
+                </View>
+              ) : null}
+              <Row onPress={exportData}
+                left={<Badge icon="download-outline" color="#4ADE80" />}
+                title="Export data"
+                sub="Save progress, ratings, sources and settings to a file"
+                right={backupBusy === 'export' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+              <Row last onPress={pickImport}
+                left={<Badge icon="cloud-upload-outline" color="#4ADE80" />}
+                title="Restore or import"
+                sub="From a backup or a setup file"
+                right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+            </>
+          )}
+        </Section>
+        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
+
+        <Section title="App">
+          <Row onPress={checkUpdates}
+            left={<Badge icon="cloud-download-outline" color={C.accent} />}
+            title="Check for updates"
+            sub={checking ? 'Checking…' : known ? `${known.version} available` : `Earmark ${app.expo.version}`}
+            right={checking ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          {installState.phase !== 'idle' && (
+            <UpdateStatus install={installState} release={known}
+              onRetry={() => { if (known) startUpdate(known); }}
+              onCancel={cancelUpdate}
+              onRestart={() => {
+                if (player.isPlaying()) player.toggle(); // pausing saves the spot
+                setTimeout(restartToUpdate, 500);
+              }}
+              onOpenPage={() => { if (known) void Linking.openURL(known.pageUrl); }} />
+          )}
+          <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
+        </Section>
+
+        <Section title="Advanced">
+          <Row last onPress={() => setAdvanced((v) => !v)}
+            left={<Badge icon="construct-outline" color={C.sub} />}
+            title={advanced ? 'Hide advanced settings' : 'Show advanced settings'}
+            sub="Sources, read-along and importing from elsewhere"
+            right={<Ionicons name={advanced ? 'chevron-up' : 'chevron-down'} size={18} color={C.faint} />} />
+        </Section>
+        {advanced ? (<>
         <Section title="Sources" onTop={onTop('Sources')} action={<Tap onPress={() => setFormatOpen(true)}><Text style={{ color: C.accent, fontWeight: '700' }}>Format guide</Text></Tap>}>
           {all.map((s, i) => {
             const on = !disabled.includes(s.id);
@@ -435,14 +513,6 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           <Button kind="ghost" label="Paste" icon="clipboard-outline" onPress={() => setImportMode('paste')} style={{ flex: 1 }} />
         </View>
 
-        <Section title="Recommendations" onTop={onTop('Recommendations')}>
-          <Row last onPress={() => setAiOpen(true)}
-            left={<Badge icon="sparkles" color="#2BB673" />}
-            title="Personal picks"
-            sub={aiProvider ? `Using ${providerName(aiProvider)} for Surprise me` : 'Add a Gemini, Groq or Grok key'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-        </Section>
-
         <Section title="Read-along">
           <Row onPress={() => setRaOpen(true)}
             left={<Badge icon="book-outline" color="#E08D3C" />}
@@ -458,52 +528,22 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
-        <Section title="Backup">
-          {isTV ? (
-            <Text style={[T.body, { padding: 14 }]}>Backups are made from the phone or desktop app.</Text>
-          ) : (
-            <>
-              <Row onPress={exportData}
-                left={<Badge icon="download-outline" color="#4ADE80" />}
-                title="Export data"
-                sub="Save progress, ratings, sources and settings to a file"
-                right={backupBusy === 'export' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-              <Row onPress={shareSetup}
-                left={<Badge icon="share-social-outline" color="#4ADE80" />}
-                title="Share my setup"
-                sub="A file with your sources and search address, for another person"
-                right={backupBusy === 'setup' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-              <Row last onPress={pickImport}
-                left={<Badge icon="cloud-upload-outline" color="#4ADE80" />}
-                title="Import data"
-                sub="Restore from a backup or setup file"
-                right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-            </>
-          )}
-        </Section>
-        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
-
-        <Section title="Account">
-          <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
+        <Section title="Other">
+          <Row last={isTV} onPress={() => setHistoryOpen(true)}
+            left={<Badge icon="time-outline" color={C.hc} />}
+            title="Import reading history"
+            sub="Books you finished elsewhere, for the Finished shelf"
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          {!isTV ? (
+            <Row last onPress={shareSetup}
+              left={<Badge icon="share-social-outline" color="#4ADE80" />}
+              title="Share my setup"
+              sub="A file with your sources and search address, for another person"
+              right={backupBusy === 'setup' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          ) : null}
         </Section>
 
-        <Section title="Updates">
-          <Row last={installState.phase === 'idle'} onPress={checkUpdates}
-            left={<Badge icon="cloud-download-outline" color={C.accent} />}
-            title="Check for updates"
-            sub={checking ? 'Checking…' : known ? `${known.version} available` : `Earmark ${app.expo.version}`}
-            right={checking ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          {installState.phase !== 'idle' && (
-            <UpdateStatus install={installState} release={known}
-              onRetry={() => { if (known) startUpdate(known); }}
-              onCancel={cancelUpdate}
-              onRestart={() => {
-                if (player.isPlaying()) player.toggle(); // pausing saves the spot
-                setTimeout(restartToUpdate, 500);
-              }}
-              onOpenPage={() => { if (known) void Linking.openURL(known.pageUrl); }} />
-          )}
-        </Section>
+        </>) : null}
 
         <Text style={[T.small, { textAlign: 'center', marginTop: 8 }]}>Earmark {app.expo.version} · streams from your own {debridName()} account</Text>
       </Animated.ScrollView>
@@ -549,7 +589,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <EbookSearchSheet visible={ebookOpen} onClose={() => setEbookOpen(false)} onChanged={reloadEbookUrl} />
       <NarratorsSheet visible={narratorsOpen} onClose={() => setNarratorsOpen(false)} narrators={narrators} onNarrators={onNarrators} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={books} meta={meta} />
-      <ImportBackupSheet visible={!!importData} file={importData} busy={backupBusy} onClose={() => setImportData(null)} onMerge={() => applyImport('merge')} onReplace={() => applyImport('replace')} onAdd={addSetup} />
+      <ImportBackupSheet visible={!!importData} file={importData} busy={backupBusy === 'auto' ? null : backupBusy} onClose={() => setImportData(null)} onMerge={() => applyImport('merge')} onReplace={() => applyImport('replace')} onAdd={addSetup} />
     </View>
   );
 }
@@ -614,16 +654,18 @@ function AiKeySheet({ visible, onClose, provider, onProvider }: { visible: boole
     finally { setBusy(false); }
   };
   return (
-    <Sheet visible={visible} onClose={onClose} title="Personal picks">
+    <Sheet visible={visible} onClose={onClose} title="AI features">
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
         {provider ? (
           <>
-            <Text style={T.body}>Surprise me uses <Text style={{ color: C.text, fontWeight: '700' }}>{providerName(provider)}</Text> to choose a book from the charts based on what you’ve listened to. Each time, the titles, authors and progress of the books in your library and your Want to listen list are sent to {providerName(provider)}.</Text>
-            <Button kind="danger" icon="unlink-outline" label="Remove key" onPress={async () => { await setAiKey(null); onProvider(null); toast('Key removed. Surprise me is random again.'); onClose(); }} />
+            <Text style={T.body}>Using <Text style={{ color: C.text, fontWeight: '700' }}>{providerName(provider)}</Text> for Ask the book (in the player’s ⋯ menu), recaps, quizzes and Surprise me.</Text>
+            <Text style={T.small}>When you use one, {providerName(provider)} is sent short parts of the book, up to your spot. Surprise me sends the titles, authors and progress of your library and Want to listen list.</Text>
+            <Button kind="danger" icon="unlink-outline" label="Remove key" onPress={async () => { await setAiKey(null); onProvider(null); toast('Key removed. The AI features are off.'); onClose(); }} />
           </>
         ) : (
           <>
-            <Text style={T.body}>Paste an API key from Gemini, Groq or Grok and Surprise me will choose books based on your listening history instead of at random. The key is stored only on this device. Using it sends the titles, authors and progress of your library to that service.</Text>
+            <Text style={T.body}>With a free key of your own you can ask the book questions, get recaps and quizzes that never go past your spot, and have Surprise me choose from what you’ve listened to.</Text>
+            <Text style={T.small}>The key is stored only on this device. Using these sends short parts of the book you’re in, or for Surprise me the titles, authors and progress of your library, to that service.</Text>
             <Input value={key} onChangeText={setKey} placeholder="Gemini, Groq (gsk_…) or Grok (xai-…) key" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="AI API key"
               style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
             <Button label="Connect" icon="link" onPress={connect} loading={busy} disabled={!key.trim()} />

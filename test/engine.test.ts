@@ -470,3 +470,5 @@ import './finish-place.test.ts';
 import './silent-failures.test.ts';
 // Work done ahead of a tap or in small pieces, so the app answers sooner.
 import './speed.test.ts';
+// A backup file a day.
+import './auto-backup.test.ts';

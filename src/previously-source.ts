@@ -23,7 +23,7 @@ export async function createPreviously(book: TBTorrent, target: TextTarget, live
   const id = `${book.id}|${live.fileId}`;
   if (last?.id === id && Math.abs(last.position - live.position) < SAME_SPOT) return last.recap;
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
+  if (!key) throw new Error('Add a free AI key in Settings → AI features first.');
   const recap = await makePreviously(target, await heardText(book), async (prompt, check) => (
     await askJson(key, prompt, undefined, check ? 0 : 0.3, 'low', check)
   ).out);

@@ -41,7 +41,7 @@ const FRESH = 60;
 
 async function asker() {
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
+  if (!key) throw new Error('Add a free AI key in Settings → AI features first.');
   return async (prompt: string, check: boolean) => (await askJson(key, prompt, undefined, check ? 0 : 0.2, 'low', check)).out;
 }
 

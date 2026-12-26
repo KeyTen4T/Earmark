@@ -150,7 +150,7 @@ export function QuizSheet(props: { onClose: () => void } & (
       if (!hasKey) {
         return (
           <Empty icon="key-outline" title="Needs a free AI key"
-            body="Add a Gemini or Groq key in Settings → Recommendations → Personal picks. Both have a free plan." />
+            body="Add a Gemini or Groq key in Settings → AI features. Both have a free plan." />
         );
       }
       return (
@@ -307,7 +307,7 @@ export function QuizSheet(props: { onClose: () => void } & (
   };
 
   return (
-    <Sheet visible onClose={onClose} title="Catch me up">
+    <Sheet visible onClose={onClose} title="Quiz me">
       <ScrollView style={{ maxHeight: height * 0.68 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12, gap: 12 }}>
         {body()}
       </ScrollView>

@@ -37,7 +37,7 @@ export async function askBook(b: AskBook, question: string): Promise<Answer> {
   const hit = answers.get(id);
   if (hit && hit.to <= b.range.to && b.range.to - hit.to < FRESH) return hit.answer;
   const key = await getAiKey();
-  if (!key) throw new Error('Add a free AI key in Settings → Personal picks first.');
+  if (!key) throw new Error('Add a free AI key in Settings → AI features first.');
   const answer = await makeAnswer(b.target, b.text.paragraphs, b.range, question,
     async (prompt, check) => (await askJson(key, prompt, undefined, check ? 0 : 0.2, 'low', check)).out);
   if (answer.kind === 'unknown' || answer.checked) answers.set(id, { to: b.range.to, answer });
