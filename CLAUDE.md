@@ -39,7 +39,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 
 **Not yet seen for real**
 - 1.3.47's fixes, Wi-Fi-only downloads and saving to a folder on a real phone or TV (installed on the phone, not tried), and
-  its desktop app updating itself from Electron 38. The read-along server's fixes need an update of the running server.
+  its desktop app updating itself from Electron 38.
 - The story so far and undo jump on a TV. Picking a finish date on a phone, a TV or a real Hardcover account.
 - A book put back under Want to listen syncing between two real devices (1.3.32).
 - The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one), and the timer's fade and

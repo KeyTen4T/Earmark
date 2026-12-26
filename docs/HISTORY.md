@@ -29,7 +29,7 @@ in the private `KeyTen4T/Earmark-private`.
     build; and a build started while another was being checked was forgotten (`changePendingJobs`).
   - "Save files to a folder": names count bytes (`MAX_BYTES`), as a long Japanese title was refused; and a failed save
     removes only its own files. The second was a precaution, not seen.
-  - Server (needs an update of the running one): a tool that ended without a result left the job "running" for good and
+  - Server: a tool that ended without a result left the job "running" for good and
     blocked that book; the tool's own error was replaced by the last line of its log; a clean stop failed the build
     instead of queueing it again; a silent connection is dropped after 60 s.
 - **1.3.47: five more bugs, Wi-Fi-only downloads, saving a book's files** (25 Dec). Each bug was made to happen in
@@ -792,8 +792,9 @@ in the private `KeyTen4T/Earmark-private`.
 - **Read-along server**: `tools/readalong/server/` runs on the user's own server behind a reverse
   proxy; its address and deployment details are in `private/`. To update the tool there, copy the
   changed files from `tools/readalong/` (`readalong.py`, `server/server.py`, `server/gist.py`) over
-  the server's copies and rebuild the container (`docker compose -f server/docker-compose.yml up -d
-  --build`). A Claude session must never see the server's secrets.
+  the server's copies and rebuild the container (`sudo docker compose -f server/docker-compose.yml up -d
+  --build`; without `sudo` it cannot read the env file). A restart starts a running build over: check `running` in
+  `/readalong/v1/health` first. The fixes of 1.3.47 went live there on 25 Dec; the version it reports is still 1.1.0. A Claude session must never see the server's secrets.
 - **The desktop PC** was brought up to date on 22 Dec (1.3.25 installed, source re-cloned). Its old
   checkout is kept beside the new one and must never be pushed: it holds the private history. Still unchecked in the desktop app since 1.3.1: the
   grid filling the window, Escape closing dialogs then the player, the player bar's speed / sleep /
