@@ -7,9 +7,10 @@ This file loads on every call: keep it short. Per-release detail goes in `docs/H
 the feature you are changing instead of reading it whole. Read `tools/readalong/STATUS.md` only for
 read-along work.
 
-## Now (25 Dec 2026)
+## Now (26 Dec 2026)
 
-- **Current release: 1.3.51** (versionCode 60): a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
+- **Current release: 1.3.52** (versionCode 61): 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
+  have one entry per book, `src/book-store.ts`). 1.3.51: a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
   1.3.50: other debrid services (`src/debrid/`) and a faster start of the app and of
   playback, streamed or downloaded. 1.3.49: sources are kept off the home network, with a switch for one hosted there
   (`src/scrapers/home-network.ts`). 1.3.48: 38 fixes from a scan by opencode. 1.3.47: fixes from two checks for bugs and security, downloads on Wi-Fi only
@@ -41,6 +42,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- 1.3.52 on a phone or TV: the storage change on a real library, the options button on TV shelves, TalkBack, large text (tried in a browser only). Its desktop app was only started, up to the sign-in page.
 - 1.3.51's sync fix on a phone, a TV or the desktop app (tried in a browser against a fake gist).
 - 1.3.50 on a TV or the desktop app, and any service but TorBox with a real account (the user tried it on the phone: "works well").
 - 1.3.49's block and switch on a phone or TV, and the switch with a real source at home.

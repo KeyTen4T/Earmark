@@ -12,7 +12,7 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.51** (25 Dec): the entry below.
-- **Not released yet: safer storage and less background work** (26 Dec), from an optimisation scan by opencode.
+- **1.3.52, too: safer storage and less background work** (26 Dec), from an optimisation scan by opencode.
   - A failed read no longer counts as an empty value: a queued change started from one is not saved (`setJSON` in
     `src/storage.ts`), and sync stops instead of sending the missing records as removed. Before, an unreadable downloads list
     deleted every download at the next start; now the folders are kept (`downloads_stray`) and go back on the list when their book is in the library.
@@ -24,7 +24,7 @@ in the private `KeyTen4T/Earmark-private`.
   - The read-along tool saves its transcripts every 10 pieces and sorts anchors in n log n. The server still runs the old tool.
   - Tried in a browser with a made-up account (the split, the text, a failing read, the player and car mode). Not on a phone, a TV
     or the desktop app; the downloads part only by its pure tests.
-- **Not released yet: 16 interface fixes** (26 Dec), from a scan by Claude (screens) and opencode (code), all picked by the user.
+- **1.3.52: 16 interface fixes** (26 Dec), from a scan by Claude (screens) and opencode (code), all picked by the user.
   - Marking a book finished keeps its place, so taking the mark off brings it back (`src/finish-place.ts`). A book of several files that
     stands in its last one starts over, because older versions moved every book marked by hand there. The Library's menu asks first, as do
     "Remove from shelf", "Remove download" and "Remove source".
