@@ -1,7 +1,7 @@
 // Desktop shell for Earmark: shows the app's web build. Wide windows get the sidebar layout,
 // narrow ones the phone layout.
 // The web build is copied into ./web by `npm run desktop:build` in the project root.
-const { app, BrowserWindow, protocol, net, shell, ipcMain, safeStorage, session } = require('electron');
+const { app, BrowserWindow, screen, protocol, net, shell, ipcMain, safeStorage, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -10,6 +10,9 @@ const readalong = require('./readalong');
 const { redirectGuard } = require('./home-network');
 const { createUpdater, installKind } = require('./updater');
 const { createSecrets } = require('./secrets');
+
+// In a Flatpak the launcher has another name, and the window needs it to get its icon.
+if (process.env.FLATPAK_ID) app.setDesktopName?.(`${process.env.FLATPAK_ID}.desktop`);
 
 const WEB_ROOT = path.join(__dirname, 'web');
 const ORIGIN = 'app://earmark';
@@ -156,8 +159,10 @@ ipcMain.handle('update:restart', () => {
 });
 
 function createWindow() {
+  // No bigger than the screen, and able to get as narrow as one: Linux phones run this too.
+  const room = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 400, minHeight: 640,
+    width: Math.min(1280, room.width), height: Math.min(860, room.height), minWidth: 320, minHeight: 320,
     backgroundColor: '#12100D', title: 'Earmark', autoHideMenuBar: true,
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: {

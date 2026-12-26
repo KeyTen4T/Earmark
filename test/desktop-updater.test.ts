@@ -43,7 +43,8 @@ test('desktop updater: only an installed copy that can be replaced updates itsel
 
 test('desktop updater: the file must be newer, ours, and have a checksum', () => {
   assert.ok(isNewer('1.3.10', '1.3.9') && !isNewer('1.3.9', '1.3.9') && !isNewer('1.2.99', '1.3.0') && !isNewer('junk', '1.0.0'));
-  assert.equal(pickAsset(release(), 'deb', '1.0.0').name, 'earmark-desktop_2.0.0_amd64.deb');
+  assert.equal(pickAsset(release(), 'deb', '1.0.0', 'x64').name, 'earmark-desktop_2.0.0_amd64.deb');
+  assert.throws(() => pickAsset(release(), 'deb', '1.0.0', 'arm64'), /no file/, 'a phone never gets the computer’s package');
   assert.throws(() => pickAsset(release(), 'deb', '2.0.0'), /already the latest/);
   assert.throws(() => pickAsset(release({ prerelease: true }), 'deb', '1.0.0'), /not a usable/);
   assert.throws(() => pickAsset(release({ assets: [] }), 'deb', '1.0.0'), /no file/);

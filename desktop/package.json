@@ -1,7 +1,7 @@
 {
   "name": "earmark-desktop",
   "productName": "Earmark",
-  "version": "1.3.53",
+  "version": "1.3.54",
   "description": "TorBox audiobook player",
   "author": "KeyTen4T <KeyTen4T@users.noreply.github.com>",
   "homepage": "https://torbox.app",
@@ -9,7 +9,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --linux deb AppImage"
+    "dist": "electron-builder --linux deb AppImage",
+    "dist:phone": "electron-builder --linux deb --arm64 --config.linux.executableArgs=--enable-wayland-ime --config.linux.executableArgs=--wayland-text-input-version=3"
   },
   "devDependencies": {
     "electron": "^45.8.2",

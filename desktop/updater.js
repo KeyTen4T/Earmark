@@ -30,11 +30,11 @@ function isNewer(a, b) {
 }
 
 /** The file to install from a GitHub release. Throws with a message for the user. */
-function pickAsset(release, kind, current) {
+function pickAsset(release, kind, current, arch = process.arch) {
   if (!release || release.draft || release.prerelease || !parts(release.tag_name)) throw new Error('The latest GitHub release is not a usable version.');
   const version = parts(release.tag_name).join('.');
   if (!isNewer(version, current)) throw new Error(`Earmark ${current} is already the latest version.`);
-  const name = kind === 'deb' ? `earmark-desktop_${version}_amd64.deb` : `Earmark-${version}.AppImage`;
+  const name = kind === 'deb' ? `earmark-desktop_${version}_${arch === 'arm64' ? 'arm64' : 'amd64'}.deb` : `Earmark-${version}${arch === 'arm64' ? '-arm64' : ''}.AppImage`;
   const a = (Array.isArray(release.assets) ? release.assets : []).find((x) => x?.name === name);
   if (!a || typeof a.browser_download_url !== 'string' || !a.browser_download_url.startsWith(DOWNLOADS)) throw new Error(`Release ${version} has no file for this computer.`);
   const sha = /^sha256:([0-9a-f]{64})$/.exec(a.digest ?? '');

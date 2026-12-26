@@ -78,7 +78,7 @@ export function parseRelease(json: unknown): Release | null {
     pageUrl: r.html_url,
     apkUrl: urlFor('.apk'),
     apkSize,
-    debUrl: urlFor('.deb'),
+    debUrl: urlFor('_amd64.deb'),
     appImageUrl: urlFor('.appimage'),
   };
 }

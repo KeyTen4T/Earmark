@@ -1,0 +1,53 @@
+# Builds the Linux phone packages on an ARM computer and starts both on a phone-sized screen. A release takes its
+# files from here (the "linux-phone" download of the run), so what is published is what was tried.
+name: Linux phone
+
+on:
+  push:
+    branches: [main, 'release/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: npm run desktop:build
+      - run: npm --prefix desktop run dist:phone
+      - run: sudo apt-get update && sudo apt-get install -y flatpak xvfb dbus-x11
+      - name: Flatpak
+        run: tools/build/flatpak.sh aarch64 desktop/dist/linux-arm64-unpacked "desktop/dist/Earmark-$(node -p "require('./package.json').version")-arm64.flatpak"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-phone
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.deb
+            desktop/dist/*.flatpak
+      - name: Start the .deb
+        run: |
+          sudo apt-get install -y ./desktop/dist/*_arm64.deb
+          grep Exec /usr/share/applications/earmark-desktop.desktop
+          EARMARK_SHOT=$PWD/deb.png timeout 90 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' /opt/Earmark/earmark-desktop | tee deb.txt
+          test -s deb.png
+      - name: Start the Flatpak
+        run: |
+          flatpak --user install -y --noninteractive flathub org.freedesktop.Platform//25.08 > /dev/null
+          flatpak --user install -y --noninteractive desktop/dist/*.flatpak
+          mkdir -p ~/Documents
+          timeout 120 dbus-run-session xvfb-run -a -s '-screen 0 360x720x24' flatpak run --env=EARMARK_SHOT=$HOME/Documents/flatpak.png app.earmark.audiobooks | tee flatpak.txt
+          mv ~/Documents/flatpak.png . && test -s flatpak.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: '*.png'
