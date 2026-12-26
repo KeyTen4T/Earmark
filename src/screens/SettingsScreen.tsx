@@ -11,6 +11,7 @@ import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from 
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
 import { backupSummary, setupSummary, type ImportFile } from '../backup';
 import { usePlayer } from '../player/PlayerContext';
+import { homePermit, homeServer, permittedHome, setHomePermits } from '../scrapers/home-network';
 import { SourceEditor } from '../components/SourceEditor';
 import { AiProvider, providerFor, providerName, pickModel, cleanKey } from '../recommend';
 import {
@@ -18,8 +19,7 @@ import {
   loadReadalongServerUrl, saveReadalongServerUrl, getReadalongServerToken,
   setReadalongServerToken, clearReadalongServer,
   loadEbookSearchUrl, saveEbookSearchUrl,
-  saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere,
-} from '../storage';
+  saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere, saveHomePermit } from '../storage';
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
@@ -138,9 +138,27 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
     finally { setBusy(false); }
   };
 
+  // Lets a source use its own server at home, or stops it. Only ever from the switch, for the definition on screen.
+  const [homePermits, setPermits] = useState(0); // bumped so the editor reads the new permission
+  const allowHome = async (def: ScraperDef, allow: boolean) => {
+    const server = homeServer(def);
+    if (allow && !(await confirmAction('Allow this source on your home network?',
+      `“${def.name}” will be able to send requests to ${server}. Earmark can’t check what those requests do there.\n\n`
+      + 'Only allow a source you host or wrote yourself. A harmful one could change settings or read data on that server.\n\n'
+      + 'The rest of your home network stays blocked, and this turns off if an import changes the source.', 'Allow'))) return;
+    setHomePermits(await saveHomePermit(def.id, allow ? homePermit(def) : null));
+    setPermits((n) => n + 1);
+  };
+
   // Saving replaces the source that was opened (even if its id was edited); a new one is appended.
   const saveSource = (def: ScraperDef) => {
     if (!editing) return;
+    // The user's own edit keeps the permission while the source stays on the same server.
+    const home = editing.isNew ? null : permittedHome(editing.source);
+    if (home) {
+      const keep = def.id === editing.source.id && homeServer(def) === home;
+      void saveHomePermit(editing.source.id, keep ? homePermit(def) : null).then((all) => { setHomePermits(all); setPermits((n) => n + 1); });
+    }
     const i = editing.isNew ? -1 : userScrapers.findIndex((s) => s.id === editing.source.id);
     onScrapers(i >= 0 ? userScrapers.map((s, j) => (j === i ? def : s)) : [...userScrapers, def]);
     if (!editing.isNew && def.id !== editing.source.id) onDisabled(disabled.map((d) => (d === editing.source.id ? def.id : d)));
@@ -472,9 +490,9 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
       {editing && (
         <SourceEditor source={editing.source} isNew={editing.isNew} readOnly={builtinIds.has(editing.source.id) && !editing.isNew}
           takenIds={all.map((x) => x.id).filter((id) => editing.isNew || id !== editing.source.id)}
-          onClose={() => setEditing(null)} onSave={saveSource} onDuplicate={duplicateSource}
+          onClose={() => setEditing(null)} onSave={saveSource} homeAllowed={homePermits >= 0 && !!permittedHome(editing.source)} onAllowHome={allowHome} onDuplicate={duplicateSource}
           onRemove={editing.isNew || builtinIds.has(editing.source.id) ? undefined : () => {
-            onScrapers(userScrapers.filter((x) => x.id !== editing.source.id)); setEditing(null); toast('Source removed');
+            onScrapers(userScrapers.filter((x) => x.id !== editing.source.id)); void saveHomePermit(editing.source.id, null).then(setHomePermits); setEditing(null); toast('Source removed');
           }} />
       )}
 

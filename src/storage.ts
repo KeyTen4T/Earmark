@@ -853,6 +853,14 @@ export const saveLastVersion = (version: string) => setJSON('last_version', vers
 // ---- Scrapers ----
 export const loadUserScrapers = () => getJSON<ScraperDef[]>('scrapers', []);
 export const saveUserScrapers = (s: ScraperDef[]) => setJSON('scrapers', s);
+/** Sources allowed to use their own server at home (`homePermit`). Device-local: never synced, shared or backed up. */
+export const loadHomePermits = () => getJSON<Record<string, string>>('sources_home', {});
+export const saveHomePermit = (id: string, permit: string | null) => serial(async () => {
+  const all = { ...await loadHomePermits() };
+  if (permit) all[id] = permit; else delete all[id];
+  await setJSON('sources_home', all);
+  return all;
+});
 export const loadDisabled = () => getJSON<string[]>('scrapers_disabled', []);
 export const saveDisabled = (ids: string[]) => setJSON('scrapers_disabled', ids);
 

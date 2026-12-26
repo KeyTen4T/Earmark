@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, Modal, Share } from 'react-native';
+import { View, Text, ScrollView, Modal, Platform, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
-import { Tap, Button, IconButton, toast, useKeyboardHeight, Input } from './ui';
+import { Tap, Button, IconButton, toast, useKeyboardHeight, Input, FocusSwitch } from './ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import { runSearch, ScraperDef, SearchResult, SearchTrace } from '../scrapers/engine';
+import { homeServer } from '../scrapers/home-network';
 import { parseScrapers } from '../scrapers/importer';
 
 type TestRun = { busy: boolean; error?: string; trace?: SearchTrace; results?: SearchResult[] };
@@ -15,11 +16,13 @@ type TestRun = { busy: boolean; error?: string; trace?: SearchTrace; results?: S
  * Full-screen workbench for one source: edit its JSON, test a search against the edited
  * version without saving, then save, duplicate, share or remove it.
  */
-export function SourceEditor({ source, readOnly, isNew, takenIds, onClose, onSave, onDuplicate, onRemove }: {
+export function SourceEditor({ source, readOnly, isNew, takenIds, homeAllowed, onAllowHome, onClose, onSave, onDuplicate, onRemove }: {
   source: ScraperDef;
   readOnly?: boolean; // built-in sources can be tested and duplicated, not changed
   isNew?: boolean;
   takenIds: string[]; // ids of every other source
+  homeAllowed: boolean; // the saved definition may use its own server at home
+  onAllowHome: (def: ScraperDef, allow: boolean) => void;
   onClose: () => void;
   onSave: (def: ScraperDef) => void;
   onDuplicate: (def: ScraperDef) => void;
@@ -44,6 +47,10 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, onClose, onSav
     } catch (e: any) { return { error: e.message ?? 'Invalid' }; }
   }, [text, takenIds]);
   const dirty = text !== original;
+  const home = parsed.def ? homeServer(parsed.def) : null;
+  // Android refuses plain http for the whole app, so allowing it would change nothing.
+  const homeHttp = Platform.OS === 'android' && !!home?.startsWith('http:');
+  const unsaved = dirty || !!isNew;
 
   const runTest = async () => {
     if (!parsed.def || !query.trim()) return;
@@ -83,6 +90,24 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, onClose, onSav
         </View>
 
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, paddingBottom: (kb || insets.bottom) + 28, gap: 12 }}>
+          {home ? (
+            <View style={{ backgroundColor: C.surface, borderRadius: R.md, borderWidth: 1, borderColor: homeAllowed ? C.accent : C.line, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Ionicons name="home-outline" size={20} color={homeAllowed ? C.accent : C.sub} />
+              <View style={{ flex: 1 }}>
+                <Text style={T.title}>Allow on my home network</Text>
+                <Text style={[T.small, { marginTop: 2 }]}>
+                  {homeHttp ? `Android only allows https:// addresses, so ${home} can’t be used on this device.`
+                    : unsaved ? `Save the source first. It uses ${home}, which is on your home network.`
+                    : homeAllowed ? `On: this source may use ${home}, and nothing else at home. Turn it off if you didn’t set it up yourself.`
+                    : `Off: ${home} is on your home network, so searches are blocked. Only allow a source you host or wrote yourself.`}
+                </Text>
+              </View>
+              {homeHttp ? null : (
+                <FocusSwitch value={homeAllowed && !unsaved} disabled={unsaved} onValueChange={(v) => parsed.def && onAllowHome(parsed.def, v)} accessibilityLabel="Allow on my home network"
+                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb} {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
+              )}
+            </View>
+          ) : null}
           <Text style={T.label}>Test a search</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Input value={query} onChangeText={setQuery} onSubmitEditing={runTest} returnKeyType="search" accessibilityLabel="Test search query"

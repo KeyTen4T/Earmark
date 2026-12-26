@@ -2,6 +2,7 @@ import { render, getPath, formatBytes, decodeEntities } from './template';
 import type { Vars } from './template';
 import { torrentToMagnet, hashFromMagnet } from './bencode';
 import { fetchWithTimeout } from '../fetch-timeout';
+import { homeServer, permittedHome, publicAddress, publicCover, serverOf } from './home-network';
 
 export type FieldMap = {
   title: string;
@@ -115,11 +116,19 @@ function regexRows(text: string, pattern: string, flags = 'gi'): Vars[] {
   return rows;
 }
 
-async function request(fetcher: Fetcher, url: string, method = 'GET', headers?: Record<string, string>, body?: string) {
+const HOME_BLOCKED = 'Blocked: sources can’t reach this device or your home network';
+const HOME_OFF = 'This source is on your home network. To use it, open it in Settings and allow that';
+
+async function request(def: ScraperDef | undefined, fetcher: Fetcher, url: string, method = 'GET', headers?: Record<string, string>, body?: string) {
   // A source is someone else's file. In the desktop app a `file:` address would read this computer's own files, and
   // the source could send what they say along in a cover's address.
   if (!/^https?:\/\//i.test(url)) throw new Error('A source can only use http:// and https:// addresses');
+  const home = def ? permittedHome(def) : null;
+  const mayUse = (u: string) => publicAddress(u) || (!!home && serverOf(u) === home);
+  if (!mayUse(url)) throw new Error(def && !home && homeServer(def) ? HOME_OFF : HOME_BLOCKED);
   const res = await fetchWithTimeout(url, { method, headers: { 'User-Agent': UA, ...headers }, body: method === 'POST' ? body : undefined }, 20_000, fetcher);
+  // A site can send the request on to another address. What it finds at home stays unread.
+  if (res.url && !mayUse(res.url)) throw new Error(HOME_BLOCKED);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url.replace(/\?.*/, '')}`);
   return res;
 }
@@ -166,7 +175,7 @@ export async function runSearch(def: ScraperDef, query: string, fetcher: Fetcher
   const body = render(def.search.body, q, base);
   trace.url = url;
   checkRateLimit(def);
-  const send = () => request(fetcher, url, def.search.method, def.search.headers, body);
+  const send = () => request(def, fetcher, url, def.search.method, def.search.headers, body);
   // A source that says how long to back off gets one retry when it answers "too many requests".
   const wait = def.rateLimit?.retryAfterMs;
   const res = await send().catch(async (e) => {
@@ -202,7 +211,7 @@ export async function runSearch(def: ScraperDef, query: string, fetcher: Fetcher
       title: r(f.title) ?? 'Untitled',
       author: r(f.author),
       narrator: r(f.narrator),
-      cover: r(f.cover),
+      cover: publicCover(r(f.cover)),
       size: r(f.size),
       seeders: r(f.seeders),
       duration: r(f.duration),
@@ -233,7 +242,7 @@ export async function fetchDetail(def: ScraperDef | undefined, item: SearchResul
   const base = def.baseUrl ?? '';
   const vars: Vars = { ...item.vars, detailUrl: item.detailUrl };
   const url = render(def.detail.url ?? '{detailUrl}', vars, base);
-  const res = await request(fetcher, url, 'GET', def.detail.headers);
+  const res = await request(def, fetcher, url, 'GET', def.detail.headers);
   let dv: Vars;
   if (def.detail.type === 'json') dv = { ...vars, ...(await res.json()) };
   else {
@@ -269,7 +278,7 @@ export async function resolveMagnet(def: ScraperDef | undefined, item: SearchRes
   }
   if (!torrentUrl) throw new Error('This result has no magnet or torrent link');
 
-  const res = await request(fetcher, torrentUrl);
+  const res = await request(def, fetcher, torrentUrl);
   const t = torrentToMagnet(new Uint8Array(await res.arrayBuffer()));
   // e.g. archive.org's LibriVox M4B collections: one item, 1000+ books, 600+ GB.
   if (t.totalSize > MAX_BOOK_BYTES) {

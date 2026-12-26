@@ -8,6 +8,7 @@ import { runSearch, resolveMagnet, validateScraper, fetchDetail } from '../src/s
 import { LIBRIVOX, AUDIOBOOKBAY } from '../src/scrapers/builtin';
 // The one-time built-in migration is pure; give it its own file.
 import './scrapers-merge.test.ts';
+import './home-network.test.ts';
 // Sync's pure merge module has its own file; register its tests under the same `npm test` run.
 import './sync.test.ts';
 // Stream recovery and book maths are pure too; give them their own files as well.
@@ -251,8 +252,8 @@ test('AudioBookBay detail page yields the narrator and info hash in one fetch', 
 
 test('html scraper with detail page', async () => {
   const def = validateScraper({
-    id: 'demo', name: 'Demo', type: 'html', baseUrl: 'https://demo.test',
-    search: { url: 'https://demo.test/search?q={query|urlencode}' },
+    id: 'demo', name: 'Demo', type: 'html', baseUrl: 'https://demo.example',
+    search: { url: 'https://demo.example/search?q={query|urlencode}' },
     results: {
       itemRegex: '<div class="r"><a href="(?<href>[^"]+)">(?<title>[^<]+)</a><span>(\\d+) seeds</span></div>',
       fields: { title: '{title|clean}', seeders: '{3}', detailUrl: '{href|abs}' },
@@ -264,7 +265,7 @@ test('html scraper with detail page', async () => {
   const f = fakeFetch({ '/search?q=foo%20bar': html, '/b/1': '<a href="magnet:?xt=urn:btih:abc&amp;dn=x">m</a>' });
   const res = await runSearch(def, 'foo bar', f);
   assert.deepEqual(res.map((r) => [r.title, r.seeders, r.detailUrl]), [
-    ['Book & One', '12', 'https://demo.test/b/1'], ['Two', '3', 'https://demo.test/b/2']]);
+    ['Book & One', '12', 'https://demo.example/b/1'], ['Two', '3', 'https://demo.example/b/2']]);
   assert.equal(await resolveMagnet(def, res[0], f), 'magnet:?xt=urn:btih:abc&dn=x');
 });
 
@@ -456,6 +457,4 @@ test('a source cannot read files of this computer', async () => {
   }
   await assert.rejects(resolveMagnet(undefined, { id: '1', scraperId: 'x', scraperName: 'X', title: 't', torrentUrl: 'file:///etc/passwd', vars: {} }, fetcher), /http/);
   assert.deepEqual(asked, []);
-  await runSearch(def('http://192.168.1.5:9117/{query}'), 'q', fetcher); // a source at home is fine
-  assert.equal(asked.length, 1);
 });

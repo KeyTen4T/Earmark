@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const readalong = require('./readalong');
+const { redirectGuard } = require('./home-network');
 const { createUpdater, installKind } = require('./updater');
 
 const WEB_ROOT = path.join(__dirname, 'web');
@@ -233,7 +234,14 @@ app.whenReady().then(() => {
 
   // `webSecurity: false` also lets the page read any file on this computer. The app never needs that (its own files
   // come through app://, above), and what an imported source asks for must not get that far.
-  session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (d, done) => done({ cancel: d.webContentsId !== undefined }));
+  // Nor may a site a source asks send the app on to the home network.
+  const guard = redirectGuard();
+  const { webRequest } = session.defaultSession;
+  const web = { urls: ['http://*/*', 'https://*/*'] };
+  webRequest.onBeforeRequest({ urls: ['file://*/*', ...web.urls] }, (d, done) =>
+    done({ cancel: d.url.startsWith('file:') ? d.webContentsId !== undefined : guard.before(d) }));
+  webRequest.onCompleted(web, guard.after);
+  webRequest.onErrorOccurred(web, guard.after);
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

@@ -11,6 +11,7 @@ import { Snowfall, TreeLine, TREES_H } from './src/components/Festive';
 import { initTheme, useThemeVersion } from './src/use-theme';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
+import { setHomePermits } from './src/scrapers/home-network';
 import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components/ui';
 import { SetupScreen } from './src/screens/SetupScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
@@ -22,7 +23,7 @@ import { restoreEnding } from './src/ending-source';
 import { TBTorrent, listBooks, isReady, isStuck } from './src/torbox';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
-  getApiKey, clearApiKey, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadSettings, takeCorruptKeys,
+  getApiKey, clearApiKey, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadHomePermits, loadSettings, takeCorruptKeys,
   loadUpdateCheckedAt, saveUpdateCheckedAt, loadDismissedUpdate, saveDismissedUpdate, loadLastVersion, saveLastVersion,
   loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany,
   Progress, BookMeta,
@@ -163,7 +164,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   useEffect(() => {
     mounted.current = true;
     refresh(true);
-    Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere()]).then(([s, d, n, r]) => {
+    Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere(), loadHomePermits()]).then(([s, d, n, r, home]) => {
+      setHomePermits(home);
       // An import from before a source became built-in would otherwise show up twice.
       if (!mounted.current) return;
       setUserScrapers(s.filter((u) => !BUILTIN_SCRAPERS.some((b) => b.id === u.id)));

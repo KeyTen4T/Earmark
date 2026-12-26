@@ -85,4 +85,5 @@ See `scrapers/` in this project: `archive-org-audio.json` (JSON API) and `TEMPLA
 
 - In JSON, backslashes in regexes must be doubled: `\\d+`.
 - If a source errors, Discover shows its message under the search bar. "HTTP 403" usually means the site blocks non-browser requests.
+- A source can only use addresses on the public internet. If you host one at home (its `search.url` is something like `http://192.168.1.5:9117/…`), save it, open it in Settings and turn on "Allow on my home network". That opens only that server, and only allow a source you host or wrote yourself. On Android the address must be `https://`.
 - Regex on HTML is fragile. When a site changes its layout, update the regex and re-import.
