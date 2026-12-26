@@ -449,6 +449,7 @@ import './calendar.test.ts';
 import './theme.test.ts';
 import './debrid.test.ts';
 import './links.test.ts';
+import './unsure.test.ts';
 import './library-copy.test.ts';
 
 test('a source cannot read files of this computer', async () => {

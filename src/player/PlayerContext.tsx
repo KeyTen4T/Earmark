@@ -32,6 +32,7 @@ import { adoptSaved, spotAfterOpening, type AdoptInput } from './adopt';
 import { localUriFor, markFileForRedownload } from '../downloads';
 import { readyNextInSeries } from '../next-in-series-source';
 import { LINK_TTL_MS } from './links';
+import { holdingStamp, isOwn, retryDelay, type Unsure } from './unsure';
 import { streamLinks } from './stream-links';
 import { placeIndex } from '../progress-carry';
 
@@ -250,12 +251,14 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   // Which open() call is newest: a slower earlier open must not replace a later one.
   const openToken = useRef(0);
   // Set while playback has begun from this device's own spot and a sync is still finding out whether another device
-  // is further on. Nothing is saved meanwhile: a save would pass the old spot off as the newest. `forced` notes that a
-  // save that matters (a pause, a change of file) was held back.
-  const checking = useRef<{ forced: boolean } | null>(null);
+  // is further on. Nothing is saved for the first moments: a save would pass the old spot off as the newest. `forced`
+  // notes that a save that matters (a pause, a change of file) was held back. `late`: the sync did not answer in time,
+  // so places are saved again, but in a way that a newer one from elsewhere still beats (unsure.ts).
+  const checking = useRef<(Unsure & { forced: boolean; late: boolean }) | null>(null);
   // When the user last chose a spot (seek, chapter jump) without a save after it: counts like a local
   // save, so a synced position never overrides a place the user just picked.
   const chosenAt = useRef(0);
+  const movedAt = useRef(0); // the last such choice that went far: another file, or more than a minute away
   // True while open() syncs and adopts by itself; the sync-applied handler must not adopt at the same
   // time, or open() sees the half-loaded new spot as current and plays the old source.
   const opening = useRef(false);
@@ -481,7 +484,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     // A recovery reload can briefly report 0; never let that wipe out real progress.
     if (recovering.current && c.position <= 0) return;
     if (unloaded.current && !done) return; // nothing of this file was heard
-    if (checking.current && !done) { if (force) checking.current.forced = true; return; }
+    const check = checking.current;
+    if (check && !check.late && !done) { if (force) check.forced = true; return; }
     const now = Date.now();
     if (!force && !saveNow.current && now - lastSave.current < 5000) return;
     saveNow.current = false;
@@ -495,6 +499,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const finished = done || (lastChapter && c.duration > 0 && c.position >= c.duration - 2);
     const at = done ? c.chapters.length - 1 : c.index;
     const here = at === c.index;
+    const unsure = !!check && !finished && !isOwn(check, movedAt.current, heard.current);
+    if (check?.late && !unsure) checking.current = null; // this place counts from here on, whatever the sync says later
     // A real change of finished state stamps or clears the finish date on the book's metadata. It
     // only fires on the transition, so a book already finished on open keeps its stored date.
     const wasDone = finishedRef.current.id === c.book.id && finishedRef.current.done;
@@ -516,11 +522,11 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       chapterCount: c.chapters.length,
       position: done ? (here ? c.duration : 0) : c.position,
       duration: here ? c.duration : 0,
-      updated: now,
+      updated: unsure ? holdingStamp(check) : now,
       finished,
-    }).then(() => syncAfterProgress(force), () => {});
+    }, unsure).then(() => syncAfterProgress(force), () => {});
     if (done && (!here || c.duration <= 0)) void syncFinished(c.book.id, true, c.book.hash);
-    else if (c.duration > 0) {
+    else if (c.duration > 0 && !unsure) {
       syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: at, position: done ? c.duration : c.position, duration: c.duration }, finished, force, c.book.hash);
     }
     // Saves come with the player's status reports, so this runs with the screen locked too.
@@ -1037,26 +1043,40 @@ export function PlayerProvider({ token, children }: { token: string; children: R
    * Another device may have moved the book on. Playback does not wait to find out: it starts from this device's spot,
    * and moves if the sync brings a newer one. `newest` is the time of the last spot known here, and a spot the listener
    * picks meanwhile wins. When the book was just opened, `opened` gets its saved place; `follow` is off when that was at
-   * a chosen spot.
+   * a chosen spot. A sync that is slow or fails is tried again until it answers: only then is this device's spot the newest.
    */
-  const checkOtherDevices = async (bookId: number, newest: number, follow = true, opened?: (saved: Progress | undefined) => void) => {
-    const mine = { forced: checking.current?.forced ?? false };
+  const checkOtherDevices = async (bookId: number, newest: number, follow = true, opened?: (saved: Progress | undefined, again: boolean) => void) => {
+    const mine = { forced: checking.current?.forced ?? false, late: false, newest, began: Date.now(), heard: heard.current };
     checking.current = mine;
-    const began = Date.now();
-    let saved: Progress | undefined;
-    try {
-      await syncNow({ timeoutMs: 2500 });
-      saved = (await loadProgress())[String(bookId)];
-    } catch { /* offline: this device's spot stands */ }
-    if (checking.current !== mine) return; // another book was opened, or the check began again
+    const over = () => checking.current !== mine || st.current.book?.id !== bookId; // another book, a new check, or settled
+    const known = () => (mine.late ? holdingStamp(mine) : newest);
+    const read = async () => (await loadProgress().catch(() => ({} as Record<string, Progress>)))[String(bookId)];
+    let answered = await syncNow({ timeoutMs: 2500 }).catch(() => false);
+    let saved = await read();
+    // A newer place that did arrive is an answer too, even when the sync failed after bringing it. A book opened at a
+    // chosen spot stays there in any case, so it waits no longer.
+    for (let n = 0; follow && !answered && !((saved?.updated ?? 0) > known()); n++) {
+      if (over()) return;
+      if (!mine.late) {
+        mine.late = true;
+        opened?.(saved, false);
+        if (mine.forced) { mine.forced = false; persist(true); }
+      }
+      const delay = retryDelay(n);
+      if (delay === null) return; // `checking` stays, so what is saved keeps giving way; playing on after a pause tries again
+      await new Promise<void>((resolve) => { startTimer(resolve, delay); });
+      if (over()) return;
+      answered = await syncNow({ timeoutMs: 20_000 }).catch(() => false);
+      saved = await read();
+    }
+    if (over()) return;
     checking.current = null;
     const c = st.current;
-    if (c.book?.id !== bookId) return;
-    opened?.(saved);
-    if (follow && saved && chosenAt.current < began) {
+    opened?.(saved, mine.late);
+    if (follow && saved && !isOwn(mine, movedAt.current, heard.current)) {
       const input: AdoptInput = {
         saved,
-        lastSave: newest,
+        lastSave: known(),
         fileIds: c.chapters.map((f) => f.id),
         currentIndex: c.index,
         currentPosition: c.position,
@@ -1065,9 +1085,14 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       };
       const target = opened ? spotAfterOpening(input, finishedRef.current.done) : adoptSaved(input);
       if (opened) finishedRef.current = { id: bookId, done: !!saved.finished };
-      if (target) { adoptSpot(target); return; }
+      if (target) {
+        adoptSpot(target);
+        // Some of the book was heard by now, so the way back is offered, as after any jump.
+        if (mine.late) patch({ jump: noteJump(null, bookId, { index: c.index, position: c.position }, { index: target.fileIndex, position: target.position }, heard.current) });
+        return;
+      }
     }
-    if (mine.forced && c.duration > 0 && !c.loading) persist(true); // the save that was held back
+    if ((mine.forced || mine.late) && c.duration > 0 && !c.loading) persist(true); // held back, or saved as unsure
   };
 
   /** Plays the loaded book on from where it is. */
@@ -1075,7 +1100,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const c = st.current;
     if (!c.book) return;
     const pausedMs = pausedAt.current !== null ? Date.now() - pausedAt.current : Date.now() - lastSave.current;
-    if (pausedMs >= RESUME_SYNC_MS) void checkOtherDevices(c.book.id, Math.max(lastSave.current, chosenAt.current));
+    if (pausedMs >= RESUME_SYNC_MS) {
+      // Saves made while a check was unanswered do not count as the newest known place.
+      const was = checking.current;
+      const unsure = !!was?.late && !isOwn(was, movedAt.current, heard.current);
+      void checkOtherDevices(c.book.id, unsure ? holdingStamp(was) : Math.max(lastSave.current, chosenAt.current));
+    }
     cancelRecovery();
     wantPlaying.current = true;
     wantPlayingSince.current = Date.now();
@@ -1147,9 +1177,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     patch({ book, meta, chapters, embedded: null, jump: null });
     saveSettings({ lastBookId: book.id });
     const loading = loadChapter(idx, start, opts.autoplay ?? true);
-    void checkOtherDevices(book.id, saved?.updated ?? 0, opts.chapter === undefined, (now) => {
-      if (opts.chapter === undefined) noteOpened(book.id, awayFrom(book.id, now, Date.now()));
-      else if (now?.finished && !finishedRef.current.done) { // finished on another device: a look at one spot leaves it so
+    void checkOtherDevices(book.id, saved?.updated ?? 0, opts.chapter === undefined, (now, again) => {
+      if (opts.chapter === undefined) {
+        if (!again) noteOpened(book.id, awayFrom(book.id, now, Date.now()));
+      } else if (now?.finished && !finishedRef.current.done) { // finished on another device: a look at one spot leaves it so
         finishedRef.current = { id: book.id, done: true };
         glance.current ??= glanceFor(now);
       }
@@ -1392,6 +1423,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     pausedAt.current = null;
     loadStarted.current = false;
     persist(true, done);
+    checking.current = null;
     // A file still loading must not start once the book is closed, nor bring the lock screen controls back.
     loadToken.current++;
     pending.current = null;
@@ -1426,7 +1458,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         if (book && MOVES.includes(k)) {
           const c = st.current;
           const jump = noteJump(c.jump, book.id, { index, position }, { index: c.index, position: c.position }, heard.current);
-          if (jump !== c.jump) patch({ jump });
+          if (jump !== c.jump) { if (jump?.offer) movedAt.current = Date.now(); patch({ jump }); }
         }
         if (TOUCHES.includes(k)) latest.current.touch(); // after it, so a jump counts from where it landed
         return r;

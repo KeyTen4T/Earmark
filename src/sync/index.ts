@@ -59,8 +59,8 @@ let libraryKnown = false;
 let running = false;
 let queued = false;
 // The run queued behind the current cycle, shared by every caller that asked meanwhile.
-let nextCycle: Promise<void> | null = null;
-let resolveNext: (() => void) | null = null;
+let nextCycle: Promise<boolean> | null = null;
+let resolveNext: ((answered: boolean) => void) | null = null;
 let lastAttempt = 0;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
@@ -114,17 +114,21 @@ export function syncAfterProgress(force: boolean): void {
  * the returned promise settles only after a cycle that started after the request (so a caller that
  * awaits it sees remote data, not a cycle that read the gist before it asked). With `timeoutMs`, a
  * caller that has to wait for the running cycle stops waiting after that long overall.
+ *
+ * True when the other devices' data was read (or there is none to read: sync is off, or written by a newer version);
+ * false when it is still unknown.
  */
-export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> {
+export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void } = {}): Promise<boolean> {
   if (!initPromise) void initSync();
   if (initPromise) await initPromise;
-  if (!token) return;
+  if (!token) return true;
+  let answered = false;
   if (running) {
     queued = true;
-    const next = (nextCycle ??= new Promise<void>((resolve) => { resolveNext = resolve; }));
+    const next = (nextCycle ??= new Promise<boolean>((resolve) => { resolveNext = resolve; }));
     if (!opts.timeoutMs) return next;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const gaveUp = new Promise<void>((resolve) => { timer = setTimeout(resolve, opts.timeoutMs); });
+    const gaveUp = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), opts.timeoutMs); });
     return Promise.race([next, gaveUp]).finally(() => clearTimeout(timer));
   }
   running = true;
@@ -132,7 +136,8 @@ export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> 
   lastAttempt = Date.now();
   setStatus({ busy: true });
   try {
-    const result = await runCycle(opts.timeoutMs);
+    const result = await runCycle(opts.timeoutMs, () => { answered = true; opts.onRead?.(); });
+    answered = true;
     if (token !== mine) { if (result.changed) emitSyncApplied(); } // disconnected meanwhile
     else if (result.tooNew) setStatus({ error: 'This sync was written by a newer version of Earmark. Update the app.', versionTooNew: true });
     else {
@@ -148,9 +153,11 @@ export async function syncNow(opts: { timeoutMs?: number } = {}): Promise<void> 
       // The coalesced run: everyone who asked during this cycle waits on it.
       const resolve = resolveNext;
       queued = false; nextCycle = null; resolveNext = null;
-      void syncNow().finally(() => resolve?.()); // a waiter's own timeout only bounds its wait, not this run
+      // Told as soon as the others' data is in: on a slow line sending this device's own can take as long again.
+      void syncNow({ onRead: () => resolve?.(true) }).then((ok) => resolve?.(ok), () => resolve?.(false)); // a waiter's own timeout only bounds its wait, not this run
     }
   }
+  return answered;
 }
 
 export async function connectSync(raw: string): Promise<void> {
@@ -174,7 +181,8 @@ export async function disconnectSync(): Promise<void> {
 }
 
 // ---- One cycle: read, merge, apply, write only if the merged doc differs from remote ----
-async function runCycle(timeoutMs?: number): Promise<{ tooNew: boolean; changed: boolean }> {
+/** `onRead` runs once the other devices' data is stored here, before this device's own is sent. */
+async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooNew: boolean; changed: boolean }> {
   const t = token;
   if (!t) return { tooNew: false, changed: false };
   const controller = new AbortController();
@@ -213,6 +221,7 @@ async function runCycle(timeoutMs?: number): Promise<{ tooNew: boolean; changed:
     if (over()) return nothing;
     const merged = mergeDocs(local, remote);
     const changed = await applyMerged(merged, local);
+    onRead?.();
     if (!over() && !docEquals(merged, remote)) await writeGist(t, id, JSON.stringify(merged), signal);
     return { tooNew: false, changed };
   } finally {

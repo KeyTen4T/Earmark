@@ -123,9 +123,11 @@ export type Progress = {
   finished?: boolean;
 };
 export const loadProgress = () => getJSON<Record<string, Progress>>('progress', {});
-export async function saveProgress(torrentId: number, p: Progress) {
+/** `unlessNewer` leaves a newer place alone, such as one a sync has just brought in. */
+export async function saveProgress(torrentId: number, p: Progress, unlessNewer = false) {
   await serial(async () => {
     const all = await loadProgress();
+    if (unlessNewer && all[String(torrentId)]?.updated > p.updated) return;
     all[String(torrentId)] = p;
     await setJSON('progress', all);
   });
