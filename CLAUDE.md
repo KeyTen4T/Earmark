@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (26 Dec 2026)
 
-- **Current release: 1.3.53** (versionCode 62): seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
+- **Current release: 1.3.54** (versionCode 63): simpler menus and Settings, daily backups (`src/auto-backup.ts`), Earmark's own signing key, screen tests, and
+  packages for Linux phones (`tools/build/flatpak.sh`). 1.3.53: seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
   silent (`src/player/save-watch.ts`, `CrashScreen.tsx`, `desktop/secrets.js`). 1.3.52: 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
   have one entry per book, `src/book-store.ts`). 1.3.51: a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
   1.3.50: other debrid services (`src/debrid/`) and a faster start of the app and of
@@ -45,7 +46,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- Not released yet: automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
+- 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
 - A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.
 - 1.3.53: the seven speed changes on a TV or the desktop app (the user tried a test build on the phone: "works well", without saying which parts).
@@ -194,7 +195,8 @@ files are registered in `test/engine.test.ts`.
 Bump `version` in `package.json`, `package-lock.json`, `app.json`, `desktop/package.json` and
 `versionCode` in `app.json` (and in `android/app/build.gradle` if `android/` already exists). Build the
 APK (it must say "Signed with Earmark's own key") and desktop packages, push, then `gh release create vX.Y.Z` with `Earmark-X.Y.Z.apk`, the `.deb`
-and the AppImage attached. Ask the user before pushing or publishing. Pushing to `main` is part of
+and the AppImage attached, plus the two Linux phone files. Those come from GitHub: push a `release/X.Y.Z` branch, wait for its "Linux phone" run, look at
+its pictures, and take `earmark-desktop_X.Y.Z_arm64.deb` and `Earmark-X.Y.Z-arm64.flatpak` from it (`gh run download`). Ask the user before pushing or publishing. Pushing to `main` is part of
 a release the user has approved. The release files must keep those exact names (`Earmark-X.Y.Z.AppImage`,
 `earmark-desktop_X.Y.Z_amd64.deb`): the desktop updater looks for them. Afterwards update "Now" above and add
 the release to `docs/HISTORY.md`.

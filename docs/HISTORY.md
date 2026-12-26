@@ -12,7 +12,7 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.53** (26 Dec): the entry below.
-- **Not released: simpler, safer, better checked** (26 Dec), after a critical review the user asked for.
+- **1.3.54: simpler, safer, better checked, and Linux phones** (26 Dec), after a critical review the user asked for.
   - "Ask the book" is the one page for the AI: a question, "Previously on…", "The story so far" and "Quiz me" (was "Catch me up"). It and the quizzes
     are only offered with an AI key (`src/use-ai-key.ts`), which now sits under Settings → Connections → AI features.
   - The player's ⋯ menu went from eight entries to four; "Change cover" moved into "Edit details and cover". Settings starts with playback, and sources,
@@ -23,6 +23,9 @@ in the private `KeyTen4T/Earmark-private`.
     then refused. The old key needs the "permission" capability, or Android refuses the update (`INSTALL_FAILED_DUPLICATE_PERMISSION`).
     Android 7 and 8 can't change keys and still check the old one.
   - `npm run test:screens` (`tools/screens/`): nine checks in headless Chrome, at the size of a phone and of a window, also on GitHub.
+  - Linux phones: the desktop app for arm64 as a .deb and a Flatpak (postmarketOS can't use a .deb). GitHub's ARM computer builds both and starts them at
+    360×720 (`.github/workflows/linux-phone.yml`). The Flatpak is packed by hand, without flatpak-builder or the SDK, as nothing is compiled; its base from Flathub
+    brings zypak for Chromium's sandbox. No offline downloads (the desktop app has none), and the Flatpak doesn't update itself.
   - The README was behind on resuming, clips, themes and the AI, and called the sync gist private: a secret gist can be read by anyone with its link.
 - **1.3.53: seven changes for speed** (26 Dec), picked by the user from a scan by Claude and opencode.
   - Links are made ready for up to four books in progress (`src/player/likely.ts`; only the Continue book with services other than TorBox) and for

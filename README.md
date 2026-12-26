@@ -11,6 +11,7 @@ Earmark is made and used with TorBox. The other four were written from the servi
 1. **Install.** Get the latest version from the [Releases page](https://github.com/KeyTen4T/Earmark/releases/latest).
    - **Android**: download `Earmark-x.y.z.apk` on the phone and open it. Android will ask you to allow installs from your browser the first time.
    - **Linux**: install `earmark-desktop_x.y.z_amd64.deb`, or make `Earmark-x.y.z.AppImage` executable and run it.
+   - **Linux phone** (experimental, 64-bit ARM): on Mobian or another Debian-based system, `sudo apt install ./earmark-desktop_x.y.z_arm64.deb`. On postmarketOS and others with Flatpak, `flatpak install --user ./Earmark-x.y.z-arm64.flatpak`; the first time, it also fetches what it needs from Flathub. It is the desktop app at a phone's size: it streams, but can't download books for offline listening, and the Flatpak doesn't update itself. It has been started on an ARM computer, not yet used on a real phone.
 2. **Sign in.** On first launch, pick your service and paste its API key. For TorBox you'll find it at torbox.app → Settings → API; the app says where for the others. Every audiobook already in your TorBox account appears in the Library.
 3. **Find a book.** Open **Discover** and search. Results marked **INSTANT** are already cached on TorBox and play straight away; others have to download to TorBox first, and the app warns you if nobody is seeding one. Tap a result to add it to your account.
 4. **Listen.** Tap a book in the Library. Playback continues in the background with lock-screen controls, and your position is saved as you go.
@@ -80,6 +81,7 @@ The same app runs on Linux (built on Linux Mint 22) inside an Electron window.
 npm --prefix desktop install   # once
 npm run desktop                # build and open it
 npm run desktop:dist           # make desktop/dist/*.deb and *.AppImage
+npm --prefix desktop run dist:phone   # after that, the .deb for Linux phones; tools/build/flatpak.sh makes the Flatpak
 ```
 
 API keys are encrypted with the system keyring. The window lifts the browser's cross-site request block, because the app talks to TorBox and your sources directly; it only ever loads the bundled app.
