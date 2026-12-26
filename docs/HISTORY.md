@@ -11,7 +11,14 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.50** (25 Dec): the entry below.
+- **Current release: 1.3.51** (25 Dec): the entry below.
+- **1.3.51: a slow sync no longer loses the place** (25 Dec), asked for by the user. Before, a sync that took over
+  2.5 s or failed counted as "nothing newer", and the next save here overwrote the other device's place. Now
+  `syncNow` says whether the other devices' data was read, and `checkOtherDevices` tries again until it was. Meanwhile places are
+  saved with a stamp just above the last one known (`src/player/unsure.ts`), so newer listening elsewhere still wins,
+  also after the app was closed. The place here becomes the listener's own after a far move by hand (not a small skip)
+  or 3 minutes of listening without an answer, as with no connection. A late jump offers "Back to …". Tried in a browser against a slow, a
+  failing and a recovering fake gist; not on a phone, a TV or the desktop app.
 - **1.3.50: a faster app, and other debrid services** (25 Dec), asked for by the user.
   - Debrid services: `src/debrid/` adds Real-Debrid, AllDebrid, Premiumize and Debrid-Link behind the calls `torbox.ts`
     already had. The one stored key says which service it is for (`service.ts`; a bare key is TorBox's). The others' books get ids made from the

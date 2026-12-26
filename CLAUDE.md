@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (25 Dec 2026)
 
-- **Current release: 1.3.50** (versionCode 59): other debrid services (`src/debrid/`) and a faster start of the app and of
+- **Current release: 1.3.51** (versionCode 60): a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
+  1.3.50: other debrid services (`src/debrid/`) and a faster start of the app and of
   playback, streamed or downloaded. 1.3.49: sources are kept off the home network, with a switch for one hosted there
   (`src/scrapers/home-network.ts`). 1.3.48: 38 fixes from a scan by opencode. 1.3.47: fixes from two checks for bugs and security, downloads on Wi-Fi only
   (`src/network.ts`), "Save files to a folder" (`src/save-files.ts`) and Electron 45. 1.3.46: late in a downloaded book the next book of its series is downloaded,
@@ -40,6 +41,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- 1.3.51's sync fix on a phone, a TV or the desktop app (tried in a browser against a fake gist).
 - 1.3.50 on a TV or the desktop app, and any service but TorBox with a real account (the user tried it on the phone: "works well").
 - 1.3.49's block and switch on a phone or TV, and the switch with a real source at home.
 - 1.3.48's fixes on a phone, a TV, a real account or a real build on the read-along server (which runs 1.3.48's code).
@@ -90,7 +92,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Player** (`PlayerContext.tsx`): only what draws the position may call `usePlayerTick()`; everything else
   uses `usePlayer()`. A newer position from another device wins through `src/player/adopt.ts`.
 - **Player hooks**: a screen that only starts or stops books uses `usePlayerActions()` / `useNowPlayingId()`, which never redraw it for a
-  chapter change. While `checking` is set (a sync beside playback that just began) nothing may save the position.
+  chapter change. While `checking` is set (a sync beside playback that just began) nothing may save the position, or, once the
+  sync is `late`, only with `holdingStamp` (`src/player/unsure.ts`), so it never beats newer listening elsewhere.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with
   `debridName()`, read while rendering.
 - **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports,
