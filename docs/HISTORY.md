@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.51** (25 Dec): the entry below.
-- **Not released: seven changes for speed** (26 Dec), picked by the user from a scan by Claude and opencode.
+- **Current release: 1.3.53** (26 Dec): the entry below.
+- **1.3.53: seven changes for speed** (26 Dec), picked by the user from a scan by Claude and opencode.
   - Links are made ready for up to four books in progress (`src/player/likely.ts`; only the Continue book with services other than TorBox) and for
     the files before and after the one playing.
   - Android: 5 to 10 minutes are fetched ahead instead of 50 seconds, still within ExoPlayer's 13 MB for audio. Near the end of a streamed file
@@ -28,7 +28,7 @@ in the private `KeyTen4T/Earmark-private`.
     saying which parts. Not on a TV or the desktop app, and the gap between files and the time to start a book were not timed.
   - Regenerate the patch with `npx patch-package expo-audio --exclude '(^|/)(build|\.gradle|\.cxx)/|package\.json$'`: after a local Android build, the
     plain command puts megabytes of build output in it.
-- **Not released: four failures that were silent** (26 Dec), found by checking the app against a post about common faults in AI-written apps.
+- **1.3.53, too: four failures that were silent** (26 Dec), found by checking the app against a post about common faults in AI-written apps.
   - A place that can't be saved is tried once more, then said in a toast, at most every 5 minutes (`src/player/save-watch.ts`). One that
     failed in the background is told when the app is opened again.
   - A key that can't be read at start gets a page with "Try again" and "Enter the key again" instead of a blank app (`readKey` in `App.tsx`,

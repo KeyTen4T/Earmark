@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (26 Dec 2026)
 
-- **Current release: 1.3.52** (versionCode 61): 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
+- **Current release: 1.3.53** (versionCode 62): seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
+  silent (`src/player/save-watch.ts`, `CrashScreen.tsx`, `desktop/secrets.js`). 1.3.52: 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
   have one entry per book, `src/book-store.ts`). 1.3.51: a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
   1.3.50: other debrid services (`src/debrid/`) and a faster start of the app and of
   playback, streamed or downloaded. 1.3.49: sources are kept off the home network, with a switch for one hosted there
@@ -42,8 +43,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- Not released yet: the seven speed changes on a TV or the desktop app (the user tried a test build on the phone: "works well", without saying which parts).
-- Not released yet: the warning for a place that can't be saved, the unreadable-key page, the crash screen and safer desktop keys, on a phone, a TV or with a real keyring (tried in a browser and in Electron).
+- 1.3.53: the seven speed changes on a TV or the desktop app (the user tried a test build on the phone: "works well", without saying which parts).
+- 1.3.53: the warning for a place that can't be saved, the unreadable-key page, the crash screen and safer desktop keys, on a phone, a TV or with a real keyring (tried in a browser and in Electron).
 - 1.3.52 on a phone or TV: the storage change on a real library, the options button on TV shelves, TalkBack, large text (tried in a browser only). Its desktop app was only started, up to the sign-in page.
 - 1.3.51's sync fix on a phone, a TV or the desktop app (tried in a browser against a fake gist).
 - 1.3.50 on a TV or the desktop app, and any service but TorBox with a real account (the user tried it on the phone: "works well").
