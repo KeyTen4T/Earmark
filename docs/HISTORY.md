@@ -11,7 +11,18 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.48** (25 Dec): the entry below.
+- **Current release: 1.3.49** (25 Dec): the entry below.
+- **1.3.49: sources stay off the home network** (25 Dec), asked for by the user. `publicAddress`
+  (`src/scrapers/home-network.ts`) guards every request of a source (`request` in `engine.ts`) and its covers; odd
+  spellings of an address are refused, not worked out. On the desktop `desktop/home-network.js` also stops redirects
+  from a public site to a home address, and any picture from one. A source run at home needs the
+  user's leave: the switch "Allow on my home network" in its editor, off by default, with a warning. It opens that one
+  server (scheme, name and port of `search.url`) and nothing else at home, not even covers (they sync to devices
+  elsewhere). The permission is kept on the device (`sources_home`), outside the definition and tied to its text
+  (`homePermit`), so a file cannot grant it and an import that changes the source ends it. Android refuses plain http
+  for the whole app, and the user chose to keep it so: there only an https:// source at home can be allowed. The switch was tried in a browser. Left open: a
+  public name whose owner points it at a home address, and on Android a redirect is followed before its answer is refused.
+  Tried in the real desktop app with stand-in servers; Android by tests only.
 - **1.3.48: 38 fixes from a scan by opencode** (25 Dec), 16 by Claude and 22 by opencode. Tried in a browser with made-up
   books: the player's failures, the theme change, toasts and the server token. File blocking was tried in the real desktop
   app. The rest by tests or reading only; nothing on a phone, a TV, a real account or the real read-along server.
@@ -28,7 +39,7 @@ in the private `KeyTen4T/Earmark-private`.
     http(s), and Electron refuses `file://` to pages (home network addresses stay allowed, for sources at home); EPUBs are
     limited to 200 MB unpacked; IPv4 addresses with leading zeros are no home address.
   - Server: the worker survives database errors, finished jobs' folders are cleaned at start, and SIGTERM lets the tool
-    clean up after itself. Not yet installed on the user's server.
+    clean up after itself. Live on the user's server since 25 Dec.
 - **1.3.47** (25 Dec): the three entries below.
 - **1.3.47: a full check for bugs and security** (25 Dec). Each fault below was made to happen in the old code and
   tried again after its fix, except where it says so. None of it on a real phone, TV or the real read-along server.
@@ -812,7 +823,7 @@ in the private `KeyTen4T/Earmark-private`.
   changed files from `tools/readalong/` (`readalong.py`, `server/server.py`, `server/gist.py`) over
   the server's copies and rebuild the container (`sudo docker compose -f server/docker-compose.yml up -d
   --build`; without `sudo` it cannot read the env file). A restart starts a running build over: check `running` in
-  `/readalong/v1/health` first. The fixes of 1.3.47 went live there on 25 Dec; the version it reports is still 1.1.0. A Claude session must never see the server's secrets.
+  `/readalong/v1/health` first. The fixes of 1.3.48 went live there on 25 Dec; the version it reports is still 1.1.0. A Claude session must never see the server's secrets.
 - **The desktop PC** was brought up to date on 22 Dec (1.3.25 installed, source re-cloned). Its old
   checkout is kept beside the new one and must never be pushed: it holds the private history. Still unchecked in the desktop app since 1.3.1: the
   grid filling the window, Escape closing dialogs then the player, the player bar's speed / sleep /

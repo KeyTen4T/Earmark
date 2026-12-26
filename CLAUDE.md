@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (25 Dec 2026)
 
-- **Current release: 1.3.48** (versionCode 57): 38 fixes from a scan by opencode. 1.3.47: fixes from two checks for bugs and security, downloads on Wi-Fi only
+- **Current release: 1.3.49** (versionCode 58): sources are kept off the home network, with a switch for one hosted there
+  (`src/scrapers/home-network.ts`). 1.3.48: 38 fixes from a scan by opencode. 1.3.47: fixes from two checks for bugs and security, downloads on Wi-Fi only
   (`src/network.ts`), "Save files to a folder" (`src/save-files.ts`) and Electron 45. 1.3.46: late in a downloaded book the next book of its series is downloaded,
   and the ending page offers it (`src/next-in-series.ts`). 1.3.45: Ask the book, questions answered from the part heard
   so far (`src/ask-book.ts`). 1.3.44: a light Christmas theme with snow and trees, December only
@@ -38,7 +39,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- 1.3.48's fixes on a phone, a TV, a real account or the real read-along server (which still runs 1.3.47's code).
+- 1.3.49's block and switch on a phone or TV, and the switch in the desktop app or with a real source at home.
+- 1.3.48's fixes on a phone, a TV, a real account or a real build on the read-along server (which runs 1.3.48's code).
 - 1.3.47's fixes, Wi-Fi-only downloads and saving to a folder on a real phone or TV (installed on the phone, not tried), and
   its desktop app updating itself from Electron 38.
 - The story so far and undo jump on a TV. Picking a finish date on a phone, a TV or a real Hardcover account.
@@ -103,6 +105,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Player reads**: an action that needs the position only when it runs uses `positionNow()`, not `usePlayerTick()`.
 - **Read-along server**: the token goes only to https, or plain http on this computer or the home network
   (`insecureServerUrl`).
+- **Sources** are strangers: any address one gives goes through `publicAddress` / `publicCover` (`src/scrapers/home-network.ts`).
 - **Narrator preview** may delete only a torrent its own add returned.
 - **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history). The expo-audio patch
   also makes ExoPlayer own audio focus (`setAudioAttributes(…, true)`) and turns off expo-audio's own focus requests;
