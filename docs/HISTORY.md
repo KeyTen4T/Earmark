@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.46** (24 Dec): the next book of a series got ready, the entry below.
-- **Not released: a full check for bugs and security** (25 Dec). Each fault below was made to happen in the old code and
+- **Current release: 1.3.47** (25 Dec): the three entries below.
+- **1.3.47: a full check for bugs and security** (25 Dec). Each fault below was made to happen in the old code and
   tried again after its fix, except where it says so. None of it on a real phone, TV or the real read-along server.
   - Closing the desktop app during a read-along build left the TorBox key in a plain file (`config.json`, readable by the
     user only) with the audio, and the tool running. `stopNow` on `will-quit`; `cleanAll` at start removes what a crash left.
@@ -32,7 +32,7 @@ in the private `KeyTen4T/Earmark-private`.
   - Server (needs an update of the running one): a tool that ended without a result left the job "running" for good and
     blocked that book; the tool's own error was replaced by the last line of its log; a clean stop failed the build
     instead of queueing it again; a silent connection is dropped after 60 s.
-- **Not released: five more bugs, Wi-Fi-only downloads, saving a book's files** (25 Dec). Each bug was made to happen in
+- **1.3.47: five more bugs, Wi-Fi-only downloads, saving a book's files** (25 Dec). Each bug was made to happen in
   the old code and tried again after its fix, with made-up books: in a browser, the last on an emulated phone, and the
   EPUB one in Node with a stand-in file system only. None on a real phone or with a real Hardcover account.
   - Restoring or saving a backup before TorBox's list had arrived left the progress out and said it had worked: progress
@@ -52,7 +52,7 @@ in the private `KeyTen4T/Earmark-private`.
     into a folder the user picks; the app keeps its own copy. EPUBs come from the read-along, the audiobook's own
     torrent, a quiz pick, or else one of the same name in TorBox. expo-file-system 57's `copy` into a picked folder
     deletes the target and then fails, so the module's `copyInto` writes the bytes.
-- **Not released: five playback and download bugs** (25 Dec), from a code scan. Each was made to happen in the old code
+- **1.3.47: five playback and download bugs** (25 Dec), from a code scan. Each was made to happen in the old code
   first and tried again after its fix, with made-up books and a fake TorBox: 1 to 3 on an emulated phone (Android 15), 4
   and 5 in a browser. Not on a real phone.
   - Every download failed: `attemptFile` read `result.size` after moving the file, when it is null. Each file was fetched
