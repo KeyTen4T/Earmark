@@ -102,8 +102,9 @@ export function normalizeServerUrl(raw: string): string {
  */
 export function insecureServerUrl(raw: string): string | null {
   const url = (raw ?? '').trim();
-  if (!/^http:\/\//i.test(url)) return null;
-  const host = url.slice(7).split(/[/?#]/)[0].replace(/^[^@]*@/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!/^http:/i.test(url)) return null;
+  // Split as a browser does: a backslash ends the host too, and "http:/host" is still an address.
+  const host = url.slice(5).replace(/^[/\\]*/, '').split(/[/?#\\]/)[0].replace(/^.*@/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
   const ip = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
   const a = ip ? Number(ip[1]) : -1, b = ip ? Number(ip[2]) : -1;
   const local = host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')

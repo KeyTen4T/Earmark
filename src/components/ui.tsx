@@ -480,7 +480,9 @@ export function ToastHost() {
         Animated.spring(y, { toValue: 1, useNativeDriver: true }),
         Animated.delay(m?.onPress ? 5500 : 2600),
         Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: true }),
-      ]).start(() => setMsg(null));
+      // A newer message cuts this animation short, and that ends here too: only a finished one clears the screen,
+      // or the newer message would vanish as it appeared.
+      ]).start(({ finished }) => { if (finished) setMsg(null); });
     };
     toastSetters.push(setter);
     return () => {

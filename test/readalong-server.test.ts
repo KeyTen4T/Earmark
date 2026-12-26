@@ -224,3 +224,16 @@ test('insecureServerUrl allows https and plain http only at home', () => {
     'http://localhost.evil.test', 'http://10.0.0.1@evil.test'])
     assert.ok(insecureServerUrl(bad), bad);
 });
+
+test('insecureServerUrl reads the address as a browser does, so no trick passes for a home address', () => {
+  for (const u of ['http://evil.example\\@192.168.1.2/', 'http:/evil.example', 'http:evil.example', 'http:\\\\evil.example', 'http://localhost@evil.example/', 'http://a@localhost@evil.example/']) {
+    assert.ok(insecureServerUrl(u), u);
+  }
+  for (const u of ['http://192.168.1.2:8080/readalong', 'http://me@nas.local', 'http://[::1]:80/', 'https://books.example']) assert.equal(insecureServerUrl(u), null, u);
+});
+
+test('clearPending leaves another job of the same book alone when told which one ended', () => {
+  const all = addPending({}, 'AA', 'new', 1);
+  assert.equal(clearPending(all, 'aa', 'old'), all);
+  assert.deepEqual(clearPending(all, 'aa', 'new'), {});
+});

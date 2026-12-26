@@ -152,6 +152,9 @@ export async function applyRemoteSetAside(remote: SetAside) {
 // ---- Offline downloads (device-local; deliberately absent from the sync document) ----
 export const loadDownloads = () => getJSON<Downloads>('downloads', {});
 export const saveDownloads = (d: Downloads) => setJSON('downloads', d);
+/** "Download on Wi-Fi only": on unless turned off. */
+export const loadWifiOnly = async () => (await getJSON<unknown>('downloads_wifi_only', true)) !== false;
+export const saveWifiOnly = (on: boolean) => setJSON('downloads_wifi_only', on);
 /**
  * Overall book progress, 0..1. Pass the book's audio file sizes (chapterList(book)) to weight each
  * chapter by size; without them this falls back to treating every chapter as the same length.
@@ -812,7 +815,12 @@ export async function applyRemoteEbookSearch(value: string, updated: number) {
 
 // ---- Pending server builds, keyed by audiobook hash (device-local, not synced) ----
 export const loadPendingJobs = () => getJSON<PendingJobs>('readalong_pending', {});
-export const savePendingJobs = (pending: PendingJobs) => setJSON('readalong_pending', pending);
+/** Changes the remembered jobs as they are now: a check of an older copy, seconds in the asking, must not undo a new one. */
+export const changePendingJobs = (change: (all: PendingJobs) => PendingJobs) => serial(async () => {
+  const all = await loadPendingJobs();
+  const next = change(all);
+  if (next !== all) await setJSON('readalong_pending', next);
+});
 
 // ---- Update check (device-local; deliberately absent from the sync document) ----
 export const loadUpdateCheckedAt = () => getJSON<number>('update_checked_at', 0);

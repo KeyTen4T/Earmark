@@ -81,9 +81,11 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   fields inside a record. Partial read-along records never enter the `readalong` key.
 - **Player** (`PlayerContext.tsx`): only what draws the position may call `usePlayerTick()`; everything else
   uses `usePlayer()`. A newer position from another device wins through `src/player/adopt.ts`.
-- **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports.
+- **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports,
+  or on `startTimer` (`src/player/timer.ts`) when the player has failed and sends none.
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it
   stops before the listener's spot, and claims are checked against the text (`src/quiz.ts`, `src/previously.ts`).
+- **Files in a picked folder** (Android): write with `copyInto` (`src/surround.ts`); expo-file-system's `copy` fails there.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a

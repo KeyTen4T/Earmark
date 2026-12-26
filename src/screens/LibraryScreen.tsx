@@ -27,7 +27,8 @@ import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
-import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload } from '../downloads';
+import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload, downloadAnyway, waitsForWifi } from '../downloads';
+import { canSaveFiles, saveBookFiles, savedText } from '../save-files';
 import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
@@ -206,6 +207,13 @@ export function LibraryScreen(props: {
   // "Mark as finished" points at the last chapter, keeping any position/duration already stored;
   // "not finished" keeps the record but rewinds it to chapter 0. Progress needs the same explicit
   // sync nudge the player uses when it pauses or finishes, since saving alone does not emit a change.
+  const saveFiles = async (b: TBTorrent) => {
+    try {
+      const saved = await saveBookFiles(b, m(b), (folder) => toast(`Saving “${folder}”…`));
+      if (saved) toast(savedText(saved), saved.epubError ? 'err' : undefined);
+    } catch (e: any) { toast(e?.message ?? 'Could not save the files', 'err'); }
+  };
+
   const setFinished = async (b: TBTorrent, finished: boolean) => {
     const chapters = chapterList(b);
     const prev = progress[b.id];
@@ -814,23 +822,31 @@ export function LibraryScreen(props: {
             )}
             {Platform.OS !== 'web' && (menuDl ? (
               <>
+                {waitsForWifi(menuDl) && (
+                  <Button kind="ghost" icon="cellular-outline" label="Download now, on mobile data"
+                    onPress={() => { const b = menu; setMenu(null); downloadAnyway(b.hash); toast('Download started'); }} />
+                )}
                 {(menuDl.status === 'downloading' || menuDl.status === 'queued') && (
                   <Button kind="ghost" icon="pause-outline" label="Pause download"
                     onPress={() => { const b = menu; setMenu(null); pauseDownload(b.hash); toast('Download paused'); }} />
                 )}
                 {(menuDl.status === 'paused' || menuDl.status === 'failed') && (
                   <Button kind="ghost" icon="cloud-download-outline" label="Resume download"
-                    onPress={() => { const b = menu; setMenu(null); resumeDownload(b.hash); toast('Resuming download'); }} />
+                    onPress={() => { const b = menu; setMenu(null); resumeDownload(b.hash); toast(startedText(b.hash, 'Resuming download')); }} />
                 )}
                 {menuDl.status === 'failed' && menuDl.error ? (
                   <Text style={[T.small, { color: C.danger, paddingHorizontal: 4 }]}>{menuDl.error}</Text>
                 ) : null}
+                {!isTV && canSaveFiles(menu.hash) && (
+                  <Button kind="ghost" icon="folder-open-outline" label="Save files to a folder"
+                    onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
+                )}
                 <Button kind="danger" icon="trash-outline" label="Remove download"
                   onPress={() => { const b = menu; setMenu(null); void removeDownload(b.hash).then(() => toast('Download removed')).catch((e: any) => toast(e?.message ?? 'Could not remove', 'err')); }} />
               </>
             ) : isReady(menu) && (
               <Button kind="ghost" icon="cloud-download-outline" label={`Download · ${formatBytes(menuBytes)}`}
-                onPress={() => { const b = menu; setMenu(null); void queueBook(b).then(() => toast('Download started')).catch((e: any) => toast(e?.message ?? 'Could not download', 'err')); }} />
+                onPress={() => { const b = menu; setMenu(null); void queueBook(b).then(() => toast(startedText(b.hash, 'Download started'))).catch((e: any) => toast(e?.message ?? 'Could not download', 'err')); }} />
             ))}
             {isHidden(menu) ? (
               <Button kind="ghost" icon="eye-outline" label="Move back to library"
@@ -1041,15 +1057,19 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
   );
 }
 
+/** What to say after a download was asked for: it may have to wait. */
+const startedText = (hash: string | undefined, started: string) =>
+  waitsForWifi(getDownloads()[hash?.toLowerCase() ?? '']) ? 'Will download on Wi-Fi' : started;
+
 /** A small, non-layout-affecting badge on a cover: progress while downloading, a tick when done. */
 function DownloadMark({ rec }: { rec: DownloadBook }) {
   const complete = isComplete(rec);
   const failed = rec.status === 'failed';
-  const label = complete ? 'Downloaded' : failed ? 'Failed' : rec.status === 'queued' ? 'Queued'
+  const label = complete ? 'Downloaded' : failed ? 'Failed' : waitsForWifi(rec) ? 'Waiting for Wi-Fi' : rec.status === 'queued' ? 'Queued'
     : rec.status === 'paused' ? 'Paused' : `${Math.round(progressFraction(rec) * 100)}%`;
   const color = complete ? C.good : failed ? C.danger : C.text;
   const icon: IconName = complete ? 'arrow-down-circle' : failed ? 'alert-circle'
-    : rec.status === 'queued' ? 'time-outline' : rec.status === 'paused' ? 'pause-outline' : 'arrow-down-circle';
+    : waitsForWifi(rec) ? 'wifi-outline' : rec.status === 'queued' ? 'time-outline' : rec.status === 'paused' ? 'pause-outline' : 'arrow-down-circle';
   return (
     <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
       <Ionicons name={icon} size={12} color={color} />

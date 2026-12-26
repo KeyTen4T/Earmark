@@ -8,7 +8,7 @@ import app from '../../app.json';
 import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
-import { makeBackupFile, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
+import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
 import { backupSummary, setupSummary, type ImportFile } from '../backup';
 import { usePlayer } from '../player/PlayerContext';
 import { SourceEditor } from '../components/SourceEditor';
@@ -29,7 +29,7 @@ import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUse
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
 import { planReadingImport, type ImportPlan, type LibraryBook, type ReadElsewhere } from '../reading-history';
 import { getSyncStatus, subscribeSyncStatus, onSyncApplied, connectSync, disconnectSync, syncNow, type SyncStatus } from '../sync';
-import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads } from '../downloads';
+import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads, isWifiOnly, setWifiOnly } from '../downloads';
 import { formatBytes } from '../scrapers/template';
 import type { Downloads } from '../downloads/state';
 import { toggleNarrator } from '../narrators';
@@ -203,6 +203,7 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
   const pickImport = async () => {
     try {
       const f = await pickImportFile();
+      if (f?.kind === 'backup') requireLibrary(); // said here: a message would be hidden behind the open sheet
       if (f) setImportData(f);
     } catch (e: any) { toast(e?.message ?? 'Could not read that file', 'err'); }
   };
@@ -427,6 +428,15 @@ export function SettingsScreen({ builtins, userScrapers, disabled, narrators, li
                   ? `${formatBytes(totalBytesUsed())} of books stored on this device for offline listening.`
                   : 'No books downloaded for offline listening yet.'}
               </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={T.body}>Download on Wi-Fi only</Text>
+                  <Text style={[T.small, { marginTop: 2 }]}>Away from Wi-Fi, downloads wait. A book’s menu can still start it on mobile data.</Text>
+                </View>
+                <FocusSwitch value={isWifiOnly()} onValueChange={setWifiOnly} accessibilityLabel="Download on Wi-Fi only"
+                  trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
+                  {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
+              </View>
               <Button kind="danger" icon="trash-outline" label="Remove all downloads"
                 disabled={Object.keys(downloads).length === 0} onPress={removeAll} />
             </View>

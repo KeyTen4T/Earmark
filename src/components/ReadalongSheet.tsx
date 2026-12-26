@@ -16,7 +16,7 @@ import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
 import { chapterTitle, type TBTorrent, type TBFile } from '../torbox';
 import type { BookMeta } from '../storage';
-import { loadReadalong, deleteReadalong, loadPendingJobs, savePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadEbookSearchUrl } from '../storage';
+import { loadReadalong, deleteReadalong, loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadEbookSearchUrl } from '../storage';
 import { onSyncApplied } from '../sync';
 import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
 import type { EbookCandidate } from '../readalong/ebookSearch';
@@ -161,16 +161,16 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     finishedJobs.current.add(job.id);
     if (outcome.kind === 'done') {
       await saveReadalong(book.hash, outcome.record);
-      await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
+      await changePendingJobs((all) => clearPending(all, book.hash, job.id));
       setRecord(outcome.record);
       toast(`Read-along ready: ${job.matched} of ${job.total} clips matched`);
     } else if (outcome.kind === 'failed') {
       await clearReadalongPartial(book.hash);
-      await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
+      await changePendingJobs((all) => clearPending(all, book.hash, job.id));
       setServerError(outcome.message);
     } else if (outcome.kind === 'cancelled') {
       await clearReadalongPartial(book.hash);
-      await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
+      await changePendingJobs((all) => clearPending(all, book.hash, job.id));
       setServerError('');
     }
   }, [book.hash]);
@@ -282,7 +282,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   const cancelServer = useCallback(async () => {
     if (serverJob && jobRunning(serverJob.status)) {
       try { await cancelJob(serverJob.id); } catch { /* it may already be gone */ }
-      await savePendingJobs(clearPending(await loadPendingJobs(), book.hash));
+      await changePendingJobs((all) => clearPending(all, book.hash, serverJob.id));
       await clearReadalongPartial(book.hash);
       setServerJob({ ...serverJob, status: 'cancelled' });
       toast('Cancelled');

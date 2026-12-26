@@ -18,9 +18,9 @@ import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
 import { cleanName, largestEpub } from './scope';
 import { prettyName } from '../theme';
-import { clearReadalongPartial, getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, loadPendingJobs, savePendingJobs, type BookMeta } from '../storage';
+import { clearReadalongPartial, getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, changePendingJobs, type BookMeta } from '../storage';
 import { fetchEpubBytes } from './source';
-import { submitJob } from './server';
+import { cancelJob, submitJob } from './server';
 import { addPending } from './pending';
 import { notifyPartial } from './partials';
 import * as job from './job';
@@ -170,14 +170,17 @@ export async function buildReadalong(
   epubTorrent: TBTorrent,
   epubFile: TBFile,
   start?: { fileId: number; seconds: number },
+  check: () => void = () => {},
 ): Promise<ReadalongRecord> {
   const bridge = readalongBridge();
   if (!bridge) throw new Error('Read-along is only available in the desktop app.');
   const token = await requireKey();
+  check();
 
   job.preparing('Downloading the EPUB…');
   const url = await getStreamUrl(token, epubTorrent.id, epubFile.id);
   const bytes = await bridge.fetchEpub(url, book.hash);
+  check();
 
   job.preparing('Reading the EPUB…');
   const { title, paragraphs } = parseEpub(bytes);
@@ -248,8 +251,11 @@ export async function submitServerBuild(
       ...(start ? { start } : {}),
     });
 
-    const pending = addPending(await loadPendingJobs(), book.hash, summary.id);
-    await savePendingJobs(pending);
+    if (run !== currentRun) { // cancelled while it was on its way: the server must not build it after all
+      await cancelJob(summary.id).catch(() => {});
+      check();
+    }
+    await changePendingJobs((all) => addPending(all, book.hash, summary.id));
     return summary.id;
   } catch (e) {
     if (run === currentRun && job.getJob().status !== 'cancelled') job.failed(errorMessage(e));
@@ -270,8 +276,9 @@ export async function runReadalong(
   const run = ++currentRun;
   job.resetJob(book.hash);
   try {
-    const { torrent, file } = await ensureEpubInTorbox(candidate, () => stopIfCancelled(run));
-    return await buildReadalong(book, fileIds, torrent, file, start);
+    const check = () => stopIfCancelled(run);
+    const { torrent, file } = await ensureEpubInTorbox(candidate, check);
+    return await buildReadalong(book, fileIds, torrent, file, start, check);
   } catch (e) {
     // Nothing more is coming for this build. (Not when another one has already taken over.)
     if (run === currentRun || job.getJob().status === 'cancelled') await clearReadalongPartial(book.hash);

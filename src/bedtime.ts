@@ -62,11 +62,14 @@ export function sampleNight(n: Night, m: Moment): Night {
 
 export type SpotKind = 'set' | 'touch' | 'half' | 'stop';
 export type Spot = { kind: SpotKind; index: number; position: number; seekBase: number | null; at: number; /** Seconds of book heard after it. */ back: number };
-/** `ended`: the book itself ran out before the timer did. `pickedAt`: when a spot was last chosen. */
-export type Bedtime = { bookId: number; stoppedAt: number; ended?: boolean; pickedAt?: number; spots: Spot[] };
+/**
+ * `ended`: the book itself ran out before the timer did. `pickedAt`: when a spot was last chosen. `onward`: the timer
+ * stopped at the end of a file, so the player waits at the start of the next one, past the stop.
+ */
+export type Bedtime = { bookId: number; stoppedAt: number; ended?: boolean; onward?: boolean; pickedAt?: number; spots: Spot[] };
 
 /** The spots to offer, earliest first; null when there is nowhere to go back to. */
-export function endNight(n: Night, stop: Moment, ended = false): Bedtime | null {
+export function endNight(n: Night, stop: Moment, ended = false, onward = false): Bedtime | null {
   // A spot later in the book than the stop is one the listener has since gone back from.
   const before = (m: Moment) => m.bookId === stop.bookId && stop.heard - m.heard >= SAME_SPOT
     && (m.index < stop.index || (m.index === stop.index && m.position < stop.position));
@@ -82,7 +85,7 @@ export function endNight(n: Night, stop: Moment, ended = false): Bedtime | null 
     if (near) spots.push(spot('half', near));
   }
   if (!spots.length) return null;
-  return { bookId: stop.bookId, stoppedAt: stop.at, ...(ended ? { ended } : {}), spots: [...spots, spot('stop', stop)] };
+  return { bookId: stop.bookId, stoppedAt: stop.at, ...(ended ? { ended } : {}), ...(onward ? { onward } : {}), spots: [...spots, spot('stop', stop)] };
 }
 
 /** Whether the player should still offer the spots. */
@@ -90,6 +93,7 @@ export function offerBedtime(b: Bedtime | null, now: { bookId?: number; index: n
   if (!b || now.bookId !== b.bookId) return false;
   if (b.pickedAt !== undefined && now.at - b.pickedAt > PICKED_MS) return false;
   const stop = b.spots[b.spots.length - 1];
+  if (b.onward && now.index === stop.index + 1) return now.position <= PAST_STOP;
   return now.index < stop.index || (now.index === stop.index && now.position <= stop.position + PAST_STOP);
 }
 
@@ -112,5 +116,5 @@ export function parseBedtime(raw: unknown): Bedtime | null {
   const good = r.spots.every((s) => s && KINDS.includes(s.kind) && num(s.index) && num(s.position) && num(s.at) && num(s.back)
     && (s.seekBase === null || num(s.seekBase)));
   if (!good || r.spots[r.spots.length - 1].kind !== 'stop') return null;
-  return { bookId: r.bookId, stoppedAt: r.stoppedAt, spots: r.spots, ...(r.ended ? { ended: true } : {}), ...(num(r.pickedAt) ? { pickedAt: r.pickedAt } : {}) };
+  return { bookId: r.bookId, stoppedAt: r.stoppedAt, spots: r.spots, ...(r.ended ? { ended: true } : {}), ...(r.onward ? { onward: true } : {}), ...(num(r.pickedAt) ? { pickedAt: r.pickedAt } : {}) };
 }

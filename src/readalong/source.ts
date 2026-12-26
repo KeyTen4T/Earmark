@@ -91,7 +91,33 @@ async function loadDesktop(audioHash: string, record: ReadalongRecord, onDownloa
 }
 
 async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownload?: () => void): Promise<Uint8Array> {
-  return downloadAndroid(await epubUrl(record), audioHash, onDownload);
+  const want = epubSource(record.epub.hash, record.epub.fileId);
+  const saved = await savedEpub(audioHash);
+  if (saved && savedFits(saved.source, want, record.epub.paragraphsSha1, () => textSha1(saved.bytes))) return saved.bytes;
+  try {
+    return await downloadAndroid(() => epubUrl(record), audioHash, want, onDownload);
+  } catch (e) {
+    // The view says when the text does not match the read-along, which is better than nothing offline.
+    if (saved && record.epub.paragraphsSha1) return saved.bytes;
+    throw e;
+  }
+}
+
+/** Names the EPUB a saved copy came from. Pure. */
+export const epubSource = (hash: string, fileId: number): string => `${hash.trim().toLowerCase()}:${fileId}`;
+
+/**
+ * Whether the copy saved for an audiobook is the EPUB its read-along was built from. A build for another EPUB replaces
+ * the copy, and one saved before 1.3.47 does not say where it came from: its text decides then. Pure.
+ */
+export function savedFits(source: string | null, want: string, sha1: string, actualSha1: () => string | null): boolean {
+  if (source === want) return true;
+  if (!sha1) return source === null; // nothing to compare with: trust an old copy, as before
+  return actualSha1() === sha1;
+}
+
+function textSha1(bytes: Uint8Array): string | null {
+  try { return paragraphsSha1(parseEpub(bytes).paragraphs); } catch { return null; }
 }
 
 /**
@@ -108,41 +134,65 @@ export async function fetchEpubBytes(
   const token = await getApiKey();
   if (!token) throw new Error('Add your TorBox API key in Settings to download the EPUB.');
   const { getStreamUrl } = await import('../torbox');
-  const url = await getStreamUrl(token, torrent.id, file.id);
+  const url = () => getStreamUrl(token, torrent.id, file.id);
 
   const bridge = readalongBridge();
   if (bridge) {
+    const link = await url();
     onDownload?.();
-    return bridge.fetchEpub(url, audioHash);
+    return bridge.fetchEpub(link, audioHash);
   }
   const { Platform } = await import('react-native');
-  if (Platform.OS === 'android') return downloadAndroid(url, audioHash, onDownload);
+  if (Platform.OS === 'android') {
+    const want = epubSource(torrent.hash ?? '', file.id);
+    const saved = await savedEpub(audioHash);
+    return saved?.source === want ? saved.bytes : downloadAndroid(url, audioHash, want, onDownload);
+  }
   throw new Error('Building on the server needs the Android app or the desktop app.');
 }
 
-/** Downloads `url` into the app's read-along cache and returns its bytes. Throws a readable error. */
-async function downloadAndroid(url: string, audioHash: string, onDownload?: () => void): Promise<Uint8Array> {
+/** Where the phone keeps an audiobook's EPUB, and beside it a note of which EPUB that is. */
+async function epubFiles(audioHash: string) {
   const { Directory, File, Paths } = await import('expo-file-system');
   const dir = new Directory(Paths.document, 'readalong');
-  const file = new File(dir, `${audioHash}.epub`);
+  return { File, dir, file: new File(dir, `${audioHash}.epub`), note: new File(dir, `${audioHash}.epub.source`) };
+}
+
+async function savedEpub(audioHash: string): Promise<{ bytes: Uint8Array; source: string | null } | null> {
+  const { file, note } = await epubFiles(audioHash);
+  if (!file.exists) return null;
   // 1.3.0-beta.1 could save a whole audiobook here; drop anything too big to be the EPUB.
-  if (file.exists && (file.size ?? 0) > MAX_EPUB_BYTES) file.delete();
-  if (!file.exists) {
-    if (!dir.exists) dir.create({ intermediates: true });
-    onDownload?.();
-    const temp = new File(dir, `${audioHash}.epub.part`);
-    if (temp.exists) temp.delete();
-    try {
-      await File.downloadFileAsync(url, temp, { idempotent: true });
-      if (file.exists) file.delete();
-      if ((temp.size ?? 0) > MAX_EPUB_BYTES) throw new Error('the file is too large to be the EPUB');
-      await temp.move(file, { overwrite: true });
-    } catch (e) {
-      try { if (temp.exists) temp.delete(); } catch { /* ignore */ }
-      throw new Error(`Couldn't download the EPUB: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  if ((file.size ?? 0) > MAX_EPUB_BYTES) { file.delete(); return null; }
+  return { bytes: await file.bytes(), source: note.exists ? (await note.text()).trim() : null };
+}
+
+/** The phone's copy of an audiobook's EPUB as a file, when it is known to be this one. */
+export async function savedEpubFile(audioHash: string, hash: string, fileId: number) {
+  const { file, note } = await epubFiles(audioHash);
+  return file.exists && note.exists && (await note.text()).trim() === epubSource(hash, fileId) ? file : null;
+}
+
+/** Downloads an EPUB into the app's read-along folder and returns its bytes. Throws a readable error. */
+async function downloadAndroid(url: () => Promise<string>, audioHash: string, source: string, onDownload?: () => void): Promise<Uint8Array> {
+  const { File, dir, file, note } = await epubFiles(audioHash);
+  const link = await url();
+  if (!dir.exists) dir.create({ intermediates: true });
+  onDownload?.();
+  const temp = new File(dir, `${audioHash}.epub.part`);
+  if (temp.exists) temp.delete();
+  try {
+    await File.downloadFileAsync(link, temp, { idempotent: true });
+    if ((temp.size ?? 0) > MAX_EPUB_BYTES) throw new Error('the file is too large to be the EPUB');
+    // The note goes first and comes back last: a copy without one is never taken for an EPUB it is not.
+    if (note.exists) note.delete();
+    if (file.exists) file.delete();
+    await temp.move(file, { overwrite: true });
+    note.write(source);
+  } catch (e) {
+    try { if (temp.exists) temp.delete(); } catch { /* ignore */ }
+    throw new Error(`Couldn't download the EPUB: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return file.bytes();
+  return new File(dir, `${audioHash}.epub`).bytes();
 }
 
 /**

@@ -12,6 +12,60 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.46** (24 Dec): the next book of a series got ready, the entry below.
+- **Not released: a full check for bugs and security** (25 Dec). Each fault below was made to happen in the old code and
+  tried again after its fix, except where it says so. None of it on a real phone, TV or the real read-along server.
+  - Closing the desktop app during a read-along build left the TorBox key in a plain file (`config.json`, readable by the
+    user only) with the audio, and the tool running. `stopNow` on `will-quit`; `cleanAll` at start removes what a crash left.
+  - Electron 38 no longer got security fixes; now 45. Data and a key saved by 38 open in it. Other libraries with known
+    flaws were updated; the 11 left are in build tools and have no fix that fits yet.
+  - A second desktop window could not open the saved data and looked like a new installation: one copy at a time now.
+  - The Android app asked for the microphone and for drawing over other apps, and uses neither: `blockedPermissions`.
+  - `insecureServerUrl` took `http://evil\@192.168.1.2` and `http:/evil` for home addresses; the token would have gone out.
+  - One bad character number in a source's answer, an EPUB or a .torrent lost the whole search or file (`char`, `bencode.ts`).
+  - Merging a backup brought back Hardcover links and read-elsewhere books removed since, and kept the older link.
+  - A book removed from TorBox and added again kept its old number in the downloads, so every link was refused
+    (`takeIds`, on each library refresh). Seen in the code, tested as a pure function only.
+  - Read-along: cancelling while the text was being sent, or on the desktop while the EPUB downloaded, did not stop the
+    build; and a build started while another was being checked was forgotten (`changePendingJobs`).
+  - "Save files to a folder": names count bytes (`MAX_BYTES`), as a long Japanese title was refused; and a failed save
+    removes only its own files. The second was a precaution, not seen.
+  - Server (needs an update of the running one): a tool that ended without a result left the job "running" for good and
+    blocked that book; the tool's own error was replaced by the last line of its log; a clean stop failed the build
+    instead of queueing it again; a silent connection is dropped after 60 s.
+- **Not released: five more bugs, Wi-Fi-only downloads, saving a book's files** (25 Dec). Each bug was made to happen in
+  the old code and tried again after its fix, with made-up books: in a browser, the last on an emulated phone, and the
+  EPUB one in Node with a stand-in file system only. None on a real phone or with a real Hardcover account.
+  - Restoring or saving a backup before TorBox's list had arrived left the progress out and said it had worked: progress
+    is kept by torrent id. `requireLibrary` (`src/backup-io.ts`) refuses and says why.
+  - "Mark as finished" was dropped by Hardcover's one-at-a-time guard while a progress push ran. `src/turns.ts` makes
+    finishing and un-finishing wait their turn; a plain progress push is still dropped.
+  - "Find my place" was not offered when "End of this chapter" stopped a book of several files: the player waits at the
+    start of the next file, past the stop. `Bedtime.onward` marks that.
+  - Android kept one EPUB per audiobook and used it for any other EPUB picked later. A note beside the copy
+    (`<hash>.epub.source`) says which it is; a copy without one is judged by its text (`savedFits`).
+  - A toast shown while another was up vanished at once: the first one's animation, cut short, cleared the second.
+  - Wi-Fi only: on by default, device-local (`downloads_wifi_only`). `nextQueued` skips a book that may not use the
+    network, `hold` puts a running one back in the queue without counting a failure (the file it was on starts again),
+    and "Download now, on mobile data" sets `anyNetwork` until a pause. `src/network.ts` hears of changes from
+    `EarmarkSurroundModule`; unknown never blocks. Downloads only wait while the app is alive, else until it is opened.
+  - "Save files to a folder" (`src/save-files.ts`, cover menu of a downloaded book, not on a TV): audio and EPUB copied
+    into a folder the user picks; the app keeps its own copy. EPUBs come from the read-along, the audiobook's own
+    torrent, a quiz pick, or else one of the same name in TorBox. expo-file-system 57's `copy` into a picked folder
+    deletes the target and then fails, so the module's `copyInto` writes the bytes.
+- **Not released: five playback and download bugs** (25 Dec), from a code scan. Each was made to happen in the old code
+  first and tried again after its fix, with made-up books and a fake TorBox: 1 to 3 on an emulated phone (Android 15), 4
+  and 5 in a browser. Not on a real phone.
+  - Every download failed: `attemptFile` read `result.size` after moving the file, when it is null. Each file was fetched
+    three times and the book marked failed, with the whole file on disk.
+  - A stream that failed while the phone was locked was never retried: the retry was a `setTimeout`, and a failed player
+    sends no more status reports to use instead. `src/player/timer.ts` runs a native wait beside it (`wait` in
+    `EarmarkSurroundModule`, with a short wake lock). Unlocking did not help either: the return to the app took the dead
+    stream for a pause. Tried with an expired link and with about 30 s of failing retries, screen off; not in deep sleep.
+  - Skipping back from the lock screen or headphones by more than about 15 s passed for a stall, and recovery jumped
+    forward again. `movedForward` (`recovery.ts`) counts playing on from an earlier spot as progress.
+  - "End of this chapter" stopped the book at once after a jump to a later chapter of the same file. Now it means the
+    chapter jumped to.
+  - A book closed while it was still loading started playing with no player on the screen (`stop`).
 - **1.3.46, next in the series** (24 Dec). The second of the four ideas offered with Ask the book.
   - `src/next-in-series.ts` is pure: `nextInSeries` picks, among books by the same author (`authorsShareSurname`), the one
     right after the current one: by Audible's series (same series asin or name, a number above and at most one more, so a

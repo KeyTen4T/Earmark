@@ -19,7 +19,8 @@ import { MOVED_ON } from '../ending';
 import { setEnding } from '../ending-source';
 import { effectiveRange } from '../hardcover-math';
 import { listeningAdvance, addListening, addListeningHour, localDay, type ListeningHours, type ListenAnchor, type ListeningLog } from '../listening-log';
-import { decideRecovery, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
+import { decideRecovery, movedForward, nextRecovery, recoverySettled, STALL_MS, type PlaybackSnapshot } from './recovery';
+import { startTimer } from './timer';
 import { shouldPushUpdate, TICK_FIELDS } from './visibility';
 import { detectJump, seekSettled } from './seekbase';
 import { jumpOver, noteJump, type Jump } from './jump';
@@ -250,7 +251,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   const lastGoodPosition = useRef(0); // the last position worth resuming from
   const lastProgressAt = useRef(0); // when the position last moved forward
   const recovering = useRef(false);
-  const recoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoveryTimer = useRef<(() => void) | null>(null); // cancels the retry that is waiting
   const recoveryAttempts = useRef(0);
   const recoveryStartedAt = useRef(0);
   const recoveryAnchor = useRef(0); // position a recovery reload should beat
@@ -309,7 +310,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
   // Any user action cancels a pending recovery so it can't fight the new intent.
   function cancelRecovery() {
-    if (recoveryTimer.current) { clearTimeout(recoveryTimer.current); recoveryTimer.current = null; }
+    if (recoveryTimer.current) { recoveryTimer.current(); recoveryTimer.current = null; }
     if (recovering.current || recoveryAttempts.current || recoveryStartedAt.current) {
       recovering.current = false;
       recoveryAttempts.current = 0;
@@ -320,7 +321,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   }
 
   function giveUp() {
-    if (recoveryTimer.current) { clearTimeout(recoveryTimer.current); recoveryTimer.current = null; }
+    if (recoveryTimer.current) { recoveryTimer.current(); recoveryTimer.current = null; }
     recovering.current = false;
     wantPlaying.current = false;
     recoveryAttempts.current = 0;
@@ -339,7 +340,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (!plan) { giveUp(); return; }
     recovering.current = true;
     patch({ recovering: true, error: '' });
-    recoveryTimer.current = setTimeout(() => {
+    recoveryTimer.current = startTimer(() => {
       recoveryTimer.current = null;
       const snap = lastSnapshot.current;
       // The stream healed while we waited: forward progress and a healthy status mean no reload.
@@ -396,7 +397,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // Pause before letting go: a released player can keep sounding in the background with nothing left to control it.
       flushListen();
       clearInterval(check);
-      if (recoveryTimer.current) clearTimeout(recoveryTimer.current);
+      recoveryTimer.current?.();
       try { player.current?.pause(); } catch { /* already gone */ }
       player.current?.remove();
       player.current = null;
@@ -420,7 +421,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           lastGoodPosition.current = pos;
           lastProgressAt.current = Date.now();
           lastSnapshot.current = snapshot(status);
-        } else if (wantPlaying.current && Date.now() - wantPlayingSince.current > INTENT_GRACE_MS && !status.playing && !status.isBuffering && !status.error && !status.didJustFinish) {
+        } else if (wantPlaying.current && Date.now() - wantPlayingSince.current > INTENT_GRACE_MS && !status.playing && !status.isBuffering && !status.error && !status.didJustFinish
+          && !recovering.current && status.playbackState !== 'idle') { // a dead stream is not a pause: its retry goes on
           // The OS paused us while we were away (a call, another app took focus): don't fight it.
           wantPlaying.current = false;
           notePaused(); // remember it, so the eventual resume rewinds like any other pause
@@ -536,8 +538,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   };
 
   // The night is over: keep its spots for the morning.
-  const keepNight = (ended = false) => {
-    const b = night.current && endNight(night.current, moment(), ended);
+  const keepNight = (ended = false, onward = false) => {
+    const b = night.current && endNight(night.current, moment(), ended, onward);
     night.current = null;
     if (b) setBedtime(b);
   };
@@ -607,6 +609,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       const reportedNow = status.currentTime ?? 0;
       const ours = jsSeek.current;
       if (ours && seekSettled(ours.target, ours.at, reportedNow, Date.now(), st.current.rate)) jsSeek.current = null;
+      let skipped = false;
       if (!jsSeek.current && !pending.current && !recovering.current && status.isLoaded) {
         const jump = detectJump({
           position: st.current.position,
@@ -615,6 +618,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           playing: st.current.playing,
           seekPending: st.current.seekPending,
         }, reportedNow, Date.now());
+        skipped = jump.jumped;
         if (jump.jumped) { setSeekBase(jump.target); if (night.current) night.current = touchNight(night.current, { ...moment(), position: reportedNow }); }
       }
       const pend = pending.current;
@@ -636,7 +640,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       const prev = lastSnapshot.current;
 
       // Forward progress is what separates a stall from normal playback.
-      const progressed = Number.isFinite(pos) && pos > lastGoodPosition.current + 0.25;
+      // Not from an earlier spot while a load or a seek of our own is on its way: those reports are still about the old one.
+      const progressed = movedForward(lastGoodPosition.current, pend || jsSeek.current || recovering.current ? null : prev, snap);
       if (progressed) {
         lastGoodPosition.current = pos;
         lastProgressAt.current = Date.now();
@@ -706,7 +711,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // crosses into the next embedded chapter. Status ticks are too coarse to catch the boundary
       // itself, so remember the chapter the timer is waiting on and stop once a later one is playing.
       const emb = st.current.embedded;
-      if (!emb || st.current.sleep?.kind !== 'chapter' || pend) sleepChapter.current = null; // a seek re-arms it
+      if (!emb || st.current.sleep?.kind !== 'chapter' || pend || jsSeek.current || skipped) sleepChapter.current = null; // a seek re-arms it, once it has landed
       else if (!st.current.loading && !recovering.current) {
         const bi = chapterAt(emb, pos);
         if (sleepChapter.current === null || bi < sleepChapter.current) sleepChapter.current = bi;
@@ -734,7 +739,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           if (c.sleep?.kind === 'chapter') {
             wantPlaying.current = false;
             sleptAt.current = Date.now();
-            keepNight();
+            keepNight(false, true);
             clearSleep();
             loadChapter(c.index + 1, 0, false); // queue next chapter, paused
           } else {
@@ -1140,6 +1145,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     lastProgressAt.current = Date.now();
     setSeekBase(t);
     jsSeek.current = { target: t, at: Date.now() };
+    sleepChapter.current = null; // "end of this chapter" now means the one chosen here
     patch({ position: t, positionAt: Date.now(), seekPending: true });
     player.current?.seekTo(t).catch(() => {});
   };
@@ -1323,11 +1329,15 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     pausedAt.current = null;
     loadStarted.current = false;
     persist(true, done);
+    // A file still loading must not start once the book is closed, nor bring the lock screen controls back.
+    loadToken.current++;
+    pending.current = null;
+    awaitingSource.current = false;
     player.current?.pause();
     const lock = (player.current as any)?.clearLockScreenControls;
     if (typeof lock === 'function') lock.call(player.current);
     setSeekBase(null);
-    patch({ book: null, chapters: [], embedded: null, jump: null, playing: false, recovering: false, local: false });
+    patch({ book: null, chapters: [], embedded: null, jump: null, playing: false, loading: false, recovering: false, local: false });
   };
 
   const updateMeta = (bookId: number, m: BookMeta) => {

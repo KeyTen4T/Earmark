@@ -203,7 +203,17 @@ function createWindow() {
   }
 }
 
+// One copy at a time: a second could not open the saved data, and would look like a new installation.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
 app.whenReady().then(() => {
+  readalong.cleanAll(path.join(app.getPath('userData'), 'readalong'));
   try { updater.clear(); } catch { /* a leftover download is only wasted space */ }
   // Some sources turn away anything that doesn't look like an ordinary browser.
   session.defaultSession.setUserAgent(session.defaultSession.getUserAgent().replace(/\s(Electron|Earmark|earmark-desktop)\/\S+/gi, ''));
@@ -221,3 +231,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (activeRun) activeRun.stopNow(); });

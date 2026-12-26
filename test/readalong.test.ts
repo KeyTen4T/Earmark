@@ -8,7 +8,7 @@ import {
   withTimingCorrection, isDenseRecord, stripPartial, effectiveReadalong,
   type ReadalongRecord,
 } from '../src/readalong/anchors';
-import { paragraphSource, findEpubTorrent } from '../src/readalong/source';
+import { paragraphSource, findEpubTorrent, epubSource, savedFits } from '../src/readalong/source';
 import { computeWindow, shouldRecentre, growWindow, WINDOW_BEHIND, WINDOW_AHEAD, WINDOW_CHUNK } from '../src/readalong/window';
 
 // --------------------------------------------------------------------------------------
@@ -542,4 +542,15 @@ test('nearestKnownPara: this file, then an earlier file, then a later file, else
   assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [[10, 1, 3]] }, { id: 2, anchors: [] }]), w2p, 2, 5), 1);
   assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [] }, { id: 2, anchors: [[180, 3, 7]] }]), w2p, 1, 30), 3);
   assert.equal(nearestKnownPara(rec([{ id: 1, anchors: [] }]), w2p, 1, 30), 0);
+});
+
+test('a saved EPUB is used only for the read-along built from it', () => {
+  const want = epubSource('AA', 1);
+  const never = () => { throw new Error('should not read the text'); };
+  assert.equal(savedFits('aa:1', want, 'sha', never), true);
+  assert.equal(savedFits('bb:2', want, 'sha', () => 'other'), false);
+  assert.equal(savedFits(null, want, 'sha', () => 'sha'), true); // an old copy without a note, but the right text
+  assert.equal(savedFits(null, want, 'sha', () => null), false); // unreadable
+  assert.equal(savedFits(null, want, '', never), true); // an old record has nothing to compare with
+  assert.equal(savedFits('bb:2', want, '', never), false);
 });

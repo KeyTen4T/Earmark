@@ -30,6 +30,8 @@ export type DownloadBook = {
   files: DownloadFile[];
   status: BookStatus;
   error?: string;
+  /** "Download anyway": this one may use mobile data. */
+  anyNetwork?: boolean;
   /** Insertion time, so the queue stays FIFO. */
   added: number;
   updated: number;
@@ -86,6 +88,16 @@ export function upsert(downloads: Downloads, book: DownloadBook): Downloads {
   return { ...downloads, [book.hash]: book };
 }
 
+/** A book removed from TorBox and added again has a new number there; links are asked for by it. Same object when nothing changed. */
+export function takeIds(downloads: Downloads, books: { id: number; hash?: string }[]): Downloads {
+  let next = downloads;
+  for (const { id, hash } of books) {
+    const have = hash ? next[bookKey(hash)] : undefined;
+    if (have && have.id !== id) next = upsert(next, { ...have, id });
+  }
+  return next;
+}
+
 export function remove(downloads: Downloads, hash: string): Downloads {
   const key = bookKey(hash);
   if (!(key in downloads)) return downloads;
@@ -139,10 +151,15 @@ export function activeBook(downloads: Downloads): DownloadBook | undefined {
   return Object.values(downloads).find((b) => b.status === 'downloading');
 }
 
-/** One book downloads at a time: the oldest queued record goes next. */
-export function nextQueued(downloads: Downloads): DownloadBook | undefined {
+/** What the phone is on: `wifi` is null when that cannot be told, which never holds a download back. */
+export type Net = { wifiOnly: boolean; wifi: boolean | null };
+
+export const mayDownload = (book: DownloadBook, net: Net): boolean => !net.wifiOnly || net.wifi !== false || !!book.anyNetwork;
+
+/** One book downloads at a time: the oldest queued record that may use this network goes next. */
+export function nextQueued(downloads: Downloads, net: Net = { wifiOnly: false, wifi: null }): DownloadBook | undefined {
   return Object.values(downloads)
-    .filter((b) => b.status === 'queued')
+    .filter((b) => b.status === 'queued' && mayDownload(b, net))
     .sort((a, b) => a.added - b.added || a.id - b.id)[0];
 }
 
@@ -160,11 +177,17 @@ export function start(book: DownloadBook, now = Date.now()): DownloadBook {
   return { ...book, status: 'downloading', error: undefined, updated: now };
 }
 
+/** Wi-Fi went away: back in the queue, where it waits for Wi-Fi without counting as a failed attempt. */
+export function hold(book: DownloadBook, now = Date.now()): DownloadBook {
+  return { ...pause(book, now), status: 'queued' };
+}
+
 /** Manual pause: the in-flight file goes back to pending and waits for a resume. */
 export function pause(book: DownloadBook, now = Date.now()): DownloadBook {
   return {
     ...book,
     status: 'paused',
+    anyNetwork: undefined, // resuming later, maybe elsewhere, asks again
     files: book.files.map((f) => (f.status === 'downloading' ? { ...f, status: 'pending' as const, received: 0 } : f)),
     updated: now,
   };

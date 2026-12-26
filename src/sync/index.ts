@@ -55,6 +55,7 @@ export function subscribeSyncStatus(fn: (s: SyncStatus) => void): () => void {
 let token: string | null = null;
 let idToHash = new Map<number, string>();
 let hashToId = new Map<string, number>();
+let libraryKnown = false;
 let running = false;
 let queued = false;
 // The run queued behind the current cycle, shared by every caller that asked meanwhile.
@@ -85,7 +86,14 @@ export function setSyncLibrary(books: TBTorrent[]): void {
   }
   idToHash = idTo;
   hashToId = hashTo;
+  libraryKnown = true;
 }
+
+/**
+ * Whether TorBox's list has arrived since the app started. Progress and Hardcover links are kept by torrent id, so
+ * until then a backup would be made without them, or restored without them.
+ */
+export const isLibraryKnown = (): boolean => libraryKnown;
 
 /** Debounced sync after the user edits meta / hidden / wishlist / settings (~5s). */
 export function scheduleSync(): void {

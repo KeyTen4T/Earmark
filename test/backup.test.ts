@@ -321,3 +321,20 @@ test('import: a setup file parses as one, and an unknown kind is rejected readab
   assert.throws(() => parseImportFile({ app: 'other', kind: 'setup', data: {} }), /not an Earmark/i);
   assert.throws(() => parseImportFileText('not json'), /Not valid JSON/);
 });
+
+test('merging an old backup keeps what was removed since removed, and takes the newer link', () => {
+  const hash = 'c'.repeat(40), kept = 'd'.repeat(40);
+  const entry = { id: 'e1', source: 'earmark', title: 'Removed since' };
+  const link = (title: string, h = hash) => ({ bookId: 1, title, authors: [], userBookId: 9, hash: h });
+  const data = (sync: object, more: object): BackupData => ({
+    sync: { ...emptyDoc(), ...sync }, sources: [], disabled: [], ebookSearchUrl: '', readalongServerUrl: '', hardcoverLinks: {}, narrators: [], readElsewhere: [], ...more,
+  } as unknown as BackupData);
+  const device = data({ readElsewhere: { e1: { value: null, updated: 200 } }, hcLinks: { [hash]: { value: null, updated: 200 }, [kept]: { value: link('old', kept), updated: 100 } } },
+    { hardcoverLinks: { 8: link('old', kept) } });
+  const file = data({ readElsewhere: { e1: { value: entry, updated: 100 } }, hcLinks: { [hash]: { value: link('x'), updated: 100 }, [kept]: { value: link('new', kept), updated: 200 } } },
+    { readElsewhere: [entry, { ...entry, id: 'e2' }], hardcoverLinks: { 7: link('x'), 8: link('new', kept), 9: { bookId: 2 } } });
+  const out = mergeBackupData(device, file);
+  assert.deepEqual(out.readElsewhere.map((e) => e.id), ['e2']); // e2 has no record of its own, so it is only added
+  assert.deepEqual(Object.keys(out.hardcoverLinks), ['8', '9']);
+  assert.equal((out.hardcoverLinks['8'] as { title: string }).title, 'new');
+});

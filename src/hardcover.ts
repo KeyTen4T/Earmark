@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { mapHardcoverHistory, type ReadElsewhere } from './reading-history';
 import { serial } from './write-queue';
 import { fetchWithTimeout } from './fetch-timeout';
+import { makeTurns } from './turns';
 import { hardcoverErrorMessage, linksNeedingCatchUp, pickMatchingEdition } from './hardcover-api';
 import { hasRange, nextRange, listenedSeconds, rangeProgress, reachedRangeEnd, type HcRange, undatedReads, readToDate } from './hardcover-math';
 import { emitLocalChange } from './sync/events';
@@ -380,7 +381,9 @@ export async function linkBook(torrentId: number, book: HcBook, hash?: string, r
 
 export { listenedSeconds, type HcRange };
 
-const inflight = new Set<number>();
+// One request at a time per book. A progress push that finds one running is dropped, the next is never far off;
+// finishing and un-finishing wait their turn, because nothing sends them again.
+const turns = makeTurns<number>();
 
 // ---- Last sync failure, so the player can show it. Cleared on the next successful sync. ----
 export type HcSyncError = { message: string; at: number };
@@ -414,89 +417,86 @@ function notifyRangeFinished(e: HcRangeFinished) {
 /** Pushes progress to Hardcover. Throttled per book; pass force on pause/finish. */
 export type Spot = { sizes: number[]; index: number; position: number; duration: number };
 export async function syncProgress(torrentId: number, spot: Spot, finished: boolean, force = false, hash?: string) {
-  if (inflight.has(torrentId)) return;
-  inflight.add(torrentId);
+  if (!finished && turns.busy(torrentId)) return;
+  return turns.take(torrentId, () => pushProgress(torrentId, spot, finished, force, hash));
+}
+
+async function pushProgress(torrentId: number, spot: Spot, finished: boolean, force: boolean, hash?: string) {
+  if (!(await getHcToken())) return;
+  const link = await getLink(torrentId);
+  if (!link) return;
+  const range = hasRange(link) ? { fromIndex: link.fromIndex, toIndex: link.toIndex } : undefined;
+  const progress = rangeProgress(spot.sizes, spot.index, spot.position, spot.duration, range, link.audioSeconds);
+  if (progress.where === 'before') return;
+  const rangeDone = progress.where === 'after'
+    || reachedRangeEnd(spot.index, spot.position, spot.duration, range, spot.sizes.length);
+  const finishing = progress.where === 'in' ? (finished || rangeDone) : rangeDone;
+  if (link.finished && (finished || finishing)) return;
+  const seconds = finishing && link.audioSeconds
+    ? link.audioSeconds
+    : progress.seconds;
+  const now = Date.now();
+  const pushKey = `${torrentId}:${link.userBookId}`;
+  const last = lastPushed.get(pushKey);
+  if (!force && !finishing && last && now - last.at < 120_000) return;
+  if (!finishing && last && Math.abs(seconds - last.seconds) < 30) return;
+
   try {
-    if (!(await getHcToken())) return;
-    const link = await getLink(torrentId);
-    if (!link) return;
-    const range = hasRange(link) ? { fromIndex: link.fromIndex, toIndex: link.toIndex } : undefined;
-    const progress = rangeProgress(spot.sizes, spot.index, spot.position, spot.duration, range, link.audioSeconds);
-    if (progress.where === 'before') return;
-    const rangeDone = progress.where === 'after'
-      || reachedRangeEnd(spot.index, spot.position, spot.duration, range, spot.sizes.length);
-    const finishing = progress.where === 'in' ? (finished || rangeDone) : rangeDone;
-    if (link.finished && (finished || finishing)) return;
-    const seconds = finishing && link.audioSeconds
-      ? link.audioSeconds
-      : progress.seconds;
-    const now = Date.now();
-    const pushKey = `${torrentId}:${link.userBookId}`;
-    const last = lastPushed.get(pushKey);
-    if (!force && !finishing && last && now - last.at < 120_000) return;
-    if (!finishing && last && Math.abs(seconds - last.seconds) < 30) return;
+    const object: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
+    if (link.editionId) object.edition_id = link.editionId;
 
-    try {
-      const object: Record<string, unknown> = { progress_seconds: Math.max(0, Math.round(seconds)) };
-      if (link.editionId) object.edition_id = link.editionId;
-
-      // Check every time that the book is on Currently Reading and has a read in progress. The stored
-      // readId is not trusted: links made before 1.3.21 point at reads Earmark inserted itself, which
-      // Hardcover does not show, and the user may have moved the book to another shelf since.
-      const [statusId, open] = await Promise.all([bookStatus(link.userBookId), findReadInProgress(link.userBookId)]);
-      let read = open;
-      if (statusId !== STATUS.READING || !read) {
-        await setBookStatus(link.userBookId, STATUS.READING);
-        read = read ?? await findReadInProgress(link.userBookId);
-      }
-      if (!read) throw new Error('Hardcover did not return a read in progress');
-      const readId = await updateReadProgress(read.id, object);
-      // Status 3 lets the server finish the read and set its finished date itself.
-      if (finishing) await setBookStatus(link.userBookId, STATUS.READ);
-
-      lastPushed.set(pushKey, { at: now, seconds });
-      // Only a change other devices need is written to the synced link: a throttle-only write would
-      // stamp the link and upload the whole sync document every two minutes while playing.
-      const update: SyncLinkUpdate = {};
-      if (readId !== link.readId) update.readId = readId;
-      if (finishing) update.finished = true;
-      const saved = update.readId !== undefined || update.finished !== undefined
-        ? await updateSyncedLink(torrentId, link.userBookId, update, hash)
-        : true;
-      setSyncError(null);
-      if (saved && finishing && !link.finished && range) {
-        const next = nextRange(spot.sizes.length, range);
-        if (next) notifyRangeFinished({ torrentId, link, nextRange: next });
-      }
-    } catch (e: any) {
-      console.warn('Hardcover sync failed', e);
-      setSyncError(e?.message ?? 'Hardcover sync failed');
+    // Check every time that the book is on Currently Reading and has a read in progress. The stored
+    // readId is not trusted: links made before 1.3.21 point at reads Earmark inserted itself, which
+    // Hardcover does not show, and the user may have moved the book to another shelf since.
+    const [statusId, open] = await Promise.all([bookStatus(link.userBookId), findReadInProgress(link.userBookId)]);
+    let read = open;
+    if (statusId !== STATUS.READING || !read) {
+      await setBookStatus(link.userBookId, STATUS.READING);
+      read = read ?? await findReadInProgress(link.userBookId);
     }
-  } finally {
-    inflight.delete(torrentId);
+    if (!read) throw new Error('Hardcover did not return a read in progress');
+    const readId = await updateReadProgress(read.id, object);
+    // Status 3 lets the server finish the read and set its finished date itself.
+    if (finishing) await setBookStatus(link.userBookId, STATUS.READ);
+
+    lastPushed.set(pushKey, { at: now, seconds });
+    // Only a change other devices need is written to the synced link: a throttle-only write would
+    // stamp the link and upload the whole sync document every two minutes while playing.
+    const update: SyncLinkUpdate = {};
+    if (readId !== link.readId) update.readId = readId;
+    if (finishing) update.finished = true;
+    const saved = update.readId !== undefined || update.finished !== undefined
+      ? await updateSyncedLink(torrentId, link.userBookId, update, hash)
+      : true;
+    setSyncError(null);
+    if (saved && finishing && !link.finished && range) {
+      const next = nextRange(spot.sizes.length, range);
+      if (next) notifyRangeFinished({ torrentId, link, nextRange: next });
+    }
+  } catch (e: any) {
+    console.warn('Hardcover sync failed', e);
+    setSyncError(e?.message ?? 'Hardcover sync failed');
   }
 }
 
 /** Marks a linked book Read or Currently Reading on Hardcover. */
-export async function syncFinished(torrentId: number, finished: boolean, hash?: string) {
-  if (inflight.has(torrentId)) return;
-  inflight.add(torrentId);
+export function syncFinished(torrentId: number, finished: boolean, hash?: string): Promise<void> {
+  return turns.take(torrentId, () => pushFinished(torrentId, finished, hash));
+}
+
+async function pushFinished(torrentId: number, finished: boolean, hash?: string) {
+  if (!(await getHcToken())) return;
+  const link = await getLink(torrentId);
+  if (!link) return;
   try {
-    if (!(await getHcToken())) return;
-    const link = await getLink(torrentId);
-    if (!link) return;
-    try {
-      await setBookStatus(link.userBookId, finished ? STATUS.READ : STATUS.READING);
-      await updateSyncedLink(torrentId, link.userBookId, finished
-        ? { finished: true }
-        : { finished: false, readId: null }, hash);
-      setSyncError(null);
-    } catch (e: any) {
-      console.warn('Hardcover finished sync failed', e);
-      setSyncError(e?.message ?? 'Hardcover sync failed');
-    }
-  } finally {
-    inflight.delete(torrentId);
+    await setBookStatus(link.userBookId, finished ? STATUS.READ : STATUS.READING);
+    await updateSyncedLink(torrentId, link.userBookId, finished
+      ? { finished: true }
+      : { finished: false, readId: null }, hash);
+    setSyncError(null);
+  } catch (e: any) {
+    console.warn('Hardcover finished sync failed', e);
+    setSyncError(e?.message ?? 'Hardcover sync failed');
   }
 }
 

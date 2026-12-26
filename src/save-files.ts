@@ -1,0 +1,135 @@
+// "Save files to a folder": copies a downloaded book's audio, and its EPUB when there is one, out of the app's own
+// storage into a folder the listener picks, where any app can open them. The app keeps its own copy to play from, so
+// nothing done to the saved files can break the book. Android only.
+import { Platform } from 'react-native';
+import { Directory, File, Paths } from 'expo-file-system';
+import { getDownloads, localUriFor } from './downloads';
+import { bookKey, isComplete } from './downloads/state';
+import { distinct, fileName, folderName, safeName } from './downloads/save-names';
+import { displayAuthor, displayTitle } from './book-name';
+import { pickEpub } from './quiz';
+import { savedEpubFile } from './readalong/source';
+import { copyInto } from './surround';
+import { getApiKey, loadQuizEbooks, loadReadalongEffective, type BookMeta } from './storage';
+import { getStreamUrl, isReady, listTorrents, type TBTorrent } from './torbox';
+
+export type Saved = { folder: string; audio: number; epubs: number; /** Why an EPUB that exists was not saved. */ epubError?: string };
+
+let busy = false;
+
+/** Whether the book's menu offers it: everything is on this device. */
+export function canSaveFiles(hash: string | undefined): boolean {
+  const rec = hash ? getDownloads()[bookKey(hash)] : undefined;
+  return Platform.OS === 'android' && !!rec && isComplete(rec);
+}
+
+type Epub = { name: string; hash: string; fileId: number };
+
+/**
+ * The book's EPUBs: the one its read-along was built from, any inside the audiobook's own download, and one in TorBox
+ * by the same name. Without a connection only the first can be told.
+ */
+async function findEpubs(book: TBTorrent, title: string, author: string | undefined): Promise<Epub[]> {
+  const out = new Map<string, Epub>();
+  const add = (hash: string, fileId: number, name?: string) => {
+    const key = `${hash.toLowerCase()}:${fileId}`;
+    if (!out.has(key)) out.set(key, { hash: hash.toLowerCase(), fileId, name: name ? fileName(name, title) : `${safeName(title)}.epub` });
+  };
+  const token = await getApiKey();
+  const all = token ? await listTorrents(token).catch(() => [] as TBTorrent[]) : [];
+  const nameOf = (hash: string, id: number) =>
+    all.find((t) => t.hash?.toLowerCase() === hash.toLowerCase())?.files?.find((f) => f.id === id)?.name;
+
+  const record = await loadReadalongEffective(book.hash);
+  if (record?.epub.hash) add(record.epub.hash, record.epub.fileId, nameOf(record.epub.hash, record.epub.fileId));
+  const own = all.find((t) => t.hash?.toLowerCase() === book.hash.toLowerCase()) ?? book;
+  for (const f of own.files ?? []) if (/\.epub$/i.test(f.name)) add(book.hash, f.id, f.name);
+  for (const [key, e] of Object.entries(await loadQuizEbooks())) {
+    if (key.startsWith(`${book.hash.toLowerCase()}|`)) add(e.hash, e.fileId, nameOf(e.hash, e.fileId));
+  }
+  if (!out.size) {
+    for (const t of all.filter(isReady)) {
+      const e = pickEpub(t, title, author);
+      if (e) { add(e.hash, e.fileId, nameOf(e.hash, e.fileId)); break; }
+    }
+  }
+  return [...out.values()];
+}
+
+/** The EPUB as a file to copy from: the read-along's own copy, else a fresh download the caller deletes. */
+async function epubToCopy(book: TBTorrent, e: Epub): Promise<{ file: File; temporary: boolean }> {
+  const saved = await savedEpubFile(book.hash.toLowerCase(), e.hash, e.fileId);
+  if (saved) return { file: saved, temporary: false };
+  const token = await getApiKey();
+  const torrent = token && (await listTorrents(token)).find((t) => t.hash?.toLowerCase() === e.hash);
+  if (!token || !torrent) throw new Error('it is no longer in your TorBox');
+  const temp = new File(Paths.cache, `save-${Date.now()}-${e.fileId}.epub`);
+  await File.downloadFileAsync(await getStreamUrl(token, torrent.id, e.fileId), temp, { idempotent: true });
+  return { file: temp, temporary: true };
+}
+
+/**
+ * Asks for a folder and copies the book into a new one inside it. Null when no folder was picked. `onStart` fires once
+ * the copying begins. When the audio cannot all be copied, what was copied is removed again and it throws.
+ */
+export async function saveBookFiles(book: TBTorrent, meta: BookMeta, onStart: (folder: string) => void): Promise<Saved | null> {
+  if (busy) throw new Error('Another book is still being saved');
+  const rec = getDownloads()[bookKey(book.hash)];
+  if (!rec || !isComplete(rec)) throw new Error('Download the book first');
+  busy = true;
+  try {
+    let picked: Directory;
+    try { picked = await Directory.pickDirectoryAsync(); } catch (e: any) {
+      if (/cancel/i.test(`${e?.code} ${e?.message}`)) return null;
+      throw new Error('Couldn’t open the folder picker on this device');
+    }
+    const title = displayTitle(book.name, meta);
+    const author = displayAuthor(book.name, meta);
+    const folder = folderName(title, author);
+    onStart(folder);
+    const epubs = await findEpubs(book, title, author);
+    const names = distinct([...rec.files.map((f) => fileName(f.name)), ...epubs.map((e) => e.name)]);
+    const dir = picked.createDirectory(folder);
+    // The plain type keeps Android from adding an ending of its own to a name.
+    const made: File[] = [];
+    const put = async (from: File, name: string) => {
+      const to = dir.createFile(name, 'application/octet-stream');
+      made.push(to);
+      const size = from.size;
+      if (await copyInto(from.uri, to.uri) !== size) throw new Error('a file wasn’t copied completely');
+    };
+    try {
+      for (const [i, f] of rec.files.entries()) {
+        const uri = localUriFor(rec.hash, f.id);
+        if (!uri) throw new Error('part of the download is missing');
+        await put(new File(uri), names[i]);
+      }
+    } catch (e: any) {
+      // Only what was put there now: some folders come from an app that hands back one that already existed.
+      for (const f of made) try { f.delete(); } catch { /* never got there */ }
+      try { if (!dir.list().length) dir.delete(); } catch { /* the folder may be gone */ }
+      throw new Error(`Couldn’t save the book: ${e?.message ?? e}`);
+    }
+    const out: Saved = { folder, audio: rec.files.length, epubs: 0 };
+    for (const [i, e] of epubs.entries()) {
+      let from: { file: File; temporary: boolean } | null = null;
+      try {
+        from = await epubToCopy(book, e);
+        await put(from.file, names[rec.files.length + i]);
+        out.epubs++;
+      } catch (err: any) {
+        out.epubError = err?.message ?? String(err);
+      } finally {
+        if (from?.temporary) try { from.file.delete(); } catch { /* ignore */ }
+      }
+    }
+    return out;
+  } finally {
+    busy = false;
+  }
+}
+
+export function savedText(s: Saved): string {
+  const what = s.epubs ? `audio and ${s.epubs === 1 ? 'the EPUB' : `${s.epubs} EPUBs`}` : 'audio';
+  return `Saved the ${what} in “${s.folder}”${s.epubError ? `. An EPUB couldn’t be saved: ${s.epubError}` : ''}`;
+}

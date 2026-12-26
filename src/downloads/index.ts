@@ -6,13 +6,14 @@ import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { DownloadTask } from 'expo-file-system';
 import { chapterList, getStreamUrl, type TBTorrent } from '../torbox';
-import { loadDownloads, saveDownloads } from '../storage';
+import { loadDownloads, loadWifiOnly, saveDownloads, saveWifiOnly } from '../storage';
+import { onWifi, watchWifi } from '../network';
 import { formatBytes } from '../scrapers/template';
 import {
-  activeBook, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get,
-  isComplete, markForRedownload, nextQueued, pause, recordBytes, reconcileAfterRestart,
-  remainingBytes, remove, resume, setBookStatus, settleFile, start, totalBytes, upsert, verifyFiles,
-  DISK_MARGIN_BYTES, type DownloadBook, type Downloads,
+  activeBook, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get, hold,
+  isComplete, markForRedownload, mayDownload, nextQueued, pause, recordBytes, reconcileAfterRestart,
+  remainingBytes, remove, resume, setBookStatus, settleFile, start, takeIds, totalBytes, upsert, verifyFiles,
+  DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net,
 } from './state';
 
 const BOOKS_DIR = 'books';
@@ -32,6 +33,7 @@ let runToken = 0;
 let activeTask: DownloadTask | null = null;
 let activeHash = '';
 let wake: (() => void) | null = null;
+let net: Net = { wifiOnly: true, wifi: null };
 
 const emit = () => { for (const l of listeners) l(state); };
 function setState(next: Downloads) { state = next; emit(); }
@@ -55,6 +57,11 @@ export function subscribeDownloads(fn: (d: Downloads) => void): () => void {
   fn(state);
   return () => { listeners.delete(fn); };
 }
+
+export const isWifiOnly = (): boolean => net.wifiOnly;
+
+/** In the queue only because the phone is not on Wi-Fi. */
+export const waitsForWifi = (book: DownloadBook | undefined): boolean => book?.status === 'queued' && !mayDownload(book, net);
 
 export const totalBytesUsed = (): number => totalBytes(state);
 
@@ -98,7 +105,9 @@ async function ensureLoaded(): Promise<void> {
 
 async function initOnce(): Promise<void> {
   try {
-    const saved = await loadDownloads();
+    const [saved, wifiOnly] = await Promise.all([loadDownloads(), loadWifiOnly()]);
+    net = { wifiOnly, wifi: onWifi() };
+    watchWifi((wifi) => setNet({ wifi }));
     const { downloads, resume: resumeHashes } = reconcileAfterRestart(saved);
     let next = verifyOnDisk(downloads);
     cleanupFolders(next);
@@ -108,7 +117,7 @@ async function initOnce(): Promise<void> {
     }
     setState(next);
     persistNow();
-    if (resumeHashes.length) void pump();
+    void pump(); // the one that was running, or one that was waiting for Wi-Fi
   } catch {
     // File system unavailable: leave downloads empty rather than break the app.
   } finally {
@@ -177,12 +186,59 @@ function cleanupBookDir(dir: Directory, book: DownloadBook): void {
   }
 }
 
+// ---- Wi-Fi only ----
+
+/** The network or the setting changed: stop what may not go on, start what may. */
+function setNet(patch: Partial<Net>): void {
+  net = { ...net, ...patch };
+  const active = activeBook(state);
+  if (active && !mayDownload(active, net)) {
+    setState(upsert(state, hold(active)));
+    persistNow();
+    stopTransfer(active.hash);
+  } else setState({ ...state }); // the same books, but what they wait for reads differently
+  if (ready) void pump();
+}
+
+export function setWifiOnly(on: boolean): void {
+  void saveWifiOnly(on);
+  setNet({ wifiOnly: on, wifi: onWifi() });
+}
+
+/** "Download anyway": lets one book use mobile data. */
+export function downloadAnyway(hash: string): void {
+  if (Platform.OS === 'web') return;
+  const b = get(state, hash);
+  if (!b) return;
+  setState(upsert(state, { ...resume(b), anyNetwork: true }));
+  persistNow();
+  void pump();
+}
+
+/** Stops the transfer of a book whose record already says it is not downloading. */
+function stopTransfer(key: string): void {
+  if (runningHash !== key) return;
+  if (activeTask) { try { activeTask.pauseAsync(); } catch { /* already gone */ } }
+  wake?.();
+}
+
 // ---- Actions ----
+
+/** Called with each fresh list from TorBox: see `takeIds`. */
+export async function noteLibrary(books: TBTorrent[]): Promise<void> {
+  if (Platform.OS === 'web') return;
+  await ensureLoaded();
+  const next = takeIds(state, books);
+  if (next === state) return;
+  setState(next);
+  persistNow();
+}
 
 export async function queueBook(book: TBTorrent): Promise<void> {
   if (Platform.OS === 'web') return;
   await ensureLoaded();
   if (!book.hash) throw new Error('This book has no info hash to download by.');
+  await noteLibrary([book]);
   const key = bookKey(book.hash);
   const existing = get(state, key);
   if (existing) {
@@ -213,10 +269,7 @@ export function pauseDownload(hash: string): void {
   if (!b) return;
   setState(upsert(state, pause(b)));
   persistNow();
-  if (runningHash === key) {
-    if (activeTask) { try { activeTask.pauseAsync(); } catch { /* already gone */ } }
-    wake?.();
-  }
+  stopTransfer(key);
 }
 
 export function resumeDownload(hash: string): void {
@@ -273,7 +326,7 @@ export function markFileForRedownload(hash: string | undefined, fileId: number):
 function pump(): void {
   if (Platform.OS === 'web' || running) return;
   if (activeBook(state)) return;
-  const queued = nextQueued(state);
+  const queued = nextQueued(state, net);
   if (!queued) return;
   setState(upsert(state, start(queued)));
   persistNow();
@@ -353,11 +406,14 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
     const cur = get(state, key);
     if (!cur || cur.status !== 'downloading') return 'pause'; // the user paused us
     if (!result) return 'pause';
-    if (result.size === f.size) {
+    // Read before the move: `result` still names the .part file, so afterwards its size is null and every
+    // finished download was thrown away as the wrong size.
+    const size = result.size;
+    if (size === f.size) {
       const final = new File(dir, name);
       if (final.exists) final.delete();
       await temp.move(final, { overwrite: true });
-      setState(upsert(state, settleFile(cur, fileId, result.size)));
+      setState(upsert(state, settleFile(cur, fileId, size)));
       persistNow();
       return 'done';
     }

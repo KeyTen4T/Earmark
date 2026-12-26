@@ -637,6 +637,7 @@ class ReadalongServer:
         log.info("job %s launching readalong.py", job_id)
 
         proc = None
+        interrupted = False  # stopped by the server closing: it starts over, so its input stays
         try:
             with open(stderr_path, "wb") as errfh:
                 # Launch while holding the lock so a concurrent cancel either sees no process (and
@@ -654,12 +655,23 @@ class ReadalongServer:
                         event = json.loads(line)
                     except ValueError:
                         continue
+                    if not isinstance(event, dict):
+                        continue
                     self._handle_event(job_id, event, anchors_path)
                 proc.wait()
             if self._is_cancelled(job_id):
                 log.info("job %s stopped after cancel", job_id)
+            elif self.store.get(job_id)["status"] in (DONE, FAILED):
+                pass  # the tool said how it ended; its exit code adds nothing
+            elif self._stop.is_set():
+                interrupted = True
+                self.store.update(job_id, status=QUEUED, partial=None, partial_done=0)
+                log.info("job %s goes back in the queue: the server is stopping", job_id)
             elif proc.returncode != 0:
                 self._fail_from_process(job_id, proc.returncode, stderr_path)
+            else:
+                # Left as it is, it would look busy forever and block another build of this book.
+                self.store.finish(job_id, FAILED, error="the build ended without a result")
         except FileNotFoundError as e:
             self.store.update(job_id, status=FAILED, error=f"could not launch readalong.py: {e}")
         finally:
@@ -672,7 +684,10 @@ class ReadalongServer:
                 self._procs.pop(job_id, None)
                 self._cancelled.discard(job_id)
                 self._last_status.pop(job_id, None)
-            self._cleanup(job_id, config_path, audio_dir, jd)
+            if interrupted:
+                self.store.remove_stale_files()
+            else:
+                self._cleanup(job_id, config_path, audio_dir, jd)
 
     def _build_command(self, request, paragraphs_path, anchors_path, audio_dir) -> list:
         job_dir = os.path.dirname(anchors_path)
@@ -875,6 +890,7 @@ class ReadalongServer:
 class Handler(BaseHTTPRequestHandler):
     server_version = "readalong/" + VERSION
     protocol_version = "HTTP/1.1"
+    timeout = 60  # seconds a silent connection may keep its thread
 
     @property
     def app(self) -> ReadalongServer:

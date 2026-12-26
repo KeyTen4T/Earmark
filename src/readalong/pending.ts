@@ -16,10 +16,10 @@ export function addPending(all: PendingJobs, hash: string, jobId: string, submit
   return { ...all, [hash.toLowerCase()]: { jobId, submittedAt } };
 }
 
-/** Forget a book's pending job. Returns the same object when there was nothing to clear. Pure. */
-export function clearPending(all: PendingJobs, hash: string): PendingJobs {
+/** Forget a book's pending job, or only when it is still `jobId`. Returns the same object when there was nothing to clear. Pure. */
+export function clearPending(all: PendingJobs, hash: string, jobId?: string): PendingJobs {
   const key = hash.toLowerCase();
-  if (!(key in all)) return all;
+  if (!(key in all) || (jobId && all[key].jobId !== jobId)) return all;
   const next = { ...all };
   delete next[key];
   return next;

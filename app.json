@@ -19,6 +19,10 @@
         "WAKE_LOCK",
         "REQUEST_INSTALL_PACKAGES"
       ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "versionCode": 55,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon/adaptive-foreground.png",
@@ -30,7 +34,8 @@
       [
         "expo-audio",
         {
-          "enableBackgroundPlayback": true
+          "enableBackgroundPlayback": true,
+          "recordAudioAndroid": false
         }
       ],
       "expo-secure-store",

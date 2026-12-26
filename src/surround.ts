@@ -8,6 +8,10 @@ type SurroundModule = {
   outputMode(): string;
   /** Whether the sink may encode to AC-3; read at the next configure. */
   setSurroundEnabled(enabled: boolean): void;
+  /** Resolves after `ms`, also while the app is in the background. */
+  wait?(ms: number): Promise<void>;
+  /** Copies the bytes of one file into another that exists; answers how many. */
+  copyInto?(from: string, to: string): Promise<number>;
 };
 
 // The lookup itself is guarded so a missing or broken module can never crash the caller.
@@ -21,6 +25,17 @@ try {
 /** Turns the AC-3 path on or off. Applies at the next sink configure. */
 export function setSurroundEnabled(enabled: boolean): void {
   try { native?.setSurroundEnabled(enabled); } catch { /* no-op */ }
+}
+
+/** A wait that is not frozen in the background, or null where there is none (see ./player/timer). */
+export function nativeWait(ms: number): Promise<void> | null {
+  try { return native?.wait?.(ms) ?? null; } catch { return null; }
+}
+
+/** Copies a file into one made in a folder the user picked (see ./save-files); answers the bytes written. */
+export async function copyInto(from: string, to: string): Promise<number> {
+  if (!native?.copyInto) throw new Error('this version of the app can’t do that');
+  return native.copyInto(from, to);
 }
 
 /** The sink's current path, or 'idle' when the module is absent or the call fails. */

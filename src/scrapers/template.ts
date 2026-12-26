@@ -1,3 +1,5 @@
+import { char } from './bencode';
+
 // Tiny template language used by scraper .json files.
 //   {path.to.value}            value lookup (dot path, array index allowed: {files.0.name})
 //   {value|filter|filter:arg}  filters, see FILTERS below
@@ -19,7 +21,7 @@ export function decodeEntities(s: string) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e: string) => {
     if (e[0] === '#') {
       const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return isNaN(n) ? m : String.fromCodePoint(n);
+      return isNaN(n) ? m : char(n);
     }
     return ENTITIES[e.toLowerCase()] ?? m;
   });

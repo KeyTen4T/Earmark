@@ -100,6 +100,19 @@ async function readEpub(epubPath) {
   }
 }
 
+/** Remove a job's key file and audio, which only a job still running needs. */
+function clean(workDir) {
+  try { fs.rmSync(path.join(workDir, 'config.json'), { force: true }); } catch { /* the rest still goes */ }
+  try { fs.rmSync(path.join(workDir, 'audio'), { recursive: true, force: true }); } catch { /* retried at the next start */ }
+}
+
+/** At start: what a crash or a power cut left behind in any book's folder. */
+function cleanAll(root) {
+  let names = [];
+  try { names = fs.readdirSync(root); } catch { return; }
+  for (const name of names) clean(path.join(root, name));
+}
+
 function normalizeFileIds(fileIds) {
   if (fileIds == null) return null;
   const parts = Array.isArray(fileIds) ? fileIds : String(fileIds).split(',');
@@ -314,9 +327,17 @@ function runJob({ python, script, workDir, torboxKey, hash, fileIds, title, para
     if (killTimer.unref) killTimer.unref();
   };
 
-  const job = { promise, cancel };
+  /** The app is closing: nothing can be waited for, and neither the key nor gigabytes of audio may stay behind. */
+  const stopNow = () => {
+    if (finished) return;
+    cancelRequested = true;
+    try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    clean(workDir);
+  };
+
+  const job = { promise, cancel, stopNow };
   activeJob = job;
   return job;
 }
 
-module.exports = { status, fetchEpub, readEpub, runJob };
+module.exports = { status, fetchEpub, readEpub, runJob, cleanAll };

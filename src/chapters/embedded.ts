@@ -6,6 +6,8 @@
 // and the app feeds HTTP ranges (src/chapters/fetch). No react-native/expo imports. A malformed or
 // unsupported file returns null rather than throwing, and the caller leaves everything as it was.
 
+import { utf8 } from '../scrapers/bencode';
+
 /** One chapter found inside a file. `start` is seconds from the beginning of that file. */
 export type EmbeddedChapter = { title: string; start: number };
 
@@ -33,20 +35,6 @@ function latin1(b: Uint8Array): string {
   return out;
 }
 
-// Hermes (React Native) may lack TextDecoder, so UTF-8 is decoded by hand.
-function utf8Decode(b: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < b.length; ) {
-    const c = b[i++];
-    let cp = c;
-    if (c >= 0xf0) cp = ((c & 7) << 18) | ((b[i++] & 63) << 12) | ((b[i++] & 63) << 6) | (b[i++] & 63);
-    else if (c >= 0xe0) cp = ((c & 15) << 12) | ((b[i++] & 63) << 6) | (b[i++] & 63);
-    else if (c >= 0xc0) cp = ((c & 31) << 6) | (b[i++] & 63);
-    out += String.fromCodePoint(cp);
-  }
-  return out;
-}
-
 function utf16Decode(b: Uint8Array, littleEndian: boolean): string {
   let out = '';
   for (let i = 0; i + 1 < b.length; i += 2) {
@@ -65,7 +53,7 @@ function id3Text(b: Uint8Array, encoding: number): string {
     if (hasBomBE(b)) return utf16Decode(b.subarray(2), false);
     return utf16Decode(b, false);
   }
-  if (encoding === 3) return utf8Decode(b);
+  if (encoding === 3) return utf8(b);
   return latin1(b);
 }
 
@@ -249,7 +237,7 @@ async function chplChapters(readRange: ReadRange, moov: Atom): Promise<{ title: 
     p += 8;
     const len = b[p++];
     if (p + len > b.length) break;
-    out.push({ title: utf8Decode(b.subarray(p, p + len)), start });
+    out.push({ title: utf8(b.subarray(p, p + len)), start });
     p += len;
   }
   return out;
@@ -423,7 +411,7 @@ async function readTextSamples(readRange: ReadRange, samples: { size: number; of
       const bytes = b.subarray(from, to);
       out[i] = hasBomLE(bytes) ? utf16Decode(bytes.subarray(2), true)
         : hasBomBE(bytes) ? utf16Decode(bytes.subarray(2), false)
-          : utf8Decode(bytes);
+          : utf8(bytes);
     }
   }
   return out;

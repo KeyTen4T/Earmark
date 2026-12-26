@@ -2,6 +2,9 @@ import { sha1Hex } from './sha1';
 
 type BVal = number | Uint8Array | BVal[] | { [k: string]: BVal };
 
+/** String.fromCodePoint throws on a number that is no character; one bad byte must not lose a whole file or search. */
+export const char = (cp: number): string => (cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '\ufffd');
+
 // Hermes (React Native) may lack TextDecoder, so decode UTF-8 by hand.
 export function utf8(b: Uint8Array): string {
   let out = '';
@@ -11,7 +14,7 @@ export function utf8(b: Uint8Array): string {
     if (c >= 0xf0) cp = ((c & 7) << 18) | ((b[i++] & 63) << 12) | ((b[i++] & 63) << 6) | (b[i++] & 63);
     else if (c >= 0xe0) cp = ((c & 15) << 12) | ((b[i++] & 63) << 6) | (b[i++] & 63);
     else if (c >= 0xc0) cp = ((c & 31) << 6) | (b[i++] & 63);
-    out += String.fromCodePoint(cp);
+    out += char(cp);
   }
   return out;
 }
@@ -23,6 +26,7 @@ function decode(b: Uint8Array) {
   let i = 0;
   let infoSpan: [number, number] | null = null;
   const readInt = (end: number) => {
+    if (end < 0) throw new Error('Invalid torrent data: it ends too early');
     const s = td.decode(b.subarray(i, end));
     i = end + 1;
     return parseInt(s, 10);

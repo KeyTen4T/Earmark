@@ -93,3 +93,13 @@ test('bedtime: a stored record survives, anything else is dropped', () => {
   assert.deepEqual(parseBedtime(JSON.parse(JSON.stringify(b))), b);
   for (const bad of [null, 3, {}, { ...b, spots: [] }, { ...b, spots: [...b.spots, { kind: 'x' }] }]) assert.equal(parseBedtime(bad), null);
 });
+
+test('bedtime: a timer that stopped at the end of a file is still offered at the start of the next one', () => {
+  const b = endNight(listen(startNight(at(0)), 0, 900), at(900), false, true)!;
+  const now = { bookId: 1, index: 1, position: 0, at: T0 };
+  assert.equal(offerBedtime(b, now), true);
+  assert.equal(offerBedtime(b, { ...now, position: 301 }), false); // listened on: the thread is found
+  assert.equal(offerBedtime(b, { ...now, index: 2 }), false);
+  assert.equal(offerBedtime(b, { ...now, index: 0, position: 880 }), true);
+  assert.deepEqual(parseBedtime(JSON.parse(JSON.stringify(b))), b);
+});

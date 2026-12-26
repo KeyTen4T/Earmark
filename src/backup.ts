@@ -243,6 +243,21 @@ export function mergeSetupData(device: SetupData, file: SetupData): SetupData {
   };
 }
 
+/**
+ * The links as the merged sync records have them: the newer one counts, and a link removed since stays removed.
+ * One without a record (from before links were synced) is kept as it is.
+ */
+function mergeLinks(links: BackupData['hardcoverLinks'], sync: SyncDoc): BackupData['hardcoverLinks'] {
+  const out: BackupData['hardcoverLinks'] = {};
+  for (const [id, link] of Object.entries(links)) {
+    const hash = (link as { hash?: string } | null)?.hash?.toLowerCase();
+    const s = hash ? sync.hcLinks?.[hash] : undefined;
+    if (!s || !(s.updated > 0)) out[id] = link;
+    else if (s.value) out[id] = { ...s.value, hash };
+  }
+  return out;
+}
+
 /** Combine the device's data with a backup: newest record wins, sources added by id, blanks filled. */
 export function mergeBackupData(device: BackupData, file: BackupData): BackupData {
   const have = new Set(device.sources.map((s) => s.id));
@@ -257,9 +272,12 @@ export function mergeBackupData(device: BackupData, file: BackupData): BackupDat
     // record is unstamped (stamp 0).
     ebookSearchUrl: sync.ebookSearch.updated > 0 ? sync.ebookSearch.value : device.ebookSearchUrl || file.ebookSearchUrl,
     readalongServerUrl: device.readalongServerUrl || file.readalongServerUrl,
-    hardcoverLinks: { ...file.hardcoverLinks, ...device.hardcoverLinks },
+    hardcoverLinks: mergeLinks({ ...file.hardcoverLinks, ...device.hardcoverLinks }, sync),
     narrators: unionNarrators(device.narrators, file.narrators),
-    readElsewhere: [...device.readElsewhere, ...file.readElsewhere.filter((e) => !readElsewhereIds.has(e.id))],
+    readElsewhere: [...device.readElsewhere, ...file.readElsewhere.filter((e) => !readElsewhereIds.has(e.id))].flatMap((e) => {
+      const s = sync.readElsewhere?.[e.id];
+      return s?.updated > 0 ? (s.value ? [s.value] : []) : [e];
+    }),
   };
 }
 

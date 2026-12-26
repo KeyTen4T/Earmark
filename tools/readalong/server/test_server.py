@@ -663,6 +663,37 @@ class ServerTestCase(unittest.TestCase):
 
     # -- lookups --------------------------------------------------------------------
 
+    def run_tool(self, source):
+        """Queue a build whose tool is this Python source; returns the job once it has settled."""
+        with open(self.fake_script, "w", encoding="utf-8") as fh:
+            fh.write(source)
+        job_id = self.post_job()[1]["id"]
+        deadline = time.time() + 10
+        while time.time() < deadline and self.get_job(job_id)[1]["status"] not in ("failed", "done"):
+            time.sleep(0.05)
+        return self.get_job(job_id)[1]
+
+    def test_a_tool_that_ends_without_a_result_fails_the_job(self):
+        job = self.run_tool("print(5)\n")
+        self.assertEqual((job["status"], job["error"]), ("failed", "the build ended without a result"))
+        self.assertNotEqual(self.post_job()[1]["id"], job["id"])  # the book can be built again
+
+    def test_the_tools_own_error_is_kept(self):
+        job = self.run_tool('import json, sys\nprint(json.dumps({"event": "error", "message": "Not in TorBox"}), flush=True)\n'
+                            'sys.exit("Traceback junk")\n')
+        time.sleep(0.5)
+        self.assertEqual(self.get_job(job["id"])[1]["error"], "Not in TorBox")
+
+    def test_stopping_the_server_puts_the_build_back_in_the_queue(self):
+        with open(self.fake_script, "w", encoding="utf-8") as fh:
+            fh.write("import time\ntime.sleep(30)\n")
+        job_id = self.post_job()[1]["id"]
+        time.sleep(1)
+        self.app.stop()
+        self.assertEqual(self.app.store.get(job_id)["status"], "queued")
+        self.assertTrue(os.path.exists(self.app.store.paragraphs_path(job_id)))
+        self.assertFalse(os.path.exists(os.path.join(self.app.store.job_dir(job_id), "config.json")))
+
     def test_latest_job_for_hash(self):
         os.environ["FAKE_SLEEP"] = "30"
         status, created = self.post_job()

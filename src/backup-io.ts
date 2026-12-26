@@ -10,7 +10,7 @@ import {
   buildBackup, buildSetup, mergeBackupData, mergeSetupData, parseImportFileText,
   type BackupData, type BackupFile, type ImportFile, type SetupData, type SetupFile,
 } from './backup';
-import { applyBackupSync, buildLocalDoc } from './sync';
+import { applyBackupSync, buildLocalDoc, isLibraryKnown } from './sync';
 import {
   loadUserScrapers, saveUserScrapers, loadDisabled, saveDisabled,
   loadEbookSearchUrl, saveEbookSearchUrl, loadReadalongServerUrl, saveReadalongServerUrl,
@@ -43,7 +43,13 @@ async function deviceData(): Promise<BackupData> {
   return { sync, sources, disabled, ebookSearchUrl, readalongServerUrl, hardcoverLinks, narrators, readElsewhere };
 }
 
+/** Throws, with a message to show, while a backup could not carry the listening progress. */
+export function requireLibrary(): void {
+  if (!isLibraryKnown()) throw new Error('Your library hasn’t loaded yet, so listening progress would be left out. Go online, refresh the Library and try again.');
+}
+
 export async function makeBackupFile(): Promise<BackupFile> {
+  requireLibrary();
   return buildBackup(await deviceData(), app.expo.version);
 }
 
@@ -68,6 +74,7 @@ export async function pickImportFile(): Promise<ImportFile | null> {
  * can refresh in-memory state.
  */
 export async function applyBackupFile(file: BackupFile, mode: 'merge' | 'replace'): Promise<BackupData> {
+  requireLibrary();
   const next = mode === 'replace'
     ? file.data
     : mergeBackupData(await deviceData(), file.data);

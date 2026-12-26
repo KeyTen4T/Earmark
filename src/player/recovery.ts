@@ -71,6 +71,18 @@ export function nextRecovery(attempts: number, elapsedMs: number): { delayMs: nu
 }
 
 /**
+ * Whether playback moved forward since the last report. Past the last good position is the plain case. Playing on
+ * from an earlier spot counts too: a skip back from the lock screen or headphones happens in native code, and until
+ * the listener caught up with the old spot it passed for a stall, whose recovery then jumped them forward to it.
+ */
+export function movedForward(lastGood: number, prev: PlaybackSnapshot | null, cur: PlaybackSnapshot): boolean {
+  if (!Number.isFinite(cur.position)) return false;
+  if (cur.position > lastGood + 0.25) return true;
+  return !!prev && prev.playing && cur.playing && !cur.isBuffering && !cur.error
+    && prev.position > 0 && cur.position > prev.position && cur.position < lastGood;
+}
+
+/**
  * Whether resumed playback has run past the recovery point for long enough to reset the backoff.
  * `sinceProgressMs` is the time since the position first moved ahead of the recovery point.
  */

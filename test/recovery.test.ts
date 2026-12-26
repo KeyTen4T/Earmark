@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  decideRecovery, nextRecovery, recoverySettled,
+  decideRecovery, movedForward, nextRecovery, recoverySettled,
   STALL_MS, RECOVERY_MAX_MS, RECOVERY_DELAYS_MS,
   type PlaybackSnapshot,
 } from '../src/player/recovery';
@@ -92,4 +92,28 @@ test('recovery: forward progress resets the backoff', () => {
   assert.ok(!recoverySettled(100, 100.5, 20_000)); // not enough forward progress
   assert.ok(!recoverySettled(100, 103, 2_000)); // not settled long enough
   assert.equal(nextRecovery(0, 0)!.delayMs, RECOVERY_DELAYS_MS[0]);
+});
+
+test('recovery: playing on from a spot further back is progress, not a stall', () => {
+  // Skipped back from 200 to 170 on the lock screen: the next report plays on from there.
+  assert.equal(movedForward(200, snap({ position: 170 }), snap({ position: 170.5 })), true);
+  // The skip itself, and a player standing still there, are not.
+  assert.equal(movedForward(200, snap({ position: 200 }), snap({ position: 170 })), false);
+  assert.equal(movedForward(200, snap({ position: 170 }), snap({ position: 170 })), false);
+});
+
+test('recovery: only sound that is really playing counts as progress from an earlier spot', () => {
+  const prev = snap({ position: 170 });
+  assert.equal(movedForward(200, prev, snap({ position: 171, playing: false })), false);
+  assert.equal(movedForward(200, prev, snap({ position: 171, isBuffering: true })), false);
+  assert.equal(movedForward(200, prev, snap({ position: 171, error: 'gone' })), false);
+  assert.equal(movedForward(200, null, snap({ position: 171 })), false);
+  // A reload that reports 0 before its start position lands must not pull the good position back.
+  assert.equal(movedForward(200, snap({ position: 0 }), snap({ position: 0.5 })), false);
+});
+
+test('recovery: moving past the last good position is progress', () => {
+  assert.equal(movedForward(200, null, snap({ position: 200.5 })), true);
+  assert.equal(movedForward(200, snap({ position: 200 }), snap({ position: 200.1 })), false);
+  assert.equal(movedForward(200, null, snap({ position: Number.NaN })), false);
 });

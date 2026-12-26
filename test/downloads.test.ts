@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get,
-  isComplete, markForRedownload, MAX_FILE_ATTEMPTS, nextQueued, pause, progressFraction, reconcileAfterRestart,
-  remainingBytes, remove, resume, settleFile, start, upsert, usedBytes, verifyFiles,
+  backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get, hold,
+  isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, progressFraction, reconcileAfterRestart,
+  remainingBytes, remove, resume, settleFile, start, takeIds, upsert, usedBytes, verifyFiles,
   type Downloads,
 } from '../src/downloads/state';
 
@@ -162,4 +162,43 @@ test('downloads: a stalled book becomes paused, the active one is offered for re
   assert.deepEqual(get(downloads, 'a')?.files.map((f) => f.status), ['pending']);
   assert.equal(get(downloads, 'b')?.status, 'queued'); // never started, stays queued
   assert.deepEqual(bookKey('AB'), 'ab');
+});
+
+// ---- Wi-Fi only ----
+
+test('downloads: away from Wi-Fi only a book told to use mobile data goes on', () => {
+  let d: Downloads = {};
+  d = enqueue(d, 1, 'a', [100], 1000);
+  d = enqueue(d, 2, 'b', [100], 2000);
+  const away = { wifiOnly: true, wifi: false };
+  assert.equal(nextQueued(d, away), undefined);
+  assert.equal(nextQueued(d, { wifiOnly: true, wifi: true })?.hash, 'a');
+  assert.equal(nextQueued(d, { wifiOnly: false, wifi: false })?.hash, 'a');
+  assert.equal(nextQueued(d, { wifiOnly: true, wifi: null })?.hash, 'a'); // unknown never blocks
+  d = upsert(d, { ...get(d, 'b')!, anyNetwork: true });
+  assert.equal(nextQueued(d, away)?.hash, 'b');
+});
+
+test('downloads: losing Wi-Fi puts a book back in the queue, keeping what is done and counting no failure', () => {
+  let b = createBook({ id: 1, hash: 'a', name: 'a', files: files(100, 200) }, 1000);
+  b = beginFile(settleFile(start(b), 1, 100), 2);
+  const held = hold(b);
+  assert.equal(held.status, 'queued');
+  assert.deepEqual(held.files.map((f) => [f.status, f.attempts]), [['done', 0], ['pending', 0]]);
+  assert.equal(held.added, 1000); // its place in the queue
+});
+
+test('downloads: pausing takes back the leave to use mobile data', () => {
+  const b = { ...start(createBook({ id: 1, hash: 'a', name: 'a', files: files(100) })), anyNetwork: true };
+  assert.equal(mayDownload(b, { wifiOnly: true, wifi: false }), true);
+  assert.equal(mayDownload(resume(pause(b)), { wifiOnly: true, wifi: false }), false);
+});
+
+test('takeIds: a book added to TorBox again gets its new number and keeps its files', () => {
+  const book = createBook({ id: 7, hash: 'AB'.repeat(20), name: 'Dune', files: [{ id: 1, name: 'a.mp3', size: 10 }] });
+  const all = upsert({}, book);
+  assert.equal(takeIds(all, [{ id: 7, hash: 'ab'.repeat(20) }, { id: 9, hash: 'cd'.repeat(20) }, { id: 3 }]), all); // nothing changed
+  const next = takeIds(all, [{ id: 8, hash: 'ab'.repeat(20) }]);
+  assert.equal(get(next, book.hash)?.id, 8);
+  assert.deepEqual(get(next, book.hash)?.files, book.files);
 });

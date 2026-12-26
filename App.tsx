@@ -36,7 +36,7 @@ import { fillMissingCovers } from './src/covers';
 import { fillMissingDetails } from './src/details';
 import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
-import { initDownloads, cachedBooks } from './src/downloads';
+import { initDownloads, noteLibrary, cachedBooks } from './src/downloads';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
 import { maybeCreateListeningEstimate } from './src/listening-estimate';
 import { getHcToken, reconcileFinished } from './src/hardcover';
@@ -128,7 +128,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       const sorted = b.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
       // A transient failure while books are already on screen shouldn't replace them with the smaller cache.
       setBooks((prev) => (usedCache && prev.length ? prev : sorted));
-      if (!usedCache) setSyncLibrary(sorted);
+      if (!usedCache) { setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); }
       setProgress(p); setMeta(m); setLastBookId(s.lastBookId);
       fillMissingDetails(b, m, setMeta).catch(() => {});
       fillMissingCovers(b, m, setMeta).catch(() => {});

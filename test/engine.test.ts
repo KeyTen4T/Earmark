@@ -92,6 +92,8 @@ import './fetch-timeout.test.ts';
 import './settings.test.ts';
 // Bedtime mode: the sleep timer's fade and the spots offered to someone who fell asleep.
 import './bedtime.test.ts';
+import './turns.test.ts';
+import './save-names.test.ts';
 // How far to rewind when playback resumes, by how long it was paused.
 import './rewind.test.ts';
 // When newer saved progress from another device should be adopted over the loaded position.
@@ -426,6 +428,7 @@ import './clips.test.ts';
 import './previously.test.ts';
 // The desktop app updating itself.
 import './desktop-updater.test.ts';
+import './desktop-readalong.test.ts';
 // Who's this again?: what may be sent, unclear speakers, and the passages behind a reminder.
 import './whos-this.test.ts';
 // Ask the book: which passages are sent, and which answers survive the checks.

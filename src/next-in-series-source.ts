@@ -7,7 +7,7 @@ import { sortShelves } from './library-shelves';
 import { nextInSeries, readSeries, shouldGetReady, type SeriesInfo } from './next-in-series';
 import { getApiKey, loadHiddenBooks, loadMeta, loadProgress, loadSeriesReadied, loadSetAside, noteSeriesReadied, type BookMeta } from './storage';
 import { isReady, listBooks, type TBTorrent } from './torbox';
-import { getDownloads, queueBook } from './downloads';
+import { getDownloads, queueBook, waitsForWifi } from './downloads';
 import { bookKey, isComplete } from './downloads/state';
 import { toast } from './components/ui';
 
@@ -79,7 +79,10 @@ export async function readyNextInSeries(book: TBTorrent, index: number, count: n
     const meta = (await loadMeta())[next.hash.toLowerCase()] ?? {};
     await queueBook(next);
     await noteSeriesReadied(next.hash);
-    toast(`Downloading ${displayTitle(next.name, meta)}, next in the series`);
+    const title = displayTitle(next.name, meta);
+    toast(waitsForWifi(getDownloads()[bookKey(next.hash)])
+      ? `${title}, next in the series, will download on Wi-Fi`
+      : `Downloading ${title}, next in the series`);
   } catch (e: any) {
     // Not enough space, most likely; the user can start it by hand.
     if (/space/i.test(e?.message ?? '')) toast(`The next book in the series wasn’t downloaded: ${e.message}`, 'err');

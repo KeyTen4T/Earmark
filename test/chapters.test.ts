@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readEmbeddedChapters, normalizeChapters, chapterAt, chapterBounds, type ReadRange } from '../src/chapters/embedded';
 import { fetchEmbeddedChapters } from '../src/chapters/fetch';
+import { torrentToMagnet, utf8 } from '../src/scrapers/bencode';
+import { decodeEntities } from '../src/scrapers/template';
 
 // ---- byte builders ---------------------------------------------------------------------
 
@@ -425,4 +427,10 @@ test('chapters: the fetcher ranges the URL and reports 200-with-body as no chapt
 
   const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
   await assert.rejects(fetchEmbeddedChapters('https://example/stream', bytes.length, down), /offline/);
+});
+
+test('text with bytes or entities that are no characters is read, not thrown away', () => {
+  assert.equal(utf8(new Uint8Array([0x41, 0xf7, 0xbf, 0xbf, 0xbf, 0x42])), 'A\ufffdB');
+  assert.equal(decodeEntities('A &#99999999;&#x110000; &amp; B'), 'A \ufffd\ufffd & B');
+  assert.throws(() => torrentToMagnet(new Uint8Array([0x64, 0x34])), /ends too early/);
 });
