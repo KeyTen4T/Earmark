@@ -26,6 +26,7 @@ import { forgetDebrid, rememberService, setDebridStore } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
 import { carryProgress } from './progress-carry';
 import type { TBTorrent } from './torbox';
+import type { PlacesGist } from './sync/places';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
@@ -123,6 +124,9 @@ export const saveAutoBackup = (s: AutoBackup) => setJSON('auto_backup', s);
 export const loadGistId = () => getJSON<string | null>('sync_gist_id', null);
 export const saveGistId = (id: string) => setJSON('sync_gist_id', id);
 export const clearGistId = () => AsyncStorage.removeItem('sync_gist_id');
+/** The gist with only the places (src/sync/places.ts). */
+export const loadPlacesGist = () => getJSON<PlacesGist | null>('sync_places_gist', null);
+export const savePlacesGist = (g: PlacesGist | null) => (g ? setJSON('sync_places_gist', g) : AsyncStorage.removeItem('sync_places_gist'));
 
 // ---- Sync stamps: when each non-progress record last changed locally, for last-write-wins. ----
 // Progress carries its own `updated`; meta/hidden/wishlist/settings/hcLinks do not, so they are stamped here.

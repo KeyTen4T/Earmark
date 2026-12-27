@@ -20,7 +20,7 @@ const headers = (token: string): Record<string, string> => ({
 });
 
 const call = (token: string, path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> =>
-  fetchWithTimeout(`${API}${path}`, { ...init, signal, headers: headers(token) }, SYNC_TIMEOUT_MS);
+  fetchWithTimeout(`${API}${path}`, { ...init, signal, headers: { ...headers(token), ...init.headers as Record<string, string> } }, SYNC_TIMEOUT_MS);
 
 /** Confirms the token works (and implicitly that it has access to the account's gists). */
 export async function verifyToken(token: string, signal?: AbortSignal): Promise<void> {
@@ -54,30 +54,61 @@ export async function createGist(token: string, content: string, signal?: AbortS
   return String(gist.id);
 }
 
-/** Raw file contents, or null when the gist has no sync file yet. Follows `truncated` to raw_url. */
-export async function readGist(token: string, id: string, signal?: AbortSignal): Promise<string | null> {
-  const res = await call(token, `/gists/${id}`, {}, signal);
+/**
+ * Raw file contents, or null when the gist has no sync file yet. Follows `truncated` to raw_url. With the `etag` of an
+ * earlier answer, 'unchanged' when the gist is still the same: GitHub then sends nothing.
+ */
+export async function readGist(token: string, id: string, signal?: AbortSignal, etag = ''): Promise<{ content: string | null; etag: string } | 'unchanged'> {
+  const res = await call(token, `/gists/${id}`, etag ? { headers: { 'If-None-Match': etag } } : {}, signal);
+  if (res.status === 304 && etag) return 'unchanged';
   if (res.status === 404) throw new GistMissing('Sync gist not found');
   if (!res.ok) throw new Error(`GitHub error ${res.status}`);
+  const tag = res.headers?.get?.('etag') ?? '';
   const gist = await res.json() as any;
   const file = gist?.files?.[SYNC_FILE];
-  if (!file) return null;
+  if (!file) return { content: null, etag: tag };
   if (file.truncated && file.raw_url) {
     // raw_url is pre-signed; deliberately no Authorization header on a different host.
     const raw = await fetchWithTimeout(String(file.raw_url), { signal }, SYNC_TIMEOUT_MS);
     if (!raw.ok) throw new Error(`Could not read the sync gist (HTTP ${raw.status})`);
-    return raw.text();
+    return { content: await raw.text(), etag: tag };
   }
-  return typeof file.content === 'string' ? file.content : null;
+  return { content: typeof file.content === 'string' ? file.content : null, etag: tag };
 }
 
-export async function writeGist(token: string, id: string, content: string, signal?: AbortSignal): Promise<void> {
+/** Answers the etag of the gist as it is now, '' when GitHub gave none. */
+export async function writeGist(token: string, id: string, content: string, signal?: AbortSignal): Promise<string> {
   const res = await call(token, `/gists/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ files: { [SYNC_FILE]: { content } } }),
   }, signal);
   if (res.status === 404) throw new GistMissing('Sync gist not found');
   if (!res.ok) throw new Error(`Could not update the sync gist (GitHub ${res.status})`);
+  return res.headers?.get?.('etag') ?? '';
+}
+
+// ---- Gists of small files, beside the one with the whole document ----
+
+export async function createFiles(token: string, description: string, files: Record<string, string>, signal?: AbortSignal): Promise<string> {
+  const body = { description, public: false, files: Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) };
+  const res = await call(token, '/gists', { method: 'POST', body: JSON.stringify(body) }, signal);
+  if (!res.ok) throw new Error(`Could not create the gist (GitHub ${res.status})`);
+  return String((await res.json() as any).id);
+}
+
+export async function readFiles(token: string, id: string, signal?: AbortSignal): Promise<Record<string, string>> {
+  const res = await call(token, `/gists/${id}`, {}, signal);
+  if (res.status === 404) throw new GistMissing('Gist not found');
+  if (!res.ok) throw new Error(`GitHub error ${res.status}`);
+  const files = (await res.json() as any)?.files ?? {};
+  return Object.fromEntries(Object.entries<any>(files).filter(([, f]) => typeof f?.content === 'string' && !f.truncated).map(([k, f]) => [k, f.content]));
+}
+
+/** Changes this one file; the gist's others stay as they are. */
+export async function writeFile(token: string, id: string, name: string, content: string, signal?: AbortSignal): Promise<void> {
+  const res = await call(token, `/gists/${id}`, { method: 'PATCH', body: JSON.stringify({ files: { [name]: { content } } }) }, signal);
+  if (res.status === 404) throw new GistMissing('Gist not found');
+  if (!res.ok) throw new Error(`Could not update the gist (GitHub ${res.status})`);
 }
 
 // ---- Revision history, for dating listening that predates the log ----

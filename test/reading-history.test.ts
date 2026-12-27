@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mapHardcoverHistory, parseFinishedDate, planReadingImport, shelfAfterImport, sameLibraryBook, earmarkEntryId,
+  mapHardcoverHistory, parseFinishedDate, planReadingImport, shelfAfterImport, sameLibraryBook, earmarkEntryId, markedRead,
   type ReadElsewhere,
 } from '../src/reading-history';
 
@@ -104,6 +104,25 @@ test('reading history: a Hardcover finish date parses as a local day', () => {
 test('reading history: mark-as-read ids are stable for title and author casing/punctuation', () => {
   assert.equal(earmarkEntryId('Dune: Messiah', 'Frank Herbert'), 'em:dune messiah|frank herbert');
   assert.equal(earmarkEntryId('  dune—messiah ', 'FRANK  HERBERT'), 'em:dune messiah|frank herbert');
+});
+
+test('reading history: books in other scripts are told apart, and Latin ids stay as they were', () => {
+  const books: [string, string][] = [['Мастер и Маргарита', 'Михаил Булгаков'], ['Преступление и наказание', 'Фёдор Достоевский'],
+    ['ノルウェイの森', '村上春樹'], ['海辺のカフカ', '村上春樹'], ['कि', 'अ'], ['की', 'अ'], ['Том 1', 'А'], ['Книга 1', 'А']];
+  assert.equal(new Set(books.map((b) => earmarkEntryId(...b))).size, books.length);
+  assert.equal(earmarkEntryId('МАСТЕР и Маргарита!', 'Михаил  Булгаков'), earmarkEntryId(...books[0]));
+  assert.equal(earmarkEntryId('Les Misérables', 'Jo Nesbø'), 'em:les miserables|jo nesb');
+  assert.equal(earmarkEntryId('Smillaʼs ﬁne ½ day™', 'Łem'), 'em:smilla s ne day|em');
+  const book = (title: string, author?: string) => ({ title, author });
+  assert.equal(sameLibraryBook(book(...books[0]), book(...books[0])), true);
+  assert.equal(sameLibraryBook(book('Том 1', 'А'), book('Книга 1', 'А')), false);
+});
+
+test('reading history: a book marked read under its old id still counts as marked', () => {
+  const shelf = [{ id: 'em:|', source: 'earmark' as const, title: 'Мастер и Маргарита', author: 'Михаил Булгаков' }];
+  assert.equal(markedRead(shelf, 'Мастер и Маргарита', 'Михаил Булгаков'), true);
+  assert.equal(markedRead(shelf, 'Белая гвардия', 'Михаил Булгаков'), false);
+  assert.equal(markedRead([{ id: 'em:dune|frank herbert', source: 'earmark', title: 'Dune' }], 'DUNE', 'Frank Herbert'), true);
 });
 
 test('importing again keeps the cover an entry already has', () => {

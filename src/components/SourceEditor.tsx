@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Modal, Platform, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
-import { Tap, Button, IconButton, toast, useKeyboardHeight, Input, FocusSwitch } from './ui';
+import { Tap, Button, IconButton, toast, useKeyboardHeight, Input, FocusSwitch, ToastHost } from './ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import { runSearch, ScraperDef, SearchResult, SearchTrace } from '../scrapers/engine';
@@ -169,6 +169,7 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, homeAllowed, o
           {onRemove ? <Button kind="danger" icon="trash-outline" label="Remove source" onPress={onRemove} /> : null}
         </ScrollView>
       </View>
+      <ToastHost />
       </View>
     </Modal>
   );

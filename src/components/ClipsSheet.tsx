@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Platform, Share, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, fmtTime, accentWash } from '../theme';
-import { Tap, Sheet, Button, Empty, Input, confirmAction } from './ui';
+import { Tap, Sheet, Button, Empty, Input, confirmAction, saveFailed } from './ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { clipsByBook, clipsText, showReturn, type Clip } from '../clips';
 import { clipHash, clipNow, getReturnSpot, onReturnSpot, playClip, setReturnSpot } from '../clip-source';
@@ -103,7 +103,8 @@ export function ClipsSheet({ visible, onClose, books, metaOf, only, edit, onPlay
   const current = editing ? shown.find((c) => c.id === editing) : undefined;
 
   const saveNote = async () => {
-    if (current) await updateClip(current.id, { note: note.trim() || undefined });
+    // On a failure the note stays open, with what was typed.
+    try { if (current) await updateClip(current.id, { note: note.trim() || undefined }); } catch { saveFailed(); return; }
     setEditing(null);
   };
   const play = async (c: Clip) => {
@@ -120,7 +121,7 @@ export function ClipsSheet({ visible, onClose, books, metaOf, only, edit, onPlay
     catch { setMessage('Couldn’t copy the clips.'); }
   };
   const remove = async (c: Clip) => {
-    if (await confirmAction('Delete this clip?', c.note ? 'Its note is deleted too, on all your devices.' : 'It is deleted on all your devices.', 'Delete')) await removeClip(c.id);
+    if (await confirmAction('Delete this clip?', c.note ? 'Its note is deleted too, on all your devices.' : 'It is deleted on all your devices.', 'Delete')) await removeClip(c.id).catch(saveFailed);
   };
   const where = (c: Clip) => [c.chapter, fmtTime(c.position)].filter(Boolean).join(' · ');
 

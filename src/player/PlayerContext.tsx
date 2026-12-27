@@ -499,6 +499,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (unloaded.current && !done) return; // nothing of this file was heard
     const check = checking.current;
     if (check && !check.late && !done) { if (force) check.forced = true; return; }
+    const atRest = !c.playing || !wantPlaying.current;
     const now = Date.now();
     if (!force && !saveNow.current && now - lastSave.current < 5000) return;
     saveNow.current = false;
@@ -541,7 +542,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     };
     // Tried once more on failure, but never over a newer place saved meanwhile.
     void saveProgress(id, place, unsure).catch(() => saveProgress(id, place, true))
-      .then(() => { saveWatch.saved(); syncAfterProgress(force); }, () => saveWatch.failed(appActive.current));
+      .then(() => { saveWatch.saved(); syncAfterProgress(force, atRest || finished); }, () => saveWatch.failed(appActive.current));
     if (done && (!here || c.duration <= 0)) void syncFinished(c.book.id, true, c.book.hash);
     else if (c.duration > 0 && !unsure) {
       syncProgress(c.book.id, { sizes: c.chapters.map((f) => f.size), index: at, position: done ? c.duration : c.position, duration: c.duration }, finished, force, c.book.hash);
@@ -1166,6 +1167,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (opts.autoplay && !busy) resume();
       return;
     }
+    // Where this book is now, when it is opened again to start over.
+    const here = st.current.book?.id === book.id && !finishedRef.current.done ? { index: st.current.index, position: st.current.position } : null;
     cancelRecovery();
     wantPlaying.current = false;
     // Never stamp the stale in-memory position of the same paused book as fresh; opening a
@@ -1201,7 +1204,10 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     }
     pausedAt.current = null; // a different book starts fresh; no pause carries across
     st.current = { ...st.current, book, meta, chapters, embedded: null };
-    patch({ book, meta, chapters, embedded: null, jump: null });
+    // Starting over is a jump like any other: the way back to the old place is offered.
+    const place = here ?? (saved && !saved.finished ? { index: placeIndex(chapters.map((c) => c.id), saved), position: saved.position } : null);
+    const over = opts.chapter !== undefined && opts.position === undefined && !!place && place.index >= 0;
+    patch({ book, meta, chapters, embedded: null, jump: over ? noteJump(null, book.id, place, { index: idx, position: start }, heard.current) : null });
     saveSettings({ lastBookId: book.id });
     const loading = loadChapter(idx, start, opts.autoplay ?? true);
     void checkOtherDevices(book.id, saved?.updated ?? 0, opts.chapter === undefined, (now, again) => {

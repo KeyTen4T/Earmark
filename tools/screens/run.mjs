@@ -102,6 +102,34 @@ const checks = {
     await p.tap(/^Chapter 5, /);
     await p.sees(/Chapter 5 of 12/);
   },
+  'starting over offers the way back': async (p) => {
+    const menu = `[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`;
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    if ((await p.names()).includes('Chapters') && !(await p.names()).some((n) => /^Chapter 5, /.test(n))) await p.tap(/^Chapters$/);
+    await p.tap(/^Chapter 5, /);
+    await p.sees(/Chapter 5 of 12/);
+    for (let i = 0; i < 4; i++) await p.tap(/^Skip forward 30/);
+    await p.tap(/^Pause$/);
+    await p.go(''); // a fresh start: only what was saved is known
+    await p.offers(/^The Test Book, Jane Tester/);
+    await p.run(menu);
+    await p.tap(/^Play from the beginning$/);
+    await p.sees(/Chapter 1 of 12/);
+    await p.picture('start-over');
+    await p.tap(/^Back to /);
+    await p.sees(/Chapter 5 of 12/);
+    no(await clock(p) >= 115, `the way back led to ${await clock(p)} s`);
+  },
+  'a change that can’t be saved says so': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book, Jane Tester/);
+    await p.run(`(()=>{const set=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k==='progress'||k==='meta') throw new Error('disk full'); return set.call(this,k,v); };
+      [...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))})()`);
+    await p.tap(/^Mark as finished$/);
+    await p.sees(/Couldn’t save that change/);
+  },
   'player menu without an AI key': async (p) => {
     await p.go('');
     await p.tap(/^The Test Book, Jane Tester/);

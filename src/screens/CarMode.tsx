@@ -7,7 +7,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { C, R, fmtTime, paletteFor, bookFont } from '../theme';
 import { bestInk } from '../contrast';
 import { CoverBackdrop } from '../components/CoverBackdrop';
-import { Tap, Bar, SkipIcon } from '../components/ui';
+import { Tap, Bar, SkipIcon, ToastHost } from '../components/ui';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { useEscape } from '../escape';
 import { useClipButton } from '../components/ClipsSheet';
@@ -136,6 +136,7 @@ export function CarMode({ visible, onClose }: { visible: boolean; onClose: () =>
             </Tap>
           </View>
         </SafeAreaView>
+        <ToastHost />
       </View>
     </Modal>
   );

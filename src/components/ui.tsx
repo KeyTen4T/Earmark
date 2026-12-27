@@ -478,6 +478,9 @@ const toastSetters: ToastSetter[] = [];
 export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) =>
   toastSetters[toastSetters.length - 1]?.({ text, kind, onPress });
 
+/** For a change the user made that could not be stored. */
+export const saveFailed = () => toast('Couldn’t save that change', 'err');
+
 /** The app's yes/no confirmation: a native Alert on a phone, the window's own confirm on desktop. */
 export async function confirmAction(title: string, message: string, confirmLabel: string): Promise<boolean> {
   if (Platform.OS === 'web') return !!(globalThis as any).confirm?.(`${title}\n\n${message}`);

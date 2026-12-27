@@ -18,7 +18,7 @@ import { CatalogSearch, type OpenRequest } from './CatalogSearch';
 import { useLayout } from '../layout';
 import type { HistoryItem, KnownBook } from '../recommend';
 import { MarkReadSheet } from '../components/MarkReadSheet';
-import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
+import { markedRead, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
 
@@ -370,7 +370,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
               <Button kind="ghost" icon="play" label="Preview narrator" onPress={() => startPreview(detail)} />
             ) : null}
             {detail.title && detail.author ? (() => {
-              const already = readElsewhere.some((e) => e.id === earmarkEntryId(detail.title, detail.author));
+              const already = markedRead(readElsewhere, detail.title, detail.author);
               return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
                 disabled={already} onPress={() => setMarkOpen(true)} />;
             })() : null}

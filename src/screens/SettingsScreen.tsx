@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, THEMES, THEME_ORDER, themeAvailable, badgeColor } from '../theme';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
-import { Tap, Sheet, Button, Chip, toast, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
+import { Tap, Sheet, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
@@ -185,7 +185,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     const home = editing.isNew ? null : permittedHome(editing.source);
     if (home) {
       const keep = def.id === editing.source.id && homeServer(def) === home;
-      void saveHomePermit(editing.source.id, keep ? homePermit(def) : null).then((all) => { setHomePermits(all); setPermits((n) => n + 1); });
+      void saveHomePermit(editing.source.id, keep ? homePermit(def) : null).then((all) => { setHomePermits(all); setPermits((n) => n + 1); }, saveFailed);
     }
     const i = editing.isNew ? -1 : userScrapers.findIndex((s) => s.id === editing.source.id);
     onScrapers(i >= 0 ? userScrapers.map((s, j) => (j === i ? def : s)) : [...userScrapers, def]);
@@ -937,13 +937,13 @@ function EbookSearchSheet({ visible, onClose, onChanged }: {
   const save = async () => {
     const trimmed = url.trim();
     if (trimmed && !isHttpUrl(trimmed)) { setResult({ kind: 'err', text: 'Enter an http(s) address, e.g. https://…/ebook/search.' }); return; }
-    await saveEbookSearchUrl(trimmed);
+    try { await saveEbookSearchUrl(trimmed); } catch { setResult({ kind: 'err', text: 'Couldn’t save the address.' }); return; }
     setResult({ kind: 'ok', text: trimmed ? 'Saved.' : 'Cleared.' });
     onChanged();
   };
 
   const clear = async () => {
-    await saveEbookSearchUrl('');
+    try { await saveEbookSearchUrl(''); } catch { setResult({ kind: 'err', text: 'Couldn’t clear the address.' }); return; }
     setUrl(''); setResult({ kind: 'ok', text: 'Cleared.' });
     onChanged();
   };

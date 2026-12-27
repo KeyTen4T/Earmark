@@ -12,6 +12,15 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.53** (26 Dec): the entry below.
+- **Not released: a lighter sync, and fixes for lost data** (26 Dec), from a survey the user asked for.
+  - Every minute of listening sent and fetched the whole sync document with all read-alongs in it. Now `earmark-places.json`, a small gist of its own named by
+    the document's `placesGist` key, goes instead (`src/sync/places.ts`). The whole document goes on a pause, stop, finish, opening or edit, and every 15
+    minutes; it is fetched only when its ETag changed. Measured with 5 made-up read-alongs, before compression: 98 to 9 MB an hour; with 12, 235 to 21.
+  - Versions up to 1.3.54 never see the small file: they get a place at the pause, not each minute. A next step, once every device has this: read-alongs in a gist of their own.
+  - The sync itself has tests now, between made-up devices (`test/sync-devices.test.ts`); `EARMARK_OLD=<src of an old version>` adds one that runs that version.
+  - Merging `kindle-sync`: tried, all checks pass. Keep one copy of `createFiles`/`readFiles`/`writeFile`; in `runCycle`, `applyReader` goes after the small file's places
+    are merged in and before a small file is made, `writeReader` after the document is written.
+  - Books in other scripts all had the shelf id `em:|` and replaced each other; "Play from the beginning" offers the way back; failed saves say so.
 - **1.3.54: simpler, safer, better checked, and Linux phones** (26 Dec), after a critical review the user asked for.
   - "Ask the book" is the one page for the AI: a question, "Previously on…", "The story so far" and "Quiz me" (was "Catch me up"). It and the quizzes
     are only offered with an AI key (`src/use-ai-key.ts`), which now sits under Settings → Connections → AI features.

@@ -6,7 +6,7 @@ import { createAudioPlayer } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, bookFont, accentWash, accentOnWash } from '../theme';
-import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
+import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, saveFailed, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { CatalogBook, GENRES, searchCatalog, lookupCatalog, topCharts, fullCastShelf, FULL_CAST } from '../catalog';
 import { cleanFullCastTitle } from '../scrapers/cast';
 import { loadBookInfo, type BookInfo, type Rating } from '../ratings';
@@ -18,7 +18,7 @@ import { loadHcLinks } from '../hardcover';
 import { usePlayerActions } from '../player/PlayerContext';
 import { useLayout, isTV } from '../layout';
 import { MarkReadSheet } from '../components/MarkReadSheet';
-import { earmarkEntryId, type ReadElsewhere } from '../reading-history';
+import { markedRead, type ReadElsewhere } from '../reading-history';
 
 /**
  * Looks audiobooks up in a general catalogue, whether or not any source has them.
@@ -195,7 +195,10 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   const toggleWanted = (b: CatalogBook) => {
     const want = !wanted(b);
     setWishlist((all) => (want ? [b, ...all] : all.filter((w) => w.id !== b.id)));
-    void setWanted(b, want).then(setWishlist);
+    void setWanted(b, want).then(setWishlist, () => {
+      setWishlist((all) => (want ? all.filter((w) => w.id !== b.id) : [b, ...all]));
+      saveFailed();
+    });
     haptic('bump');
     toast(wanted(b) ? 'Removed from Want to listen' : 'Added to Want to listen');
   };
@@ -448,7 +451,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 label={wanted(detail) ? 'On your list' : 'Want to listen'} onPress={() => toggleWanted(detail)} style={{ flex: 1 }} />
             </View>
             {detail.title && detail.author ? (() => {
-              const already = readElsewhere.some((e) => e.id === earmarkEntryId(detail.title, detail.author));
+              const already = markedRead(readElsewhere, detail.title, detail.author);
               return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
                 disabled={already} onPress={() => setMarkOpen(true)} />;
             })() : null}

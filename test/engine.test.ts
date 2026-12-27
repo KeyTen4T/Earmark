@@ -472,3 +472,5 @@ import './silent-failures.test.ts';
 import './speed.test.ts';
 // A backup file a day.
 import './auto-backup.test.ts';
+// The sync itself, between made-up devices.
+import './sync-devices.test.ts';

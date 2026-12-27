@@ -28,14 +28,28 @@ export type LibraryBook = {
   finishedAt?: number;
 };
 
-const normalise = (s: string) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * A name reduced to what identifies it. Ids are made of it, so what it gives for Latin names must never change. One
+ * with letters of another script keeps them all: without them every Russian or Japanese book was the same one.
+ */
+const normalise = (s: string) => {
+  const plain = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /(?![\u0000-\u036f\u1d00-\u1eff\u2000-\u2bff\ufb00-\ufb06])\p{L}/u.test(plain)
+    ? s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+    : plain.replace(/[^a-z0-9]+/g, ' ').trim();
+};
 
 const titleKey = (s: string) => normalise(cleanBookTitle(s));
 
 /** The stable id for a book marked read from Discover without TorBox. */
 export function earmarkEntryId(title: string, author?: string): string {
   return `em:${normalise(title)}|${normalise(author ?? '')}`;
+}
+
+/** Whether a book is on the shelf as one marked read here, also under the id versions up to 1.3.54 gave it. */
+export function markedRead(shelf: ReadElsewhere[], title: string, author?: string): boolean {
+  const id = earmarkEntryId(title, author);
+  return shelf.some((e) => e.id === id || (e.source === 'earmark' && e.title === title && (e.author ?? '') === (author ?? '')));
 }
 
 /** Author surnames, lowercased, from "A, B" / "A & B" / "A and B" / "A/B". */

@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
-import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
@@ -324,7 +324,7 @@ function LibraryScreenView(props: {
     const at = metrics.get(b.id);
     if (at?.hasProgress && at.fraction < NEAR_END && !(await confirmAction('Mark as finished?', `“${titleOf(b)}” goes on the Finished shelf. Your place is kept.`, 'Mark as finished'))) return;
     setMenu(null);
-    void setFinished(b, true);
+    void setFinished(b, true).catch(saveFailed);
   };
   // Removes the entry and remembers its id, so a later import does not bring it back.
   const removeElsewhere = async (e: ReadElsewhere) => {
@@ -587,7 +587,7 @@ function LibraryScreenView(props: {
             <FadeIn index={row.index}>
               <GoneRow meta={e.meta} finishedAt={e.finishedAt}
                 onMenu={() => setGoneMenu({ hash: e.hash, meta: e.meta })}
-                onRate={(star) => rateGone(e.hash, star)} />
+                onRate={(star) => rateGone(e.hash, star).catch(saveFailed)} />
             </FadeIn>
           ) : (
             <FadeIn index={row.index}>
@@ -857,13 +857,13 @@ function LibraryScreenView(props: {
             )}
             {isReady(menu) && !!menu.hash && progress[menu.id] && !progress[menu.id].finished && !aside(menu) && (
               <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
-                onPress={() => { const b = menu; setMenu(null); void putBack(b); }} />
+                onPress={() => { const b = menu; setMenu(null); void putBack(b).catch(saveFailed); }} />
             )}
             {isReady(menu) && nowPlayingId !== menu.id && (
               progress[menu.id]?.finished ? (<>
                 {menu.hash ? <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const b = menu; setMenu(null); void dateBook(b); }} /> : null}
                 <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
-                  onPress={() => { const b = menu; setMenu(null); void setFinished(b, false); }} />
+                  onPress={() => { const b = menu; setMenu(null); void setFinished(b, false).catch(saveFailed); }} />
               </>) : (
                 <Button kind="ghost" icon="checkmark-done-outline" label="Mark as finished"
                   onPress={() => void finishFromMenu(menu)} />
@@ -922,7 +922,7 @@ function LibraryScreenView(props: {
             {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
-            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu)} />
+            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu).catch(saveFailed)} />
           </View>
         )}
       </Sheet>
@@ -936,7 +936,7 @@ function LibraryScreenView(props: {
             ) : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
-            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu)} />
+            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu).catch(saveFailed)} />
           </View>
         )}
       </Sheet>

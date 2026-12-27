@@ -46,6 +46,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- Not released yet: the lighter sync with a real GitHub account or between real devices (tried between made-up ones, one of them running 1.3.54's sync), and the
+  lost-data fixes on a phone, a TV or the desktop app.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
 - A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.
@@ -102,6 +104,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Sync** (`src/sync/merge.ts`): stamped per entry, last write wins; a removal needs a tombstone. New data
   gets its own top-level key, because older versions carry unknown top-level keys through but drop unknown
   fields inside a record. Partial read-along records never enter the `readalong` key.
+  While a book plays only the places are sent, in a gist of their own (`src/sync/places.ts`); the whole document still holds them, for versions up to 1.3.54.
 - **Player** (`PlayerContext.tsx`): only what draws the position may call `usePlayerTick()`; everything else
   uses `usePlayer()`. A newer position from another device wins through `src/player/adopt.ts`.
 - **Player hooks**: `PlayerScreen` itself uses `usePlayback()`; what follows the playhead is a small component of its own. A screen that only starts or stops books uses `usePlayerActions()` / `useNowPlayingId()`, which never redraw it for a

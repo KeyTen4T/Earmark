@@ -17,7 +17,7 @@ import { CoverBackdrop } from './CoverBackdrop';
 import { ClipsSheet } from './ClipsSheet';
 import { Stars } from './Stars';
 import { Lift } from './motion';
-import { Button, Cover, FadeIn, IconButton, Tap } from './ui';
+import { Button, Cover, FadeIn, IconButton, Tap, ToastHost, toast } from './ui';
 import { debridName } from '../debrid';
 
 export function useEnding(): Ending | null {
@@ -33,7 +33,7 @@ function useRating(e: Ending, stored: number | undefined, onMeta?: (m: Record<st
   const rate = (star: number) => {
     const value = ratingAfterTap(rating, star);
     setOwn({ value });
-    rateEnding(e, value).then((all) => { if (all) onMeta?.(all); }, () => setOwn(null));
+    rateEnding(e, value).then((all) => { if (all) onMeta?.(all); }, () => { setOwn(null); toast('Couldn’t save your rating', 'err'); });
   };
   return { rating, rate };
 }
@@ -133,6 +133,7 @@ export function EndingPage({ ending, library, metaOf, onPlaying, onMeta, onLibra
           </ScrollView>
         </SafeAreaView>
         {book ? <ClipsSheet visible={allClips} onClose={() => setAllClips(false)} books={library} metaOf={metaOf} only={book} onPlay={() => { close(); onPlaying(); }} /> : null}
+        <ToastHost />
       </View>
     </Modal>
   );

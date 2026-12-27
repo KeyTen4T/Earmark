@@ -6,7 +6,8 @@ import {
   emptyDoc, parseDoc, mergeDocs, docEquals, isTooNew, stableStringify,
   type SyncDoc, type ProgressRecord, type CatalogBook,
 } from './merge';
-import { findGist, createGist, readGist, writeGist, verifyToken, GistMissing } from './github';
+import { findGist, createGist, readGist, writeGist, verifyToken, GistMissing, createFiles, readFiles, writeFile } from './github';
+import { PLACES_FILE, lightEnough, mergePlaces, newerGist, parsePlaces, placesGist, placesText, samePlaces, type Places, type PlacesGist } from './places';
 import { emitSyncApplied, onLocalChange, onSyncApplied } from './events';
 import { replaceDoc } from '../backup';
 import type { TBTorrent } from '../torbox';
@@ -17,7 +18,7 @@ import {
   loadStamps, readFailures, loadAllReadalong, applyRemoteReadalong,
   loadReadElsewhere, applyRemoteReadElsewhere, loadClips, applyRemoteClips,
   loadListeningLog, applyRemoteListening, loadListeningHours, applyRemoteListeningHours, loadListeningGoal, applyRemoteListeningGoal, loadSetAside, applyRemoteSetAside, loadListeningEstimate, applyRemoteListeningEstimate,
-  loadGistId, saveGistId, clearGistId, getGithubToken, setGithubToken, clearGithubToken,
+  loadGistId, saveGistId, clearGistId, loadPlacesGist, savePlacesGist, getGithubToken, setGithubToken, clearGithubToken,
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
 import { withRetries } from '../retry';
@@ -59,10 +60,15 @@ let hashToId = new Map<string, number>();
 let libraryKnown = false;
 let running = false;
 let queued = false;
+let queuedWhole = false; // someone waiting for the next run needs all of it
 // The run queued behind the current cycle, shared by every caller that asked meanwhile.
 let nextCycle: Promise<boolean> | null = null;
 let resolveNext: ((answered: boolean) => void) | null = null;
 let lastAttempt = 0;
+let wholeAt = 0; // when the whole document was last asked for
+let wholeFailed = false;
+// The whole document as it was last seen or written, so that an unchanged one is not sent again. In memory only.
+let seen: { token: string; id: string; etag: string; doc: SyncDoc } | null = null;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
 let listening = false;
@@ -110,10 +116,13 @@ export function scheduleSync(): void {
   debounce = setTimeout(() => { debounce = null; void syncNow(); }, 5000);
 }
 
-/** Progress save trigger: immediate on pause/stop/chapter/finish, otherwise at most every 60s. */
-export function syncAfterProgress(force: boolean): void {
+/**
+ * Progress save trigger: immediate on pause/stop/chapter/finish, otherwise at most every 60s. While the book goes on
+ * playing (not `atRest`) only the places are sent.
+ */
+export function syncAfterProgress(force: boolean, atRest = true): void {
   if (!token) return;
-  if (force || Date.now() - lastAttempt > 60_000) void syncNow();
+  if (force || Date.now() - lastAttempt > 60_000) void syncNow({ light: lightEnough(atRest, wholeAt, Date.now()) });
 }
 
 /**
@@ -122,15 +131,18 @@ export function syncAfterProgress(force: boolean): void {
  * awaits it sees remote data, not a cycle that read the gist before it asked). With `timeoutMs`, a
  * caller that has to wait for the running cycle stops waiting after that long overall.
  *
+ * `light` is for a save during playback: only the places, unless they have no file of their own yet.
+ *
  * True when the other devices' data was read (or there is none to read: sync is off, or written by a newer version);
  * false when it is still unknown.
  */
-export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void } = {}): Promise<boolean> {
+export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void; light?: boolean } = {}): Promise<boolean> {
   try { await initSync(); } catch { if (!token) return false; }
   if (!token) return true;
   let answered = false;
   if (running) {
     queued = true;
+    if (!opts.light) queuedWhole = true;
     const next = (nextCycle ??= new Promise<boolean>((resolve) => { resolveNext = resolve; }));
     if (!opts.timeoutMs) return next;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -141,16 +153,25 @@ export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void } 
   const mine = token;
   lastAttempt = Date.now();
   setStatus({ busy: true });
+  let light = false;
   try {
-    const result = await runCycle(opts.timeoutMs, () => { answered = true; opts.onRead?.(); });
+    const small = opts.light && seen?.token === mine ? await loadPlacesGist() : null;
+    light = !!small;
+    if (!light) wholeAt = Date.now();
+    const onRead = () => { answered = true; opts.onRead?.(); };
+    const result = await (small ? runLight(mine, small, onRead) : runCycle(opts.timeoutMs, onRead));
     answered = true;
+    if (!light) wholeFailed = false;
     if (token !== mine) { if (result.changed) emitSyncApplied(); } // disconnected meanwhile
     else if (result.tooNew) setStatus({ error: 'This sync was written by a newer version of Earmark. Update the app.', versionTooNew: true });
     else {
-      setStatus({ error: '', versionTooNew: false, lastSyncAt: Date.now() });
+      // The places getting through says nothing about what failed with the whole document.
+      setStatus({ ...(light && wholeFailed ? {} : { error: '', versionTooNew: false }), lastSyncAt: Date.now() });
       if (result.changed) emitSyncApplied();
     }
   } catch (e: any) {
+    if (!light) wholeFailed = true;
+    if (light && e instanceof GistMissing) seen = null; // the next sync is a whole one, which makes the small file again
     if (token === mine) setStatus({ error: e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'Sync timed out' : (e?.message ?? 'Sync failed') });
   } finally {
     running = false;
@@ -158,9 +179,10 @@ export async function syncNow(opts: { timeoutMs?: number; onRead?: () => void } 
     if (queued) {
       // The coalesced run: everyone who asked during this cycle waits on it.
       const resolve = resolveNext;
-      queued = false; nextCycle = null; resolveNext = null;
+      const whole = queuedWhole;
+      queued = false; queuedWhole = false; nextCycle = null; resolveNext = null;
       // Told as soon as the others' data is in: on a slow line sending this device's own can take as long again.
-      void syncNow({ onRead: () => resolve?.(true) }).then((ok) => resolve?.(ok), () => resolve?.(false)); // a waiter's own timeout only bounds its wait, not this run
+      void syncNow({ light: !whole, onRead: () => resolve?.(true) }).then((ok) => resolve?.(ok), () => resolve?.(false)); // a waiter's own timeout only bounds its wait, not this run
     }
   }
   return answered;
@@ -174,6 +196,8 @@ export async function connectSync(raw: string): Promise<void> {
   const id = (await findGist(t)) ?? (await createGist(t, JSON.stringify(local)));
   await setGithubToken(t);
   await saveGistId(id);
+  await savePlacesGist(null); // the document says which it is
+  seen = null;
   token = t;
   setStatus({ connected: true, error: '', versionTooNew: false });
   await syncNow();
@@ -183,7 +207,46 @@ export async function disconnectSync(): Promise<void> {
   token = null;
   await clearGithubToken();
   await clearGistId();
+  await savePlacesGist(null);
+  seen = null;
   setStatus({ connected: false, error: '', versionTooNew: false, lastSyncAt: 0 });
+}
+
+// ---- The places only ----
+type Read = { gist: PlacesGist; places: Places | null };
+const readPlaces = async (t: string, gist: PlacesGist, signal?: AbortSignal): Promise<Read> =>
+  ({ gist, places: parsePlaces((await readFiles(t, gist.value, signal))[PLACES_FILE]) });
+
+/** Reads, merges and writes the small file. Everything in it reaches the whole document with a later sync. */
+async function runLight(t: string, gist: PlacesGist, onRead: () => void): Promise<{ tooNew: boolean; changed: boolean }> {
+  const failed = readFailures();
+  const stored = await loadProgress();
+  if (readFailures() !== failed) throw new Error('Some saved data couldn’t be read');
+  const { places } = await readPlaces(t, gist);
+  if (token !== t) return { tooNew: false, changed: false };
+  if (!places) return { tooNew: true, changed: false };
+  const local: Places = {};
+  for (const [id, p] of Object.entries(stored)) {
+    const hash = idToHash.get(Number(id));
+    if (hash) local[hash] = p;
+  }
+  const merged = mergePlaces(local, places);
+  const changed = await applyPlaces(merged, local);
+  onRead();
+  if (token === t && !samePlaces(merged, places)) await writeFile(t, gist.value, PLACES_FILE, placesText(merged));
+  return { tooNew: false, changed };
+}
+
+/** Stores the places that are not this device's own. */
+async function applyPlaces(merged: Places, local: Places): Promise<boolean> {
+  const entries: { id: number; p: ProgressRecord }[] = [];
+  for (const [hash, p] of Object.entries(merged)) {
+    const id = hashToId.get(hash);
+    if (id === undefined) continue; // remote-only record: keep it in the gist, not on this device
+    if (!same(local[hash], p)) entries.push({ id, p });
+  }
+  if (entries.length) await applyRemoteProgress(entries);
+  return entries.length > 0;
 }
 
 // ---- One cycle: read, merge, apply, write only if the merged doc differs from remote ----
@@ -209,6 +272,11 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
       await saveGistId(id);
     }
 
+    // Both at once. A failure of the small file is looked at once the document has been dealt with.
+    const known = await loadPlacesGist();
+    const ask = (g: PlacesGist) => readPlaces(t, g, signal).then((read) => ({ read, error: null }), (error: unknown) => ({ read: null, error }));
+    const early = known && ask(known);
+
     let remote: SyncDoc;
     try {
       remote = await readDoc(t, id, signal);
@@ -224,11 +292,34 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
 
     if (isTooNew(remote)) return { tooNew: true, changed: false }; // never write over a document from a newer app version
 
+    const agreed = newerGist(known, placesGist(remote));
+    let small = agreed && (agreed.value === known?.value ? await early : await ask(agreed));
+    // Deleted, or not made yet. Without one, syncing goes on as before there was one.
+    if (!small || small.error instanceof GistMissing) small = null;
     if (over()) return nothing;
-    const merged = mergeDocs(local, remote);
+
+    let merged = mergeDocs(local, remote);
+    if (small?.read?.places) merged = { ...merged, progress: mergePlaces(merged.progress, small.read.places) };
+    let gist = small ? agreed : null;
+    if (!gist) {
+      const value = await createFiles(t, 'Earmark places', { [PLACES_FILE]: placesText(merged.progress) }, signal).catch(() => null);
+      if (value) gist = { updated: Math.max(Date.now(), (agreed?.updated ?? 0) + 1), value };
+      if (over()) return nothing;
+    }
+    if (gist) merged.placesGist = gist;
     const changed = await applyMerged(merged, local);
-    onRead?.();
-    if (!over() && !docEquals(merged, remote)) await writeGist(t, id, JSON.stringify(merged), signal);
+    // Without the small file's answer a newer place may be in it: whoever waits for the others' data must not go on yet.
+    if (!small?.error) onRead?.();
+    if (over()) return { tooNew: false, changed };
+    if (gist && gist.value !== known?.value) await savePlacesGist(gist);
+    if (small?.read?.places && !samePlaces(merged.progress, small.read.places)) await writeFile(t, small.read.gist.value, PLACES_FILE, placesText(merged.progress), signal);
+    // Places that came with the small file alone are no reason to send all of this: the next change takes them along.
+    if (!docEquals({ ...merged, progress: mergePlaces(local.progress, remote.progress) }, remote)) {
+      seen = null;
+      const etag = await writeGist(t, id, JSON.stringify(merged), signal);
+      if (!over()) seen = { token: t, id, etag, doc: merged };
+    }
+    if (small?.error) { if (changed) emitSyncApplied(); throw small.error; }
     return { tooNew: false, changed };
   } finally {
     if (timer) clearTimeout(timer);
@@ -236,10 +327,16 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
 }
 
 async function readDoc(t: string, id: string, signal: AbortSignal): Promise<SyncDoc> {
-  const content = await readGist(t, id, signal);
-  if (!content) return emptyDoc();
-  try { return parseDoc(JSON.parse(content)); }
-  catch { throw new Error('The sync gist is not valid JSON'); }
+  const last = seen?.token === t && seen.id === id ? seen : null;
+  const read = await readGist(t, id, signal, last?.etag);
+  if (read === 'unchanged') return last!.doc;
+  let doc = emptyDoc();
+  if (read.content) {
+    try { doc = parseDoc(JSON.parse(read.content)); }
+    catch { throw new Error('The sync gist is not valid JSON'); }
+  }
+  if (token === t) seen = { token: t, id, etag: read.etag, doc };
+  return doc;
 }
 
 const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing data: any real edit beats it
@@ -324,15 +421,7 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
 
 /** Writes the parts of the merged document that the remote side won. Returns true if anything changed. */
 async function applyMerged(merged: SyncDoc, local: SyncDoc): Promise<boolean> {
-  let changed = false;
-  const progressEntries: { id: number; p: ProgressRecord }[] = [];
-  for (const [hash, p] of Object.entries(merged.progress)) {
-    const id = hashToId.get(hash);
-    if (id === undefined) continue; // remote-only record: keep it in the gist, not on this device
-    if (same(local.progress[hash], p)) continue;
-    progressEntries.push({ id, p });
-  }
-  if (progressEntries.length) { await applyRemoteProgress(progressEntries); changed = true; }
+  let changed = await applyPlaces(merged.progress, local.progress);
 
   const meta = diffMap(merged.meta, local.meta, (hash, e) => ({ hash, value: e.value, updated: e.updated }));
   if (meta.length) { await applyRemoteMeta(meta); changed = true; }

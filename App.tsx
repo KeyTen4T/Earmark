@@ -13,7 +13,7 @@ import { initTheme, useThemeVersion } from './src/use-theme';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { setHomePermits } from './src/scrapers/home-network';
-import { ToastHost, toast, confirmAction, Sheet, Button } from './src/components/ui';
+import { ToastHost, toast, saveFailed, confirmAction, Sheet, Button } from './src/components/ui';
 import { CrashGuard, ProblemPage } from './src/components/CrashScreen';
 import { withRetries } from './src/retry';
 import { SetupScreen } from './src/screens/SetupScreen';
@@ -482,9 +482,9 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 
   const builtins = BUILTIN_SCRAPERS;
   const enabledScrapers = useMemo(() => [...builtins, ...userScrapers].filter((s) => !disabled.includes(s.id)), [userScrapers, disabled]);
-  const changeNarrators = useCallback((l: string[]) => { setNarrators(l); saveFavNarrators(l); }, []);
-  const changeScrapers = useCallback((s: ScraperDef[]) => { setUserScrapers(s); saveUserScrapers(s); }, []);
-  const changeDisabled = useCallback((d: string[]) => { setDisabled(d); saveDisabled(d); }, []);
+  const changeNarrators = useCallback((l: string[]) => { setNarrators(l); saveFavNarrators(l).catch(saveFailed); }, []);
+  const changeScrapers = useCallback((s: ScraperDef[]) => { setUserScrapers(s); saveUserScrapers(s).catch(saveFailed); }, []);
+  const changeDisabled = useCallback((d: string[]) => { setDisabled(d); saveDisabled(d).catch(saveFailed); }, []);
   const imported = useCallback(() => { void refresh(true); }, [refresh]);
   const leave = useRef(onSignOut);
   leave.current = onSignOut;
