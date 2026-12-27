@@ -6,6 +6,7 @@ import { createAudioPlayer } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, bookFont, accentWash, accentOnWash } from '../theme';
+import { useShelfTicks } from '../components/ShelfScroll';
 import { Tap, Cover, Chip, ChipRow, Sheet, Empty, Button, toast, saveFailed, haptic, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, FullCastChip, Input } from '../components/ui';
 import { CatalogBook, GENRES, searchCatalog, lookupCatalog, topCharts, fullCastShelf, FULL_CAST } from '../catalog';
 import { cleanFullCastTitle } from '../scrapers/cast';
@@ -236,12 +237,14 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
 
   // The top ten: a snapping, swipeable row on a phone; a plain grid on desktop, where there's no swiping.
   const HeroRow: React.ComponentType<any> = wide ? View : Animated.ScrollView;
+  const heroTicks = useShelfTicks(HERO_STEP);
   const heroRowProps = wide
     ? { style: { paddingHorizontal: 20, gap: HERO_GAP, flexDirection: 'row', flexWrap: 'wrap' }, onLayout: (e: any) => setRowW(e.nativeEvent.layout.width) }
     : {
       horizontal: true, showsHorizontalScrollIndicator: false, contentContainerStyle: { paddingHorizontal: 20, gap: 14 },
       snapToInterval: HERO_STEP, decelerationRate: 'fast', scrollEventThrottle: 16,
-      onScroll: Animated.event([{ nativeEvent: { contentOffset: { x: heroX } } }], { useNativeDriver: true }),
+      onScrollBeginDrag: heroTicks?.onScrollBeginDrag, onScrollEndDrag: heroTicks?.onScrollEndDrag,
+      onScroll: Animated.event([{ nativeEvent: { contentOffset: { x: heroX } } }], { useNativeDriver: true, listener: heroTicks?.onScroll }),
     };
 
   const browsing = !searched;

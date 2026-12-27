@@ -12,6 +12,7 @@ import './scrapers-merge.test.ts';
 import './home-network.test.ts';
 import './ebook-servers.test.ts';
 import './added.test.ts';
+import './scroll-ticks.test.ts';
 // Sync's pure merge module has its own file; register its tests under the same `npm test` run.
 import './sync.test.ts';
 // Stream recovery and book maths are pure too; give them their own files as well.

@@ -16,8 +16,16 @@ import android.os.VibratorManager
 object LightTouch {
     private const val SCALE = 0.59f
 
+    /** For a cover going by under the finger: felt many times in one swipe, so far fainter than a tap. */
+    private const val BRUSH_SCALE = 0.24f
+
     /** False when this phone can't, and nothing was played. */
-    fun play(context: Context, bump: Boolean): Boolean {
+    fun play(context: Context, bump: Boolean): Boolean =
+        play(context, if (bump) VibrationEffect.Composition.PRIMITIVE_CLICK else VibrationEffect.Composition.PRIMITIVE_TICK, SCALE)
+
+    fun brush(context: Context): Boolean = play(context, VibrationEffect.Composition.PRIMITIVE_TICK, BRUSH_SCALE)
+
+    private fun play(context: Context, primitive: Int, scale: Float): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -25,9 +33,8 @@ object LightTouch {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         } ?: return false
-        val primitive = if (bump) VibrationEffect.Composition.PRIMITIVE_CLICK else VibrationEffect.Composition.PRIMITIVE_TICK
         if (!vibrator.areAllPrimitivesSupported(primitive)) return false
-        val effect = VibrationEffect.startComposition().addPrimitive(primitive, SCALE).compose()
+        val effect = VibrationEffect.startComposition().addPrimitive(primitive, scale).compose()
         // Marked as touch feedback, so the phone's own setting for that turns it down or off.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))

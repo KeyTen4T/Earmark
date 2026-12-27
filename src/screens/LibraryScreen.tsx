@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, RefreshControl, Animated, BackHandler, Platform, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
+import { ShelfScroll } from '../components/ShelfScroll';
 import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
@@ -551,7 +552,7 @@ function LibraryScreenView(props: {
           {fits ? (
             <View style={{ flexDirection: 'row', paddingHorizontal: 20, gap }}>{row.items.map(renderTile)}</View>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap }}>
+            <ShelfScroll step={tile + gap} contentContainerStyle={{ paddingHorizontal: 20, gap }}>
               {row.items.map(renderTile)}
               {row.items.length === SHELF_MAX && row.count > SHELF_MAX ? (
                 <Tap onPress={() => goTo(row.shelf)} accessibilityLabel={`All ${row.count} books in ${name}`}
@@ -560,7 +561,7 @@ function LibraryScreenView(props: {
                   <Text style={T.title}>All {row.count}</Text>
                 </Tap>
               ) : null}
-            </ScrollView>
+            </ShelfScroll>
           )}
         </View>
       );

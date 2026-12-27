@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  * "pcm" or "idle". The app's JavaScript does not call either yet.
  *
  * It is the app's only native module of its own, so four small things unrelated to surround live here as
- * well: `wait`, the Wi-Fi watch, `copyInto` and `touch`.
+ * well: `wait`, the Wi-Fi watch, `copyInto` and the light touches (`touch`, `brush`).
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -77,6 +77,10 @@ class EarmarkSurroundModule : Module() {
 
         AsyncFunction("touch") { bump: Boolean ->
             appContext.reactContext?.let { LightTouch.play(it, bump) } ?: false
+        }
+
+        AsyncFunction("brush") {
+            appContext.reactContext?.let { LightTouch.brush(it) } ?: false
         }
 
         // Downloads wait for Wi-Fi unless the listener says otherwise.
