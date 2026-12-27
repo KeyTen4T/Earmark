@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (26 Dec 2026)
 
-- **Current release: 1.3.56** (versionCode 65): a book removed while preparing can be sent again from Discover (`src/added.ts`), and seeders show. 1.3.55: Kindle sync (`src/kindle/`), a lighter sync (`src/sync/places.ts`), several EPUB servers and sites searched
+- **Current release: 1.3.57** (versionCode 66): gentler vibrations and a faint tick per cover on the shelves (`src/touch.ts`, `src/scroll-ticks.ts`), and a queued read-along names the book being built.
+  1.3.56: a book removed while preparing can be sent again from Discover (`src/added.ts`), and seeders show. 1.3.55: Kindle sync (`src/kindle/`), a lighter sync (`src/sync/places.ts`), several EPUB servers and sites searched
   directly for EPUBs (`src/readalong/ebook-servers.ts`), and covers that no longer get stuck on one device. 1.3.54: simpler menus and Settings, daily backups (`src/auto-backup.ts`), Earmark's own signing key, screen tests, and
   packages for Linux phones (`tools/build/flatpak.sh`). 1.3.53: seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
   silent (`src/player/save-watch.ts`, `CrashScreen.tsx`, `desktop/secrets.js`). 1.3.52: 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
@@ -47,6 +48,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- 1.3.57: the queue message on a TV or the desktop app, and the vibrations on any phone but the user's Pixel 7 (there: "This is great"; the queue message "works perfectly").
 - 1.3.56: seeders and sending a removed book again on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
 - 1.3.55: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
 - 1.3.55: several EPUB servers syncing between two real devices, one of them on an older version.
@@ -128,6 +130,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it
   stops before the listener's spot, and claims are checked against the text (`src/quiz.ts`, `src/previously.ts`).
 - **Files in a picked folder** (Android): write with `copyInto` (`src/surround.ts`); expo-file-system's `copy` fails there.
+- **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a
