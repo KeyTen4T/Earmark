@@ -1,12 +1,14 @@
 // EPUB search for the read-along builder. A port of `cmd_ebook_search` from
 // tools/readalong/readalong.py: it POSTs a title/author to the EPUB search endpoint the user set in
-// Settings and normalises the rows we can actually hand to TorBox (a magnet or an info-hash).
+// Settings and normalises the rows we can actually hand to TorBox: a magnet, an info-hash, or a plain link to the
+// file (`direct`), which the app always names as a direct download.
 //
 // Pure: no react-native, expo or node APIs, so it runs under the Node test runner, Hermes and the
 // web. `fetch` is the only side effect and it can be injected for tests.
 
 import { formatBytes } from '../scrapers/template';
 import { hashFromMagnet } from '../scrapers/bencode';
+import { publicAddress } from '../scrapers/home-network';
 import { fetchWithTimeout } from '../fetch-timeout';
 
 /** readalong.py's `--limit` default. */
@@ -26,6 +28,8 @@ export type EbookResult = {
   infoHash?: string;
   magnet?: string;
   url?: string;
+  /** Set when this is no torrent: the address the file itself is downloaded from. */
+  direct?: string;
 };
 
 /**
@@ -52,12 +56,12 @@ function int(value: unknown): number | null {
  * Normalises one raw provider row. Mirrors the fallback chain in `cmd_ebook_search`:
  * title `cleanTitle | originalTitle | title`; format `format | fileFormat | extension | mediaKind`;
  * size `sizeLabel | sizeBytes | size`; source `sourceLabel | source | indexer`; seeders
- * `seeders | seedCount | seeds | seedersDisplay`. Rows with neither a magnet nor an info-hash are
- * dropped (TorBox can only add a torrent).
+ * `seeders | seedCount | seeds | seedersDisplay`. A format that only says "ebook" says nothing about the
+ * file, so `fileType` or else the title has to. Rows with no torrent and no link to the file are dropped.
  */
 export function normalizeEbookResult(raw: Record<string, unknown>): EbookResult | null {
   const title = str(raw.cleanTitle) || str(raw.originalTitle) || str(raw.title) || '(untitled)';
-  const format = str(raw.format) || str(raw.fileFormat) || str(raw.extension) || str(raw.mediaKind) || '';
+  const format = [raw.format, raw.fileFormat, raw.extension, raw.fileType, raw.mediaKind].map(str).find((f) => f && !/^e-?books?$/i.test(f)) ?? '';
   const sizeBytes = int(raw.sizeBytes) ?? int(raw.size) ?? 0;
   const sizeLabel = str(raw.sizeLabel) || (sizeBytes > 0 ? formatBytes(sizeBytes) : '');
   const source = str(raw.sourceLabel) || str(raw.source) || str(raw.indexer) || '';
@@ -66,15 +70,44 @@ export function normalizeEbookResult(raw: Record<string, unknown>): EbookResult 
   const declared = str(raw.infoHash).toLowerCase();
   const infoHash = declared || (magnet ? hashFromMagnet(magnet) ?? undefined : undefined);
   const url = str(raw.url) || undefined;
-  if (!magnet && !infoHash) return null;
+  if (!magnet && !infoHash) {
+    const direct = directLink(raw);
+    // Nobody shares a file on a site, so a count of seeders would be made up.
+    return direct ? { title, format, sizeBytes, sizeLabel, source, seeders: null, url, direct } : null;
+  }
   return { title, format, sizeBytes, sizeLabel, source, seeders, infoHash, magnet, url };
 }
 
-/** Whether a normalised hit is an EPUB (format first, then a `.epub` title or URL). */
+/** The address of the file itself, when a row says it is a direct download anyone may fetch. */
+function directLink(raw: Record<string, unknown>): string | undefined {
+  if (raw.usenetOnly === true || raw.requiresAccount === true || raw.requiresExternalHost === true) return undefined;
+  const link = str(raw.downloadUrl) || str(raw.ebookUrl) || str(raw.url);
+  // A bare `url` may be a page about the book.
+  const isFile = /^direct$/i.test(str(raw.accessType)) || /\.epub(?:[?#]|$)/i.test(link);
+  return isFile && publicAddress(link) ? link : undefined;
+}
+
+/** The site a direct download comes from, as people know it: "gutenberg.org". */
+export function siteOf(link: string): string {
+  return /^https?:\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#:]+)/i.exec(link)?.[1].toLowerCase() ?? 'another site';
+}
+
+/**
+ * Where a link ends up. TorBox takes no link that redirects, and Project Gutenberg's all do. When that can't be told
+ * the link stays as it is: TorBox may still manage it.
+ */
+export async function finalLink(link: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  try {
+    const res = await fetchWithTimeout(link, { method: 'HEAD' }, 15_000, fetchImpl);
+    return res.ok && res.url && publicAddress(res.url) ? res.url : link;
+  } catch { return link; }
+}
+
+/** Whether a normalised hit is an EPUB (format first, then a title or URL that says so). */
 export function looksLikeEpub(candidate: EbookResult): boolean {
   if (/epub/i.test(candidate.format)) return true;
   const blob = `${candidate.title} ${candidate.url ?? ''} ${candidate.magnet ?? ''}`;
-  return !candidate.format && /\.epub\b/i.test(blob);
+  return !candidate.format && /\bepub\b/i.test(blob);
 }
 
 /** Marks each hit as cached and orders it cached-first, then by seeders, then by size. */
@@ -89,7 +122,7 @@ export function rankCandidates(results: EbookResult[], cached: Set<string>): Ebo
 
 /**
  * POSTs `{title, author, limit, contentType:"ebook"}` to `url` and returns the normalised,
- * torrentable results. Non-torrentable rows are dropped; a source with no results yields `[]`.
+ * usable results. Rows with nothing to download are dropped; a source with no results yields `[]`.
  */
 export async function searchEbooks(
   url: string,

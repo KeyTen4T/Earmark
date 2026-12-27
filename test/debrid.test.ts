@@ -195,3 +195,46 @@ test('a place follows the book to another service', () => {
   assert.equal(carryProgress([book(900, [71, 72]), book(5, [0, 1])], two, () => [5, 900]), two);
   assert.equal(placeIndex([1, 2, 3], { fileId: 9, chapterIndex: 1, chapterCount: 2 }), -1);
 });
+
+test('TorBox: web downloads have ids of their own, are found by hash, and are fetched as what they are', async () => {
+  const calls = await withApi((c) => {
+    if (c.path.includes('/torrents/mylist')) return { success: true, data: [{ id: 7, name: 'A torrent', hash: H, files: [] }] };
+    if (c.path.includes('/webdl/mylist')) {
+      return { success: true, data: [{ id: 7, name: 'Emma', hash: DEAD, original_url: 'https://a.example/emma', files: [
+        { id: 0, name: 'Emma/158', size: 9, mimetype: 'application/epub+zip' }, { id: 1, name: 'Emma/b.epub', size: 1, mimetype: 'application/epub+zip' }, { id: 2, name: 'Emma/page', size: 1, mimetype: 'text/html' }] }, { id: 8, name: 'new', hash: 'x', files: null }] };
+    }
+    if (c.path.includes('/webdl/createwebdownload')) return { success: true, data: { webdownload_id: 9, hash: 'EF' } };
+    return { success: true, data: 'https://cdn.example/file' };
+  }, async () => {
+    assert.equal((await debrid.findInAccount('k', H.toUpperCase()))?.id, 7);
+    const web = await debrid.findInAccount('k', ` ${DEAD} `);
+    assert.equal(web?.id, -7);
+    assert.deepEqual(web?.files?.map((f) => f.name), ['Emma/158.epub', 'Emma/b.epub', 'Emma/page']);
+    assert.equal(await debrid.findInAccount('k', '99'), undefined);
+    assert.equal(await debrid.findInAccount('k', ' '), undefined);
+    assert.deepEqual(await debrid.addWebDownload('k', 'https://a.example/x?a=1&b=2', 'Emma'), { id: -9, hash: 'ef' });
+    await debrid.getStreamUrl('k', -7, 0);
+    await debrid.getStreamUrl('k', 7, 0);
+  });
+  assert.ok(!calls[1].path.includes('webdl')); // a torrent is found without asking for the web downloads
+  const add = calls.find((c) => c.path.includes('createwebdownload'))!;
+  assert.equal(add.method, 'POST');
+  assert.equal(add.body, 'link=https://a.example/x?a=1&b=2&name=Emma');
+  assert.match(calls.at(-2)!.path, /webdl\/requestdl\?.*web_id=7&file_id=0/);
+  assert.match(calls.at(-1)!.path, /torrents\/requestdl\?.*torrent_id=7&file_id=0/);
+});
+
+test('an account that can’t be read is not taken for one without the EPUB', async () => {
+  await withApi((c) => (c.path.includes('/webdl/') ? bad(500, { success: false, detail: 'down' }) : { success: true, data: [] }), async () => {
+    await assert.rejects(debrid.findInAccount('k', H), /down/);
+  });
+});
+
+test('the other services are never asked for web downloads', async () => {
+  const calls = await withApi(() => [], async () => {
+    assert.equal(debrid.canAddLinks('realdebrid:k'), false);
+    assert.equal(debrid.canAddLinks('k'), true);
+    assert.deepEqual(await debrid.listWebDownloads('realdebrid:k'), []);
+  });
+  assert.equal(calls.length, 0);
+});

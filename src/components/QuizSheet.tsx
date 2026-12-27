@@ -7,7 +7,7 @@ import { TBTorrent } from '../torbox';
 import { BookMeta } from '../storage';
 import { loadQuizTargets, loadShelfTargets, createQuiz, type ShelfBook, useEbook as takeEbook, type FinishedTarget } from '../quiz-source';
 import { searchEpubCandidates } from '../readalong/create';
-import type { EbookCandidate } from '../readalong/ebookSearch';
+import { siteOf, type EbookCandidate } from '../readalong/ebookSearch';
 import { severalBooks, type Quiz, type QuizTarget } from '../quiz';
 import { debridName } from '../debrid';
 
@@ -92,7 +92,8 @@ export function QuizSheet(props: { onClose: () => void } & (
   };
 
   const pickEbook = async (t: FinishedTarget, c: EbookCandidate) => {
-    if (!c.inAccount && !(await confirmAction(`Add to ${debridName()}?`, `“${c.title}” will be added to your ${debridName()} account, to make better questions from.`, 'Add'))) return;
+    const how = c.direct ? ` This is a direct download, not a torrent: ${debridName()} will download the file from ${siteOf(c.direct)}.` : '';
+    if (!c.inAccount && !(await confirmAction(`Add to ${debridName()}?`, `“${c.title}” will be added to your ${debridName()} account, to make better questions from.${how}`, 'Add'))) return;
     const my = ++run.current;
     const check = () => { if (my !== run.current) throw new Error('cancelled'); };
     setStatus('Getting the ebook…');
@@ -183,7 +184,7 @@ export function QuizSheet(props: { onClose: () => void } & (
             </Text>
           ) : null}
           {found?.map((c, i) => {
-            const about = [c.inAccount ? `In your ${debridName()}` : c.cached ? `Ready in ${debridName()}` : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
+            const about = [c.inAccount ? `In your ${debridName()}` : c.cached ? `Ready in ${debridName()}` : c.direct ? `Direct download from ${siteOf(c.direct)}` : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
             return (
               <Tap key={c.infoHash ?? i} onPress={() => void pickEbook(target, c)} accessibilityLabel={`${c.title}, ${about}`}
                 style={{ backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 12, gap: 3 }}>

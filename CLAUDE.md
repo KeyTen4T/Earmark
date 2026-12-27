@@ -47,6 +47,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 
 **Not yet seen for real**
 - Not released yet: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
+- Not released yet: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
 - Not released yet: Kindle sync (`src/kindle/`, `tools/koreader/earmark.koplugin`) on a real Kindle or with a real gist (tried in KOReader on this computer, with
   real books and a made-up GitHub). The user's Kindle is jailbroken, but they are away from it.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
@@ -113,6 +114,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   sync is `late`, only with `holdingStamp` (`src/player/unsure.ts`), so it never beats newer listening elsewhere.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with
   `debridName()`, read while rendering.
+- **Web downloads** (EPUBs TorBox fetched from a link) have negative ids (`listWebDownloads`). Look an EPUB up with `findInAccount`, never in `listTorrents` alone, and always
+  tell the user when something is a direct download.
 - **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports,
   or on `startTimer` (`src/player/timer.ts`) when the player has failed and sends none.
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it

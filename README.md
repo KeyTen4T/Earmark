@@ -6,7 +6,7 @@ Streams audiobooks straight from your TorBox account (or Real-Debrid, AllDebrid,
 
 You need a [TorBox](https://torbox.app) account, or one with Real-Debrid, AllDebrid, Premiumize or Debrid-Link. Everything else is optional.
 
-Earmark is made and used with TorBox. The other four were written from the services' documentation and have not been tried with real accounts. With them there are no narrator previews, no check for seeders before a torrent is added, and read-alongs can't be built; only Premiumize still says what it has cached. This page says TorBox throughout; the app names the service you picked.
+Earmark is made and used with TorBox. The other four were written from the services' documentation and have not been tried with real accounts. With them there are no narrator previews, no check for seeders before a torrent is added, no EPUBs by direct download, and read-alongs can't be built; only Premiumize still says what it has cached. This page says TorBox throughout; the app names the service you picked.
 
 1. **Install.** Get the latest version from the [Releases page](https://github.com/KeyTen4T/Earmark/releases/latest).
    - **Android**: download `Earmark-x.y.z.apk` on the phone and open it. Android will ask you to allow installs from your browser the first time.
@@ -24,7 +24,7 @@ Earmark checks for a new version once a day and offers it; you can also use Sett
 - **Sync between your own devices**: Settings → Sync, with a GitHub token of your own. See [Sync between devices](#sync-between-devices).
 - **Hardcover**: Settings → Hardcover, then tap **Track** in the player to match a book.
 - **Offline listening** (Android): download a book to the phone from its ⋯ menu.
-- **Read-along**: follow the book's text while it plays. This needs an EPUB search address (Settings → Read-along) and something to build the read-along: the desktop tool in `tools/readalong/`, or your own read-along server. It is experimental.
+- **Read-along**: follow the book's text while it plays. This needs an EPUB search address (Settings → Read-along) and something to build the read-along: the desktop tool in `tools/readalong/`, or your own read-along server. An EPUB can be a torrent or a file on a site; the app says when it is a direct download, which TorBox then fetches. It is experimental.
 
 ### Sharing one TorBox account
 

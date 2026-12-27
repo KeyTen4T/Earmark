@@ -12,7 +12,7 @@ import { savedEpubFile } from './readalong/source';
 import { copyInto } from './surround';
 import { getApiKey, loadQuizEbooks, loadReadalongEffective, type BookMeta } from './storage';
 import { isReady, type TBTorrent } from './torbox';
-import { debridName, getStreamUrl, listTorrents } from './debrid';
+import { debridName, findInAccount, getStreamUrl, listTorrents, listWebDownloads } from './debrid';
 
 export type Saved = { folder: string; audio: number; epubs: number; /** Why an EPUB that exists was not saved. */ epubError?: string };
 
@@ -37,7 +37,9 @@ async function findEpubs(book: TBTorrent, title: string, author: string | undefi
     if (!out.has(key)) out.set(key, { hash: hash.toLowerCase(), fileId, name: name ? fileName(name, title) : `${safeName(title)}.epub` });
   };
   const token = await getApiKey();
-  const all = token ? await listTorrents(token).catch(() => [] as TBTorrent[]) : [];
+  const [torrents, web] = token
+    ? await Promise.all([listTorrents(token), listWebDownloads(token)].map((l) => l.catch(() => [] as TBTorrent[]))) : [[], []];
+  const all = [...torrents, ...web];
   const nameOf = (hash: string, id: number) =>
     all.find((t) => t.hash?.toLowerCase() === hash.toLowerCase())?.files?.find((f) => f.id === id)?.name;
 
@@ -62,7 +64,7 @@ async function epubToCopy(book: TBTorrent, e: Epub): Promise<{ file: File; tempo
   const saved = await savedEpubFile(book.hash.toLowerCase(), e.hash, e.fileId);
   if (saved) return { file: saved, temporary: false };
   const token = await getApiKey();
-  const torrent = token && (await listTorrents(token)).find((t) => t.hash?.toLowerCase() === e.hash);
+  const torrent = token && await findInAccount(token, e.hash);
   if (!token || !torrent) throw new Error(`it is no longer in your ${debridName()}`);
   const temp = new File(Paths.cache, `save-${Date.now()}-${e.fileId}.epub`);
   await File.downloadFileAsync(await getStreamUrl(token, torrent.id, e.fileId), temp, { idempotent: true });

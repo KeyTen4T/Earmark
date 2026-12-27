@@ -33,13 +33,14 @@ const torrent = {
 };
 
 /** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
- *  with a page turned on a Kindle a moment ago. */
+ *  with a page turned on a Kindle a moment ago, `?build` can build a read-along from an EPUB that is a direct download. */
 function setUp(torrent, record) {
   const real = window.fetch.bind(window), q = new URLSearchParams(location.search);
   const put = (k, on, v) => (on ? localStorage.setItem(k, v) : localStorage.removeItem(k));
   put('secret:torbox_api_key', !q.has('nokey'), 'made-up');
   put('secret:ai_api_key', q.has('ai'), 'AIza-made-up');
   put(`readalong:${torrent.hash}`, !q.has('noread'), JSON.stringify(record));
+  put('ebook_search_url', q.has('build'), '"https://epubs.example/search"');
   put('secret:github_sync_token', q.has('kindle'), 'made-up-github');
   put('sync_gist_id', q.has('kindle'), '"main"');
   put('kindle_gist', q.has('kindle'), '"kindle"');
@@ -58,11 +59,38 @@ function setUp(torrent, record) {
     backup: { save: async (day, text) => { if (window.__noDisk) throw new Error('disk full'); window.__saved[day] = text; return day; }, remove: async (day) => { delete window.__saved[day]; } },
     readalong: { status: async () => ({ available: false, python: '', script: '' }), readEpub: async () => new Uint8Array(await (await real('/book.epub')).arrayBuffer()), onEvent: () => () => {}, cancel: async () => {} },
   };
+  if (q.has('build')) {
+    Object.assign(window.earmarkDesktop.readalong, {
+      status: async () => ({ available: true, python: 'x', script: 'x' }),
+      fetchEpub: async (url) => { window.__epubFrom = url; return new Uint8Array(await (await real('/book.epub')).arrayBuffer()); },
+      run: async (o) => ({
+        version: 1, hash: o.hash, epub: { title: o.title, paragraphs: o.paragraphs.length, words: 9, source: 'paragraphs', paragraphsSha1: '' },
+        files: o.fileIds.map((id) => ({ id, name: 'x', duration: 600, anchors: [{ t: 0, para: 0, word: 0, conf: 1 }, { t: 9, para: 2, word: 30, conf: 1 }] })),
+      }),
+    });
+  }
+  let web = [];
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   window.fetch = async (u, init) => {
     u = String(u?.url ?? u);
     if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent] });
     if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
+    if (q.has('build')) {
+      if (u.startsWith('https://epubs.example/search')) {
+        return json({ results: [
+          { title: 'The Test Book (epub)', format: 'ebook', infoHash: 'c'.repeat(40), magnetUrl: `magnet:?xt=urn:btih:${'c'.repeat(40)}`, seeders: 3 },
+          { title: 'The Test Book, plain file', format: 'ebook', fileType: 'epub', accessType: 'direct', downloadUrl: 'https://www.books.example/1.epub' },
+        ] });
+      }
+      if (u.includes('/webdl/mylist')) return json({ success: true, data: web });
+      if (u.includes('/webdl/createwebdownload')) {
+        window.__asked = decodeURIComponent(init.body);
+        web = [{ id: 7, hash: 'd'.repeat(32), name: 'x', size: 1, progress: 1, download_finished: true, download_present: true, download_state: 'completed',
+          files: [{ id: 0, name: 'x/1.epub', size: 1, mimetype: 'application/epub+zip' }] }];
+        return json({ success: true, data: { webdownload_id: 7, hash: 'd'.repeat(32) } });
+      }
+      if (u.includes('/webdl/requestdl')) return json({ success: true, data: `https://cdn.example/${/web_id=\d+/.exec(u)[0]}` });
+    }
     const gist = /^https:\/\/api\.github\.com\/gists\/(\w+)$/.exec(u);
     if (gist && q.has('kindle')) {
       const files = window.__gists[gist[1]];

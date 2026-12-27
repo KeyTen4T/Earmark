@@ -241,8 +241,37 @@ export async function checkCached(token: string, hashes: string[]): Promise<Set<
   return out;
 }
 
+// ---- Web downloads: files TorBox fetched from a plain link instead of a torrent ----
+// TorBox numbers them apart from torrents, so here their ids are negative: one can never be taken for the other,
+// and `getStreamUrl` knows which kind it is asked for.
+
+export type WebDownload = TBTorrent & { original_url?: string | null };
+
+/** The account's web downloads. An EPUB that a site served without its ending gets it here, as files are told by name. */
+export async function listWebDownloads(token: string): Promise<WebDownload[]> {
+  const data = await call<WebDownload[] | null>(token, '/webdl/mylist?bypass_cache=true');
+  return (data ?? []).map((w) => ({
+    ...w,
+    id: -w.id,
+    files: w.files?.map((f) => (/^application\/epub/i.test(f.mimetype ?? '') && !/\.epub$/i.test(f.name) ? { ...f, name: `${f.name}.epub` } : f)) ?? null,
+  }));
+}
+
+/** Has TorBox fetch a file from a link, which may not be one that redirects. `id` is as in `listWebDownloads`. */
+export async function addWebDownload(token: string, link: string, name?: string): Promise<{ id?: number; hash?: string }> {
+  const d = await call<{ webdownload_id?: number; hash?: string } | null>(token, '/webdl/createwebdownload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `link=${encodeURIComponent(link)}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
+  });
+  return { id: d?.webdownload_id ? -d.webdownload_id : undefined, hash: d?.hash?.toLowerCase() || undefined };
+}
+
 /** Temporary direct URL for one file. Request right before playing; links expire. */
 export async function getStreamUrl(token: string, torrentId: number, fileId: number): Promise<string> {
+  if (torrentId < 0) {
+    return call<string>(token, `/webdl/requestdl?token=${encodeURIComponent(token)}&web_id=${-torrentId}&file_id=${fileId}&redirect=false`);
+  }
   const q = `?token=${encodeURIComponent(token)}&torrent_id=${torrentId}&file_id=${fileId}&redirect=false`;
   return call<string>(token, `/torrents/requestdl${q}`);
 }

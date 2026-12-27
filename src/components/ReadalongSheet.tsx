@@ -19,7 +19,7 @@ import type { BookMeta } from '../storage';
 import { loadReadalong, deleteReadalong, loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadEbookSearchUrl } from '../storage';
 import { onSyncApplied } from '../sync';
 import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
-import type { EbookCandidate } from '../readalong/ebookSearch';
+import { siteOf, type EbookCandidate } from '../readalong/ebookSearch';
 import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, cancelBuild, submitServerBuild } from '../readalong/create';
 import { defaultScope } from '../readalong/scope';
 import { getJob, getJobBook, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
@@ -504,12 +504,18 @@ function CandidateRow({ candidate, onPress }: { candidate: EbookCandidate; onPre
       <View style={{ flex: 1 }}>
         <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{candidate.title}</Text>
         {meta ? <Text numberOfLines={1} style={T.small}>{meta}</Text> : null}
+        {candidate.direct ? <Text numberOfLines={1} style={T.small}>Direct download from {siteOf(candidate.direct)}</Text> : null}
         {candidate.seeders != null ? <Text style={T.small}>{candidate.seeders} seeder{candidate.seeders === 1 ? '' : 's'}</Text> : null}
       </View>
       {candidate.cached ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 22, borderRadius: R.pill, backgroundColor: 'rgba(74,222,128,0.15)' }}>
           <Ionicons name="flash" size={11} color={C.good} />
           <Text style={{ color: C.good, fontSize: 11, fontWeight: '700' }}>Cached</Text>
+        </View>
+      ) : candidate.direct ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 22, borderRadius: R.pill, backgroundColor: accentWash(0.12) }}>
+          <Ionicons name="link" size={11} color={accentOnWash()} />
+          <Text style={{ color: accentOnWash(), fontSize: 11, fontWeight: '700' }}>Direct</Text>
         </View>
       ) : <Ionicons name="chevron-forward" size={18} color={C.faint} />}
     </Tap>
@@ -522,6 +528,14 @@ function Confirm({ candidate, count, onCancel, onConfirm }: { candidate: EbookCa
       <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>
         {candidate.inAccount ? `Use “${candidate.title}”, already in your ${debridName()}` : `Add “${candidate.title}” to your ${debridName()}?`}
       </Text>
+      {candidate.direct ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10, borderRadius: R.md, backgroundColor: accentWash(0.12), borderWidth: 1, borderColor: accentWash(0.35) }}>
+          <Ionicons name="link" size={16} color={accentOnWash()} />
+          <Text style={{ color: C.text, flex: 1, fontSize: 13 }}>
+            This is a direct download, not a torrent. {debridName()} will download the file from {siteOf(candidate.direct)}.
+          </Text>
+        </View>
+      ) : null}
       <Text style={T.small}>{candidate.inAccount ? `Nothing new is added to ${debridName()}.` : candidate.cached ? `${debridName()} has it cached, so it is ready at once.` : `${debridName()} will fetch it, which can take a few minutes.`} {count === 1 ? 'Building one file.' : `Building all ${count} files.`}</Text>
       <Button icon="download-outline" label={candidate.inAccount ? 'Build' : 'Add & build'} onPress={onConfirm} />
       <Button kind="ghost" label="Keep browsing" onPress={onCancel} />

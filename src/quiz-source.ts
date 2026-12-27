@@ -11,7 +11,7 @@ import { ensureEpubInTorbox } from './readalong/create';
 import type { EbookCandidate } from './readalong/ebookSearch';
 import { askJson } from './recommend';
 import { makeQuiz, pickEpub, pickedEpub, quizTargets, storyRange, type Quiz, type QuizEbook, type QuizTarget } from './quiz';
-import { debridName, listTorrents } from './debrid';
+import { debridName, findInAccount, listTorrents, listWebDownloads } from './debrid';
 
 export type FinishedTarget = Extract<QuizTarget, { kind: 'memory' }>;
 
@@ -62,8 +62,10 @@ export async function loadQuizTargets(book: TBTorrent, meta: BookMeta, live?: { 
 async function withEbooks(book: QuizSubject, targets: QuizTarget[]): Promise<QuizTarget[]> {
   const token = targets.some((t) => t.kind === 'memory') && await getApiKey();
   if (!token) return targets;
-  const [all, picked] = await Promise.all([listTorrents(token).catch(() => [] as TBTorrent[]), loadQuizEbooks()]);
-  const ready = all.filter(isReady);
+  const [torrents, web, picked] = await Promise.all([
+    listTorrents(token).catch(() => [] as TBTorrent[]), listWebDownloads(token).catch(() => [] as TBTorrent[]), loadQuizEbooks(),
+  ]);
+  const ready = [...torrents, ...web].filter(isReady);
   return targets.map((t) => {
     if (t.kind !== 'memory') return t;
     const mine = picked[ebookKey(book, t)];
@@ -86,7 +88,7 @@ async function loadEbook(ebook: QuizEbook): Promise<{ title: string; paragraphs:
   if (hit) return hit;
   let bytes = await readalongBridge()?.readEpub(id);
   if (!bytes?.length) {
-    const torrent = (await listTorrents((await getApiKey()) ?? '')).find((t) => t.hash?.toLowerCase() === ebook.hash);
+    const torrent = await findInAccount((await getApiKey()) ?? '', ebook.hash);
     const file = torrent?.files?.find((f) => f.id === ebook.fileId);
     if (!torrent || !file) throw new Error(`The ebook is no longer in your ${debridName()}.`);
     bytes = await fetchEpubBytes(torrent, file, id);

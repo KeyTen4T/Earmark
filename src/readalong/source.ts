@@ -61,13 +61,6 @@ export function isUsableEpub(file: { name: string; size?: number }): boolean {
 }
 const MAX_EPUB_BYTES = 50 * 1024 * 1024;
 
-/** The TorBox torrent the record's EPUB came from, by info-hash. Pure. */
-export function findEpubTorrent(torrents: TBTorrent[], hash: string): TBTorrent | undefined {
-  const want = hash.trim().toLowerCase();
-  if (!want) return undefined;
-  return torrents.find((t) => t.hash?.toLowerCase() === want);
-}
-
 /** Reads the TorBox API key, with a message the read-along view can show. */
 async function requireToken(): Promise<string> {
   const { getApiKey } = await import('../storage');
@@ -82,8 +75,8 @@ async function requireToken(): Promise<string> {
  */
 async function epubUrl(record: ReadalongRecord): Promise<string> {
   const token = await requireToken();
-  const { listTorrents, getStreamUrl } = await import('../debrid');
-  const torrent = findEpubTorrent(await listTorrents(token), record.epub.hash);
+  const { findInAccount, getStreamUrl } = await import('../debrid');
+  const torrent = await findInAccount(token, record.epub.hash);
   if (!torrent) throw new Error(`The EPUB is no longer in your ${debridName()}. Rebuild the read-along on the desktop.`);
   const files = torrent.files ?? [];
   const file = files.find((f) => f.id === record.epub.fileId) ?? largestEpub(files);

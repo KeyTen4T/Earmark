@@ -167,6 +167,26 @@ const checks = {
     await p.sees(/Paragraph 3 says that Maria/);
     await p.picture('read-along');
   },
+  'an EPUB by direct download says so, and TorBox fetches it': async (p) => {
+    await p.go('?noread&build');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.tap(/^Build read-along$/);
+    await p.sees(/3 seeders/);
+    await p.sees(/Direct download from books\.example/);
+    await p.picture('epub-results');
+    await p.tap(/plain file/);
+    await p.sees(/This is a direct download, not a torrent\. TorBox will download the file from books\.example/);
+    await p.picture('epub-direct');
+    no(!(await p.run('window.__asked')), 'TorBox was asked before the listener agreed');
+    await p.tap(/^Add & build$/);
+    for (const end = Date.now() + 9000; !(await p.run(`localStorage.getItem('readalong:${'a'.repeat(40)}')`)) && Date.now() < end;) await wait(200);
+    const record = JSON.parse(await p.run(`localStorage.getItem('readalong:${'a'.repeat(40)}')`) ?? 'null');
+    no(record?.epub?.hash === 'd'.repeat(32), `the read-along was not saved with its EPUB: ${JSON.stringify(record?.epub)}`);
+    no(/link=https:\/\/www\.books\.example\/1\.epub/.test(await p.run('window.__asked')), 'TorBox was given another link');
+    no((await p.run('window.__epubFrom')) === 'https://cdn.example/web_id=7', 'the EPUB did not come from TorBox');
+  },
   'going on from a Kindle, and telling it': async (p) => {
     await p.go('?kindle');
     await p.tap(/^The Test Book, Jane Tester/);

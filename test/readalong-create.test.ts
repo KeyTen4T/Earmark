@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  searchEbooks, normalizeEbookResult, looksLikeEpub, rankCandidates, isHttpUrl,
+  searchEbooks, normalizeEbookResult, looksLikeEpub, rankCandidates, isHttpUrl, siteOf, finalLink,
   type EbookResult,
 } from '../src/readalong/ebookSearch';
 import {
@@ -84,6 +84,41 @@ test('looksLikeEpub accepts the format or an .epub title, rejects others', () =>
   assert.ok(!looksLikeEpub(c({ format: 'mobi' })));
   assert.ok(!looksLikeEpub(c({ title: 'Dune.epub', format: 'mobi' })));
   assert.ok(!looksLikeEpub(c({ title: 'Dune' })));
+});
+
+test('a row that only says "ebook" is judged by its file type or title', () => {
+  const infoHash = 'ab'.repeat(20);
+  const epub = (o: object) => looksLikeEpub(normalizeEbookResult({ infoHash, format: 'ebook', mediaKind: 'ebook', ...o })!);
+  assert.ok(epub({ title: 'Emma', fileType: 'epub' }));
+  assert.ok(epub({ title: 'Emma (epub,mobi) ...' }));
+  assert.ok(epub({ title: 'Jane Austen-Emma[Epub]' }));
+  assert.ok(!epub({ title: 'Emma' }));
+  assert.ok(!epub({ title: 'Emma.epub', fileType: 'pdf' }));
+  assert.ok(!epub({ title: 'Emma (epub)', format: 'mobi' }));
+});
+
+test('a direct download is kept and marked, unless it can’t be fetched by anyone or lies on a home network', () => {
+  const row = { title: 'Emma', format: 'ebook', fileType: 'epub', accessType: 'direct', seeders: 5, infoHash: '', magnetUrl: '' };
+  const link = 'https://www.gutenberg.org/ebooks/158.epub3.images';
+  const kept = normalizeEbookResult({ ...row, downloadUrl: link })!;
+  assert.equal(kept.direct, link);
+  assert.equal(kept.seeders, null);
+  assert.ok(looksLikeEpub(kept));
+  assert.equal(normalizeEbookResult({ title: 'x', url: 'https://a.example/x.epub?dl=1' })?.direct, 'https://a.example/x.epub?dl=1');
+  assert.equal(normalizeEbookResult({ title: 'x', url: 'https://a.example/about-x' }), null); // only a page
+  for (const bad of ['http://192.168.1.1/x.epub', 'http://nas/x.epub', 'file:///etc/x.epub']) assert.equal(normalizeEbookResult({ ...row, downloadUrl: bad }), null, bad);
+  assert.equal(normalizeEbookResult({ ...row, downloadUrl: link, requiresAccount: true }), null);
+  assert.equal(normalizeEbookResult({ ...row, downloadUrl: link, infoHash: 'ab'.repeat(20) })?.direct, undefined); // a torrent stays one
+});
+
+test('siteOf names the site, and finalLink follows a redirect but never to the home network', async () => {
+  assert.equal(siteOf('https://www.Gutenberg.org/ebooks/1'), 'gutenberg.org');
+  assert.equal(siteOf('https://gutenberg.org@evil.example:8443/x'), 'evil.example');
+  const to = (url: string, ok = true) => (async () => ({ ok, url }) as any) as unknown as typeof fetch;
+  assert.equal(await finalLink('https://a.example/1', to('https://a.example/1.epub')), 'https://a.example/1.epub');
+  assert.equal(await finalLink('https://a.example/1', to('http://192.168.1.1/')), 'https://a.example/1');
+  assert.equal(await finalLink('https://a.example/1', to('https://a.example/404', false)), 'https://a.example/1');
+  assert.equal(await finalLink('https://a.example/1', (async () => { throw new Error('offline'); }) as any), 'https://a.example/1');
 });
 
 test('rankCandidates floats cached hits first, then seeders, then size', () => {

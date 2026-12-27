@@ -71,6 +71,21 @@ export async function listTorrents(token: string): Promise<TBTorrent[]> {
   return other(token) ? list(token) : torbox.listTorrents(token);
 }
 
+/** Whether the service can fetch a file from a plain link, for an EPUB that is no torrent. Only TorBox is used for it. */
+export const canAddLinks = (token: string): boolean => !other(token);
+export const addWebDownload = torbox.addWebDownload;
+export async function listWebDownloads(token: string): Promise<torbox.WebDownload[]> {
+  return other(token) ? [] : torbox.listWebDownloads(token);
+}
+
+/** The torrent or web download with this hash. Throws when the account can't be read, so that never looks like "gone". */
+export async function findInAccount(token: string, hash: string): Promise<TBTorrent | undefined> {
+  const want = hash.trim().toLowerCase();
+  if (!want) return undefined;
+  const mine = (t: TBTorrent) => t.hash?.toLowerCase() === want;
+  return (await listTorrents(token)).find(mine) ?? (await listWebDownloads(token)).find(mine);
+}
+
 export async function listBooks(token: string): Promise<TBTorrent[]> {
   return other(token) ? (await list(token)).filter(looksLikeAudiobook) : torbox.listBooks(token);
 }

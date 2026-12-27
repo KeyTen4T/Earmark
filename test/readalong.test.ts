@@ -8,7 +8,7 @@ import {
   withTimingCorrection, isDenseRecord, stripPartial, effectiveReadalong,
   type ReadalongRecord,
 } from '../src/readalong/anchors';
-import { paragraphSource, findEpubTorrent, epubSource, savedFits, checkSavedCopy } from '../src/readalong/source';
+import { paragraphSource, epubSource, savedFits, checkSavedCopy } from '../src/readalong/source';
 import { computeWindow, shouldRecentre, growWindow, WINDOW_BEHIND, WINDOW_AHEAD, WINDOW_CHUNK } from '../src/readalong/window';
 
 // --------------------------------------------------------------------------------------
@@ -526,14 +526,6 @@ test('paragraphSource parses, indexes and checks the recorded SHA-1', () => {
 
 test('paragraphSource wraps a broken EPUB in a readable error', () => {
   assert.throws(() => paragraphSource(new Uint8Array([1, 2, 3, 4]), ''), /Couldn't read the EPUB/);
-});
-
-test('findEpubTorrent matches by info-hash, case-insensitively', () => {
-  const t = (id: number, hash: string) => ({ id, hash, name: 'x', files: [] }) as unknown as Parameters<typeof findEpubTorrent>[0][number];
-  assert.equal(findEpubTorrent([t(1, 'AB'), t(2, 'cd')], 'ab')?.id, 1);
-  assert.equal(findEpubTorrent([t(1, 'ab')], 'AB')?.id, 1);
-  assert.equal(findEpubTorrent([t(1, 'ab')], 'nope'), undefined);
-  assert.equal(findEpubTorrent([t(1, 'ab')], '   '), undefined);
 });
 
 // --------------------------------------------------------------------------------------

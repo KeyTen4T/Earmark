@@ -6,10 +6,10 @@
 // (candidate search/ranking, scope, job state) live in ebookSearch.ts, scope.ts and job.ts.
 
 import {
-  searchEbooks, looksLikeEpub, rankCandidates,
+  searchEbooks, looksLikeEpub, rankCandidates, finalLink, siteOf,
   type EbookCandidate, type EbookResult,
 } from './ebookSearch';
-import { isReady, type TBTorrent, type TBFile } from '../torbox';
+import { isReady, isStuck, type TBTorrent, type TBFile } from '../torbox';
 import { parseEpub, paragraphsSha1 } from './epub';
 import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
@@ -21,7 +21,7 @@ import { cancelJob, submitJob } from './server';
 import { addPending } from './pending';
 import { notifyPartial } from './partials';
 import * as job from './job';
-import { addMagnet, checkCached, debridName, debridSite, getStreamUrl, listTorrents } from '../debrid';
+import { addMagnet, addWebDownload, canAddLinks, checkCached, debridName, debridSite, getStreamUrl, listTorrents, listWebDownloads } from '../debrid';
 
 const EPUB_POLL_MS = 3_000;
 const EPUB_WAIT_MS = 3 * 60 * 1000;
@@ -73,7 +73,7 @@ export function searchTerms(book: TBTorrent, meta: BookMeta = {}, file?: TBFile)
 /** Runs the search, keeps the EPUB hits and floats TorBox-cached ones to the top. */
 async function candidatesFor(url: string, title: string, author: string, token: string): Promise<EbookCandidate[]> {
   const results: EbookResult[] = await searchEbooks(url, title, author);
-  const epubs = results.filter(looksLikeEpub);
+  const epubs = results.filter((r) => looksLikeEpub(r) && (!r.direct || canAddLinks(token)));
   const hashes = [...new Set(epubs.map((r) => r.infoHash).filter((h): h is string => !!h))];
   const [cached, mine] = await Promise.all([
     hashes.length ? checkCached(token, hashes) : Promise.resolve(new Set<string>()),
@@ -113,6 +113,7 @@ export async function ensureEpubInTorbox(
   check: () => void = () => {},
   say: (text: string) => void = (text) => job.preparing(text),
 ): Promise<{ torrent: TBTorrent; file: TBFile; added: boolean }> {
+  if (candidate.direct) return ensureDirectEpub(candidate.title, candidate.direct, check, say);
   const token = await requireKey();
   let hash = candidate.infoHash?.toLowerCase();
   say(`Checking your ${debridName()}…`);
@@ -153,6 +154,45 @@ export async function ensureEpubInTorbox(
       check();
       torrent = findTorrent(all, hash, addedId) ?? torrent;
     }
+  }
+  throw new Error(`${debridName()} didn’t finish the EPUB in three minutes. Check ${debridSite()}, then try again.`);
+}
+
+/** The same for an EPUB that is a plain file on a site: TorBox downloads it from there, so every device can get it. */
+async function ensureDirectEpub(
+  title: string, direct: string, check: () => void, say: (text: string) => void,
+): Promise<{ torrent: TBTorrent; file: TBFile; added: boolean }> {
+  const token = await requireKey();
+  if (!canAddLinks(token)) throw new Error(`${debridName()} can’t fetch direct downloads for Earmark. Try a torrent instead.`);
+  const site = siteOf(direct);
+  say(`Checking your ${debridName()}…`);
+  const link = await finalLink(direct);
+  check();
+  let item: TBTorrent | undefined = (await listWebDownloads(token))
+    .find((w) => !isStuck(w) && !!w.original_url && [link, direct].includes(w.original_url));
+  check();
+  const added = !item;
+  let id = item?.id;
+  let hash = item?.hash?.toLowerCase();
+  if (!item) {
+    say(`Asking ${debridName()} to download “${title}” from ${site}…`);
+    ({ id, hash } = await addWebDownload(token, link, title));
+    check();
+  }
+  const deadline = Date.now() + EPUB_WAIT_MS;
+  for (;;) {
+    if (item) {
+      const file = item.files ? largestEpub(item.files) : null;
+      if (isReady(item) && file) return { torrent: item, file, added };
+      if (isReady(item) && item.files?.length) throw new Error(`What ${site} sent isn’t an EPUB. Try another result.`);
+      if (isStuck(item)) throw new Error(`${debridName()} couldn’t download that file from ${site}. Try another result.`);
+    }
+    if (Date.now() >= deadline) break;
+    say(`Waiting for ${debridName()} to download the EPUB from ${site}…`);
+    await sleep(EPUB_POLL_MS);
+    check();
+    item = (await listWebDownloads(token)).find((w) => (id != null ? w.id === id : !!hash && w.hash?.toLowerCase() === hash));
+    check();
   }
   throw new Error(`${debridName()} didn’t finish the EPUB in three minutes. Check ${debridSite()}, then try again.`);
 }
