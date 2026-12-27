@@ -1,0 +1,27 @@
+{
+  "id": "knaben-ebooks",
+  "name": "Knaben",
+  "kind": "ebook",
+  "version": 1,
+  "icon": "🔎",
+  "description": "Ebooks from many torrent sites at once.",
+  "baseUrl": "https://knaben.org",
+  "rateLimit": { "requestsPerMinute": 20, "retryAfterMs": 6000 },
+  "type": "json",
+  "search": {
+    "url": "https://api.knaben.org/v1",
+    "method": "POST",
+    "headers": { "Content-Type": "application/json" },
+    "body": "{{\"search_type\":\"100%\",\"search_field\":\"title\",\"query\":\"{query|json}\",\"categories\":[9001000],\"order_by\":\"seeders\",\"order_direction\":\"desc\",\"from\":0,\"size\":50,\"hide_unsafe\":true,\"hide_xxx\":true}}"
+  },
+  "results": {
+    "path": "hits",
+    "fields": {
+      "title": "{title|clean}",
+      "size": "{bytes|bytes}",
+      "seeders": "{seeders}",
+      "magnet": "{magnetUrl}",
+      "infoHash": "{hash|lower}"
+    }
+  }
+}

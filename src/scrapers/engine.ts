@@ -16,11 +16,16 @@ export type FieldMap = {
   infoHash?: string;
   torrentUrl?: string;
   detailUrl?: string;
+  /** Ebook sources only: what kind of file it is, and the address of the file itself where that is no torrent. */
+  format?: string;
+  fileUrl?: string;
 };
 
 export type ScraperDef = {
   id: string;
   name: string;
+  /** 'ebook' for one that finds EPUBs: it goes under EPUB servers, not under Sources. */
+  kind?: 'ebook';
   version?: number;
   description?: string;
   icon?: string; // emoji or short text shown on result badges
@@ -69,6 +74,8 @@ export type SearchResult = {
   infoHash?: string;
   torrentUrl?: string;
   detailUrl?: string;
+  format?: string;
+  fileUrl?: string;
   vars: Vars;
 };
 
@@ -93,7 +100,9 @@ export function validateScraper(raw: unknown): ScraperDef {
   if (!d.results?.fields?.title) fail('"results.fields.title" is required');
   if (d.type === 'html' && !d.results.itemRegex) fail('html scrapers need "results.itemRegex"');
   const f = d.results.fields;
-  if (!f.magnet && !f.infoHash && !f.torrentUrl && !(f.detailUrl && d.detail)) {
+  if (d.kind === 'ebook') {
+    if (!f.magnet && !f.infoHash && !f.fileUrl) fail('results of an ebook source need one of magnet, infoHash or fileUrl');
+  } else if (!f.magnet && !f.infoHash && !f.torrentUrl && !(f.detailUrl && d.detail)) {
     fail('results need one of magnet, infoHash, torrentUrl, or detailUrl + detail');
   }
   if (d.type === 'html') {
@@ -219,11 +228,13 @@ export async function runSearch(def: ScraperDef, query: string, fetcher: Fetcher
       infoHash: r(f.infoHash)?.toLowerCase() ?? (magnet ? hashFromMagnet(magnet) ?? undefined : undefined),
       torrentUrl: r(f.torrentUrl),
       detailUrl: r(f.detailUrl),
+      format: r(f.format),
+      fileUrl: r(f.fileUrl),
       vars: v,
     };
   });
   // A row with no way to reach a torrent can't be added to TorBox, so don't offer it.
-  const addable = (x: SearchResult) => !!(x.magnet || x.infoHash || x.torrentUrl || (x.detailUrl && def.detail));
+  const addable = (x: SearchResult) => !!(x.magnet || x.infoHash || (def.kind === 'ebook' && x.fileUrl && publicAddress(x.fileUrl)) || x.torrentUrl || (x.detailUrl && def.detail));
   const usable = results.filter(addable);
   trace.addable = usable.length;
   trace.ms = Date.now() - started;

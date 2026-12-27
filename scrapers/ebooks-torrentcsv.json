@@ -1,0 +1,22 @@
+{
+  "id": "torrentcsv-ebooks",
+  "name": "TorrentCSV",
+  "kind": "ebook",
+  "version": 1,
+  "icon": "🔎",
+  "description": "An open list of torrents. Finds the ones that say EPUB in their name.",
+  "baseUrl": "https://torrents-csv.com",
+  "rateLimit": { "requestsPerMinute": 20, "retryAfterMs": 6000 },
+  "type": "json",
+  "search": { "url": "https://torrents-csv.com/service/search?size=50&q={query|urlencode}%20epub" },
+  "results": {
+    "path": "torrents",
+    "fields": {
+      "title": "{name|clean}",
+      "size": "{size_bytes|bytes}",
+      "seeders": "{seeders}",
+      "infoHash": "{infohash|lower}",
+      "magnet": "magnet:?xt=urn:btih:{infohash|lower}&dn={name|urlencode}&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce"
+    }
+  }
+}

@@ -23,6 +23,7 @@ Earmark also imports **`provider.json` search sources** (files with `schemaVersi
 | `results.where` | no | Template; results where it renders empty are skipped, e.g. `"{format\|regex:^(mp3\|m4b)$}"`. |
 | `detail` | no | Second request per result, made only when the user adds it. |
 | `rateLimit` | no | `{ "requestsPerMinute": 10, "retryAfterMs": 6000 }`. Earmark refuses searches past the per-minute limit and retries once after `retryAfterMs` on HTTP 429. Copied from a `provider.json` automatically. |
+| `kind` | no | `"ebook"` for a source that finds EPUBs, see below. |
 | `baseUrl` | no | Used by the `abs` filter to make relative links absolute. |
 | `icon`, `description`, `version` | no | Cosmetic. |
 
@@ -38,6 +39,14 @@ Earmark also imports **`provider.json` search sources** (files with `schemaVersi
 Optional display fields: `author`, `narrator`, `cover` (image URL), `size`, `seeders`, `duration`.
 
 Results with a magnet or info hash are checked against TorBox's cache and get an **INSTANT** badge when TorBox already has them.
+
+## Ebook sources
+
+With `"kind": "ebook"` a file finds EPUBs for read-alongs and quizzes. Add it under **Settings → Advanced → EPUB servers** (a file, or a link to one), not under Sources. It is written the same way, with these differences:
+
+- Each result needs a `magnet`, an `infoHash` or a `fileUrl`: the address of the EPUB itself, which TorBox then fetches and the app names as a direct download. `torrentUrl` and `detail` aren't used.
+- `format` says what the file is, e.g. `"epub"`. Without it, only results with "epub" in their title are kept.
+- `{query}` is the title and author. When that finds no EPUB, it asks again with a shorter title, then with the title alone.
 
 ## Templates
 
@@ -79,7 +88,7 @@ For `"type": "json"` the response's keys become variables instead of regex group
 
 ## Examples
 
-See `scrapers/` in this project: `archive-org-audio.json` (JSON API), `knaben.json` (JSON API searched with a POST body) and `TEMPLATE-html.json` (regex + detail page).
+See `scrapers/` in this project: `archive-org-audio.json` (JSON API), `knaben.json` (JSON API searched with a POST body), `ebooks-knaben.json`, `ebooks-torrentcsv.json` and `ebooks-gutenberg.json` (EPUB servers) and `TEMPLATE-html.json` (regex + detail page).
 
 ## Tips
 

@@ -7,7 +7,7 @@ import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
 import { Tap, Sheet, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
-import { pickScraperFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
+import { pickScraperFiles, pickEbookServerFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
 import { backupSummary, setupSummary, type ImportFile } from '../backup';
 import { usePlayerActions, usePlayerPrefs } from '../player/PlayerContext';
@@ -24,8 +24,8 @@ import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdat
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
 import { testServer, normalizeServerUrl, insecureServerUrl, sameServer } from '../readalong/server';
-import { isHttpUrl, looksLikeEpub, presetLink, searchEbooks, serverFromPreset, siteOf } from '../readalong/ebookSearch';
-import { serverId, type EbookServer } from '../readalong/ebook-servers';
+import { askServer, isHttpUrl, looksLikeEpub, presetLink, serverFromFile, siteOf } from '../readalong/ebookSearch';
+import { replacedBy, serverId, type EbookServer } from '../readalong/ebook-servers';
 import { readRemoteFile } from '../scrapers/remote-file';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
@@ -308,6 +308,27 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     finally { setBackupBusy(null); }
   };
 
+  const ebookServersChanged = (list: EbookServer[], was: string | null, now: string | null) => {
+    setEbookServers(list);
+    // A changed address stays switched off; a removed one leaves nothing behind.
+    if (was && was !== now && disabled.includes(serverId(was))) onDisabled(disabled.flatMap((d) => (d !== serverId(was) ? [d] : now ? [serverId(now)] : [])));
+  };
+  const importEbookServers = async () => {
+    try {
+      const picked = await pickEbookServerFiles();
+      if (!picked) return;
+      let list = ebookServers;
+      for (const s of picked.servers) {
+        const was = replacedBy(list, s)?.url ?? null;
+        list = await putEbookServer(s, was);
+        ebookServersChanged(list, was, s.url);
+      }
+      const n = picked.servers.length;
+      if (picked.errors.length) toast(picked.errors.join('\n'), 'err');
+      else toast(n === 1 ? `${picked.servers[0].name} added` : `${n} EPUB servers added`);
+    } catch (e: any) { toast(e?.message ?? 'Could not import that', 'err'); }
+  };
+
   // The manual check ignores both the 24 h throttle and the version the user dismissed.
   const checkUpdates = async () => {
     if (checking) return;
@@ -533,7 +554,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           )}
         </Section>
         <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Where read-alongs and quizzes look for a book’s EPUB. All that are on are searched at once.</Text>
-        <Button kind="ghost" label="Add EPUB server" icon="add" onPress={() => setEbookEditing('new')} style={{ marginBottom: 26 }} />
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 26 }}>
+          <Button kind="ghost" label="Import file" icon="document-attach-outline" onPress={importEbookServers} style={{ flex: 1 }} />
+          <Button kind="ghost" label="Add EPUB server" icon="add" onPress={() => setEbookEditing('new')} style={{ flex: 1 }} />
+        </View>
 
         <Section title="Read-along">
           <Row onPress={() => setRaOpen(true)}
@@ -610,11 +634,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <SyncSheet visible={syncOpen} onClose={() => setSyncOpen(false)} status={syncStatus} />
       <ReadalongServerSheet visible={raOpen} onClose={() => setRaOpen(false)} onChanged={reloadRaServer} />
       <EbookServerSheet editing={ebookEditing} servers={ebookServers} onClose={() => setEbookEditing(null)}
-        onChanged={(list, was, now) => {
-          setEbookServers(list);
-          // A changed address stays switched off; a removed one leaves nothing behind.
-          if (was && was !== now && disabled.includes(serverId(was))) onDisabled(disabled.flatMap((d) => (d !== serverId(was) ? [d] : now ? [serverId(now)] : [])));
-        }} />
+        onChanged={ebookServersChanged} />
       <NarratorsSheet visible={narratorsOpen} onClose={() => setNarratorsOpen(false)} narrators={narrators} onNarrators={onNarrators} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={books} meta={meta} />
       <ImportBackupSheet visible={!!importData} file={importData} busy={backupBusy === 'auto' ? null : backupBusy} onClose={() => setImportData(null)} onMerge={() => applyImport('merge')} onReplace={() => applyImport('replace')} onAdd={addSetup} />
@@ -998,15 +1018,13 @@ function EbookServerSheet({ editing, servers, onClose, onChanged }: {
 
   /** What is typed in, as a server: a link to a preset file is read first. */
   const read = async (): Promise<EbookServer> => {
+    if (old?.source) return { ...old, name: name.trim() || old.source.name };
     const typed = url.trim();
     if (!isHttpUrl(typed)) throw new Error('Enter an http(s) address, e.g. https://…/ebook/search.');
     const file = presetLink(typed);
     if (!file) return { url: typed, name: name.trim() };
-    const text = await readRemoteFile(file);
-    let raw: unknown;
-    try { raw = JSON.parse(text); } catch { throw new Error('That file isn’t valid JSON.'); }
-    const s = serverFromPreset(raw);
-    return { url: s.url, name: name.trim() || s.name };
+    const s = serverFromFile(await readRemoteFile(file));
+    return { ...s, name: name.trim() || s.name };
   };
 
   const act = async (what: 'save' | 'test', job: (s: EbookServer, mine: () => boolean) => Promise<void>) => {
@@ -1024,14 +1042,17 @@ function EbookServerSheet({ editing, servers, onClose, onChanged }: {
   };
 
   const save = () => act('save', async (s) => {
-    if (s.url !== old?.url && servers.some((x) => x.url === s.url)) throw new Error('That server is already in your list.');
-    onChanged(await putEbookServer(s, old?.url ?? null), old?.url ?? null, s.url);
+    // A newer copy of a source file takes the place of the one that is here.
+    const same = replacedBy(servers, s);
+    if (same && same.url !== old?.url && (old || !s.source)) throw new Error('That server is already in your list.');
+    const was = old?.url ?? same?.url ?? null;
+    onChanged(await putEbookServer(s, was), was, s.url);
     toast(old ? 'EPUB server saved' : 'EPUB server added');
     onClose();
   });
 
   const test = () => act('test', async (s, mine) => {
-    const n = (await searchEbooks(s.url, 'Frankenstein', 'Mary Shelley')).filter(looksLikeEpub).length;
+    const n = (await askServer(s, 'Frankenstein', 'Mary Shelley')).filter(looksLikeEpub).length;
     if (mine()) setResult({ kind: 'ok', text: n ? `It works: ${n} EPUB${n === 1 ? '' : 's'} of Frankenstein.` : 'It answered, but has no EPUB of Frankenstein.' });
   });
 
@@ -1046,8 +1067,10 @@ function EbookServerSheet({ editing, servers, onClose, onChanged }: {
   return (
     <Sheet visible={!!editing} onClose={onClose} title={old ? 'EPUB server' : 'Add an EPUB server'}>
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
-        <Text style={T.body}>Paste a search address, or a link to a preset file (.json). It sees the titles you search for. Servers sync to your other devices; each device has its own switches.</Text>
-        <Input value={url} onChangeText={setUrl} placeholder="https://…/ebook/search" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="EPUB server address" style={box} />
+        <Text style={T.body}>{old?.source
+          ? `Searches ${siteOf(old.url)} directly, the way its source file says. That site sees the titles you search for.`
+          : 'Paste a search address, or a link to a source or preset file (.json). It sees the titles you search for. Servers sync to your other devices; each device has its own switches.'}</Text>
+        {old?.source ? null : <Input value={url} onChangeText={setUrl} placeholder="https://…/ebook/search" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="EPUB server address" style={box} />}
         <Input value={name} onChangeText={setName} placeholder="Name (optional)" placeholderTextColor={C.faint} autoCorrect={false} accessibilityLabel="EPUB server name" style={box} />
         {result ? <Text style={[T.small, { color: result.kind === 'ok' ? C.good : C.danger }]}>{result.text}</Text> : null}
         <Button label={old ? 'Save' : 'Add'} icon="save-outline" onPress={save} loading={busy === 'save'} disabled={!url.trim()} />

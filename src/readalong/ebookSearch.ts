@@ -8,6 +8,8 @@
 
 import { formatBytes } from '../scrapers/template';
 import { hashFromMagnet } from '../scrapers/bencode';
+import { runSearch, validateScraper, type ScraperDef } from '../scrapers/engine';
+import { isProvider } from '../scrapers/provider';
 import { isHttpUrl, siteOf, type EbookServer } from './ebook-servers';
 import { fileAddress } from '../scrapers/remote-file';
 import { publicAddress } from '../scrapers/home-network';
@@ -146,6 +148,43 @@ export async function searchEbooks(
 }
 
 /**
+ * What to ask a site that takes only one line of text, best first. Sites list a book under its short title as often as
+ * the full one, and not always with its author.
+ */
+export function queriesFor(title: string, author: string): string[] {
+  const plain = (s: string) => s.replace(/[:;,()[\]"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const full = plain(title), short = plain(title.split(/[:;([]/)[0]), by = plain(author.split(/[,;&]| and /)[0]);
+  return [...new Set([`${full} ${by}`, `${short || full} ${by}`, full].map((q) => q.trim()).filter(Boolean))];
+}
+
+/** Searches a site the way its source file says, with the next query only when one finds no EPUB. */
+export async function searchSource(raw: ScraperDef, title: string, author: string, fetchImpl?: typeof fetch): Promise<EbookResult[]> {
+  const def = validateScraper(raw);
+  for (const query of queriesFor(title, author)) {
+    const found = (await runSearch(def, query, fetchImpl)).map((r): EbookResult => {
+      const torrent = r.magnet || r.infoHash;
+      return {
+        title: r.author ? `${r.title} — ${r.author}` : r.title,
+        format: r.format ?? '',
+        sizeBytes: 0,
+        sizeLabel: r.size ?? '',
+        source: def.name,
+        seeders: torrent ? int(r.seeders) : null,
+        infoHash: r.infoHash,
+        magnet: r.magnet ?? (r.infoHash ? `magnet:?xt=urn:btih:${r.infoHash}&dn=${encodeURIComponent(r.title)}` : undefined),
+        direct: torrent ? undefined : r.fileUrl,
+      };
+    }).filter(looksLikeEpub);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+/** Asks one server, whichever kind it is. */
+export const askServer = (s: EbookServer, title: string, author: string, opts: { limit?: number; fetchImpl?: typeof fetch } = {}): Promise<EbookResult[]> =>
+  s.source ? searchSource(s.source, title, author, opts.fetchImpl) : searchEbooks(s.url, title, author, opts);
+
+/**
  * Asks every server at once and keeps the EPUBs, each only once. A server that fails is named in `failed` and does not
  * hold back what the others found; only when none answered does it throw.
  */
@@ -157,7 +196,7 @@ export async function searchServers(
 ): Promise<{ results: EbookResult[]; failed: string[] }> {
   const failed: string[] = [];
   let why = '';
-  const answers = await Promise.all(servers.map((s) => searchEbooks(s.url, title, author, opts).catch((e: any) => {
+  const answers = await Promise.all(servers.map((s) => askServer(s, title, author, opts).catch((e: any) => {
     failed.push(s.name);
     why ||= e?.message ?? 'Could not search for an EPUB.';
     return [];
@@ -179,6 +218,18 @@ export async function searchServers(
 export function presetLink(raw: string): string | null {
   const url = fileAddress(raw);
   return isHttpUrl(url) && /\.json(?:[?#]|$)/i.test(url) ? url : null;
+}
+
+/** The EPUB server in a file: a source file of kind "ebook" (SCRAPERS.md), or a preset. Throws what is wrong with it. */
+export function serverFromFile(text: string): EbookServer {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { throw new Error('That file isn’t valid JSON.'); }
+  const def = raw as ScraperDef | null;
+  if (isProvider(raw) || !def?.search) return serverFromPreset(raw);
+  if (def.kind !== 'ebook') throw new Error('That file isn’t for ebooks. Audiobook files go under Sources.');
+  validateScraper(def);
+  if (!isHttpUrl(def.search.url) || !publicAddress(def.search.url)) throw new Error('That file’s search address isn’t one on the public internet.');
+  return { url: def.search.url, name: def.name.trim(), source: def };
 }
 
 /** The EPUB server a preset file (provider.json, see scrapers/provider.ts) describes. Throws what is wrong with it. */

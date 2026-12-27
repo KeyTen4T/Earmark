@@ -187,6 +187,32 @@ const checks = {
     no(/link=https:\/\/www\.books\.example\/1\.epub/.test(await p.run('window.__asked')), 'TorBox was given another link');
     no((await p.run('window.__epubFrom')) === 'https://cdn.example/web_id=7', 'the EPUB did not come from TorBox');
   },
+  'an EPUB source file: a site searched directly': async (p) => {
+    await p.go('?noread&build');
+    await p.tap(/^Settings$/);
+    await p.tap(/advanced settings/);
+    await p.sees(/epubs\.example/);
+    await p.tap(/^Add EPUB server$/);
+    await p.run(`(()=>{const e=document.querySelector('[aria-label="EPUB server address"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'https://github.com/who/presets/blob/main/site.json'); e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await p.tap(/^Test$/);
+    await p.sees(/It works: 1 EPUB of/);
+    await p.tap(/^Add$/);
+    await p.sees(/A site itself/);
+    await p.run(`document.querySelector('[aria-label="Enable A site itself"]').scrollIntoView({block:'center'})`);
+    await wait(3500);
+    await p.picture('epub-source-list');
+    await p.tap(/A site itself\s+site\.example/);
+    await p.sees(/Searches site\.example directly/);
+    await p.picture('epub-source-edit');
+    no((await p.run(`localStorage.getItem('ebook_search_url')`)) === '"https://epubs.example/search"', 'the address older versions use was changed');
+    await p.go('?noread&build');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.tap(/^Build read-along$/);
+    await p.sees(/Asked for The Test Book/);
+    await p.sees(/Direct download from site\.example/);
+  },
   'several EPUB servers: added, searched together, switched off': async (p) => {
     const search = async () => {
       await p.tap(/^The Test Book, Jane Tester/);

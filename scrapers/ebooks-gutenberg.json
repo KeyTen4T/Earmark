@@ -1,0 +1,23 @@
+{
+  "id": "gutenberg-ebooks",
+  "name": "Project Gutenberg",
+  "kind": "ebook",
+  "version": 1,
+  "icon": "📖",
+  "description": "Free ebooks out of copyright, downloaded directly. Its audiobooks (told by their picture) are left out.",
+  "baseUrl": "https://www.gutenberg.org",
+  "rateLimit": { "requestsPerMinute": 20, "retryAfterMs": 6000 },
+  "type": "html",
+  "search": { "url": "https://www.gutenberg.org/ebooks/search.opds/?query={query|urlencode}" },
+  "results": {
+    "itemRegex": "<entry>(?:(?!</entry>)[\\s\\S])*?<id>https?://www\\.gutenberg\\.org/ebooks/(\\d+)\\.opds</id>\\s*<title>([^<]*)</title>(?:\\s*<content[^>]*>([^<]*)</content>)?((?:(?!</entry>)[\\s\\S])*)</entry>",
+    "limit": 15,
+    "where": "{4|default:none|regex:^(?![\\s\\S]*AAAAZiS0dEAP8A)[\\s\\S]+}",
+    "fields": {
+      "title": "{2|clean}",
+      "author": "{3|clean|regex:^(?!\\d+ downloads).+}",
+      "format": "epub",
+      "fileUrl": "https://www.gutenberg.org/ebooks/{1}.epub3.images"
+    }
+  }
+}

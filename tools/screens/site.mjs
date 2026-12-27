@@ -86,6 +86,13 @@ function setUp(torrent, record) {
       if (u === 'https://api.github.com/repos/who/presets/contents/ebooks.json?ref=main') {
         return json({ name: 'More books', contentType: 'ebook', adapters: { search: { request: { method: 'POST', url: 'https://more.example/search' } } } });
       }
+      if (u === 'https://api.github.com/repos/who/presets/contents/site.json?ref=main') {
+        return json({ id: 'site-ebooks', name: 'A site itself', kind: 'ebook', type: 'json', search: { url: 'https://site.example/find?q={query|urlencode}' },
+          results: { path: 'books', fields: { title: '{name}', format: 'epub', fileUrl: '{file}' } } });
+      }
+      if (u.startsWith('https://site.example/find?q=')) {
+        return json({ books: [{ name: `Asked for ${decodeURIComponent(u.split('=')[1])}`, file: 'https://site.example/book.epub' }] });
+      }
       if (u === 'https://more.example/search') {
         if (window.__moreDown) return json({}, 503);
         return json({ results: [{ title: 'The Test Book from more', format: 'epub', magnetUrl: `magnet:?xt=urn:btih:${'e'.repeat(40)}`, seeders: 9 }] });

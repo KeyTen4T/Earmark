@@ -6,7 +6,7 @@
 // (or written by the caller): see SECRET_KEYS.
 
 import { restampSetAside } from './set-aside';
-import { isHttpUrl, listServers, type EbookServer } from './readalong/ebook-servers';
+import { isHttpUrl, listServers, parseEbookServers, type EbookServer } from './readalong/ebook-servers';
 import { emptyDoc, hcLinkFields, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
 import { validateScraper, type ScraperDef } from './scrapers/engine';
 import { unionNarrators } from './narrators';
@@ -184,8 +184,8 @@ function readServers(d: Record<string, unknown>): EbookServer[] {
   const first = typeof d.ebookSearchUrl === 'string' && isHttpUrl(d.ebookSearchUrl) ? d.ebookSearchUrl.trim() : '';
   const saved = Object.fromEntries((Array.isArray(d.ebookServers) ? d.ebookServers : [])
     .filter((s): s is Record<string, unknown> => isObj(s) && typeof s.url === 'string' && isHttpUrl(s.url))
-    .map((s) => [(s.url as string).trim(), { value: { name: typeof s.name === 'string' ? s.name : '' }, updated: 0 }]));
-  return listServers({ first, saved });
+    .map((s) => [(s.url as string).trim(), { value: { name: s.name, source: s.source }, updated: 0 }]));
+  return listServers({ first, saved: parseEbookServers(saved) });
 }
 
 /** Reads a setup file: the user's own sources, the disabled ids and the EPUB servers. */

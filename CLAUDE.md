@@ -48,6 +48,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 **Not yet seen for real**
 - Not released yet: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
 - Not released yet: several EPUB servers syncing between two real devices, one of them on an older version.
+- Not released yet: the direct EPUB sources (`scrapers/ebooks-*.json`) in the app on a phone (tried live from this computer, and in a browser with a made-up site).
 - Not released yet: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
 - Not released yet: Kindle sync (`src/kindle/`, `tools/koreader/earmark.koplugin`) on a real Kindle or with a real gist (tried in KOReader on this computer, with
   real books and a made-up GitHub). The user's Kindle is jailbroken, but they are away from it.
@@ -119,6 +120,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   tell the user when something is a direct download.
 - **EPUB servers** (`src/readalong/ebook-servers.ts`): a list that syncs per address. The old single address (`ebookSearch`) stays its first entry for versions up to 1.3.54,
   so change servers only with `putEbookServer` / `removeEbookServer`. On/off is per device, in the disabled sources as `epub:<address>`.
+  One with a source file (`kind: "ebook"`, SCRAPERS.md) searches a site directly and is never the first entry: an older version would ask it in the wrong format.
 - **Timers** stop on Android while the phone is locked. Anything that must happen then hangs on the player's status reports,
   or on `startTimer` (`src/player/timer.ts`) when the player has failed and sends none.
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it

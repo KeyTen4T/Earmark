@@ -373,3 +373,10 @@ test('replace: an EPUB server the backup lacks is removed, one it has comes back
   const out = replaceDoc({ ...emptyDoc(), ebookServers: e('https://mine.example', 'mine') }, { ...emptyDoc(), ebookServers: e('https://file.example', 'file') }, 1000);
   assert.deepEqual(out.ebookServers, { 'https://mine.example': { value: null, updated: 1000 }, 'https://file.example': { value: { name: 'file' }, updated: 1000 } });
 });
+
+test('setup: an EPUB server keeps its source file', () => {
+  const source = { ...src('gut'), kind: 'ebook' as const, search: { url: 'https://site.example/?q={query}' } };
+  const server = { url: source.search.url, name: 'Site', source };
+  const back = parseSetup(JSON.parse(JSON.stringify(buildSetup(setupData({ ebookSearchUrl: '', ebookServers: [server] }), '1.3.55'))));
+  assert.deepEqual(back.data.ebookServers, [server]);
+});
