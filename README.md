@@ -23,7 +23,7 @@ Earmark checks for a new version once a day and offers it; you can also use Sett
 - **More search sources**: Settings → Sources. Import a source from a `.json` file, a URL or pasted JSON, and switch each one on or off. The format is described in [SCRAPERS.md](SCRAPERS.md).
 - **Sync between your own devices**: Settings → Sync, with a GitHub token of your own. See [Sync between devices](#sync-between-devices).
 - **Hardcover**: Settings → Hardcover, then tap **Track** in the player to match a book.
-- **Offline listening** (Android): download a book to the phone from its ⋯ menu.
+- **Offline listening** (Android): download a book to the phone from its ⋯ menu. The files are in `Android/media/app.earmark.audiobooks`, where other apps and a computer can open them too. Uninstalling Earmark deletes that folder.
 - **Read-along**: follow the book's text while it plays. This needs one or more EPUB servers (Settings → Advanced → EPUB servers; all that are on are searched at once; `scrapers/ebooks-*.json` search Knaben, TorrentCSV and Project Gutenberg directly) and something to build the read-along: the desktop tool in `tools/readalong/`, or your own read-along server. An EPUB can be a torrent or a file on a site; the app says when it is a direct download, which TorBox then fetches. It is experimental.
 
 ### Sharing one TorBox account

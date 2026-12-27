@@ -7,9 +7,10 @@ This file loads on every call: keep it short. Per-release detail goes in `docs/H
 the feature you are changing instead of reading it whole. Read `tools/readalong/STATUS.md` only for
 read-along work.
 
-## Now (26 Dec 2026)
+## Now (27 Dec 2026)
 
-- **Current release: 1.3.57** (versionCode 66): gentler vibrations and a faint tick per cover on the shelves (`src/touch.ts`, `src/scroll-ticks.ts`), and a queued read-along names the book being built.
+- **Current release: 1.3.58** (versionCode 67): a download is kept once, in a folder other apps can open (`src/downloads/shared-folder.ts`).
+  1.3.57: gentler vibrations and a faint tick per cover on the shelves (`src/touch.ts`, `src/scroll-ticks.ts`), and a queued read-along names the book being built.
   1.3.56: a book removed while preparing can be sent again from Discover (`src/added.ts`), and seeders show. 1.3.55: Kindle sync (`src/kindle/`), a lighter sync (`src/sync/places.ts`), several EPUB servers and sites searched
   directly for EPUBs (`src/readalong/ebook-servers.ts`), and covers that no longer get stuck on one device. 1.3.54: simpler menus and Settings, daily backups (`src/auto-backup.ts`), Earmark's own signing key, screen tests, and
   packages for Linux phones (`tools/build/flatpak.sh`). 1.3.53: seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
@@ -48,8 +49,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- After 1.3.57, not released: downloads in `Android/media/<app>` (`src/downloads/shared-folder.ts`) on a TV. On the user's phone a new download and the move "both worked" (27 Dec).
-- After 1.3.57, not released: the question after "Save files to a folder" whether to remove Earmark's own copy (`removableCopy`, `src/save-files.ts`), on any device.
+- 1.3.58: downloads in `Android/media/<app>` (`src/downloads/shared-folder.ts`) on a TV. On the user's phone a new download and the move "both worked" (27 Dec).
+- 1.3.58: the question after "Save files to a folder" whether to remove Earmark's own copy (`removableCopy`, `src/save-files.ts`), on any device.
 - 1.3.57: the queue message on a TV or the desktop app, and the vibrations on any phone but the user's Pixel 7 (there: "This is great"; the queue message "works perfectly").
 - 1.3.56: seeders and sending a removed book again on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
 - 1.3.55: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).

@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.57** (27 Dec): the entries marked with it below.
-- **After 1.3.57, not released: one copy of a download, in a folder other apps can open** (27 Dec), asked for by the user: "Save files to a folder"
+- **Current release: 1.3.58** (27 Dec): the entry below.
+- **1.3.58: one copy of a download, in a folder other apps can open** (27 Dec), asked for by the user: "Save files to a folder"
   doubled a book's size. Downloads go to `Android/media/app.earmark.audiobooks/<Author - Title>`; Settings moves older ones there.
   - Not a folder the user picks: Android gives those as `content://` only, and playback, downloads and chapter reading need plain files.
   - The folder goes with the app when it is uninstalled: said in Settings, in the question before the move and in a READ ME.txt in the folder.
