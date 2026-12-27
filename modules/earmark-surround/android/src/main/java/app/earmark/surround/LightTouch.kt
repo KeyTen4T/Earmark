@@ -16,7 +16,7 @@ import android.os.VibratorManager
 object LightTouch {
     private const val SCALE = 0.59f
 
-    /** For a cover going by under the finger: felt many times in one swipe, so far fainter than a tap. */
+    /** For a cover going by on a shelf: felt many times in one swipe, so far fainter than a tap. */
     private const val BRUSH_SCALE = 0.24f
 
     /** False when this phone can't, and nothing was played. */

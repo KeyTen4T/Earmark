@@ -12,7 +12,7 @@ export async function touch(bump: boolean): Promise<void> {
   try { await Haptics.performAndroidHapticsAsync(bump ? Haptics.AndroidHaptics.Context_Click : Haptics.AndroidHaptics.Clock_Tick); } catch { /* no vibrator */ }
 }
 
-/** Far fainter still, for a cover going by under the finger. A phone that can't play one this soft plays nothing: its ready-made ticks are too strong for it. */
+/** Far fainter still, for a cover going by on a shelf. A phone that can't play one this soft plays nothing: its ready-made ticks are too strong for it. */
 export async function brush(): Promise<void> {
   try { await native?.brush?.(); } catch { /* none, then */ }
 }

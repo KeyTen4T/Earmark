@@ -15,7 +15,7 @@ in the private `KeyTen4T/Earmark-private`.
 - **Not released: a read-along waiting on the server names the book being built** (27 Dec), asked for by the user: "Queued on the server (position 2). Now building “…”."
   The server doesn't say which that is, so the app asks for its own earlier builds (`titleBuildingNow`); one sent by another device isn't named.
 - **Not released: a very faint tick for each cover that goes by** when a Library shelf or Discover's top ten is swiped (27 Dec), at 0.24 where a tap is 0.59.
-  Only under the finger, never in the glide after it (`src/scroll-ticks.ts`), as fast as the covers go by (the user liked the slight hum better than a limit), and nothing on a phone that can't play one that soft.
+  Under the finger and in the glide after a flick (without the glide a flick gave one tick, and the user missed the rest; `src/scroll-ticks.ts`), as fast as the covers go by (the user liked the slight hum better than a limit), and nothing on a phone that can't play one that soft.
 - **Not released: gentler vibrations** (27 Dec), asked for by the user. Every tap ran the motor at full strength for 8 or 18 ms.
   - Android's own `Clock_Tick` was "very slightly too weak" on the user's Pixel 7 and the next, `Context_Click`, "slightly too strong"; they asked for 1.25 times the first, then 1.18.
     `LightTouch.kt` plays that: a Pixel 7's vibrator driver has `Clock_Tick` as the light tick at 0.5, so 0.59. Phones that can't scale a tick get the ready-made ones

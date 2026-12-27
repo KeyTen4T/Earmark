@@ -243,7 +243,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
     : {
       horizontal: true, showsHorizontalScrollIndicator: false, contentContainerStyle: { paddingHorizontal: 20, gap: 14 },
       snapToInterval: HERO_STEP, decelerationRate: 'fast', scrollEventThrottle: 16,
-      onScrollBeginDrag: heroTicks?.onScrollBeginDrag, onScrollEndDrag: heroTicks?.onScrollEndDrag,
+      onScrollBeginDrag: heroTicks?.onScrollBeginDrag,
       onScroll: Animated.event([{ nativeEvent: { contentOffset: { x: heroX } } }], { useNativeDriver: true, listener: heroTicks?.onScroll }),
     };
 

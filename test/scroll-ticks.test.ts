@@ -18,13 +18,13 @@ test('one tick for each cover that goes by, both ways', () => {
   assert.equal(drag(t, 300, 0), 3);
 });
 
-test('nothing in the glide after the finger lets go, nor for a scroll nobody holds', () => {
+test('the glide after a flick ticks for every cover too, but a shelf nobody has touched stays quiet', () => {
   const t = scrollTicks();
   assert.equal(drag(t, 0, 500), 0);
   t.hold(500, STEP);
-  t.letGo();
-  assert.equal(drag(t, 500, 1500), 0);
-  // Taking hold again starts from where the glide ended.
+  assert.equal(drag(t, 500, 540), 0); // the flick itself, less than a cover
+  assert.equal(drag(t, 540, 1500, 23), 10); // the glide
+  // Catching it again starts from where it is.
   t.hold(1500, STEP);
   assert.equal(t.move(1505, STEP), false);
 });
