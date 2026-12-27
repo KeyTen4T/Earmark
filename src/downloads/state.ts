@@ -3,6 +3,8 @@
 // storage imports so the Node test runner (test/downloads.test.ts) can exercise it directly, and so
 // the file-system/network half in ./index.ts stays a thin driver around it.
 
+import { distinct, fileName, folderName } from './save-names';
+
 export type FileStatus = 'pending' | 'downloading' | 'done' | 'failed';
 export type BookStatus = 'queued' | 'downloading' | 'paused' | 'failed' | 'complete';
 
@@ -18,6 +20,8 @@ export type DownloadFile = {
   /** Failed attempts for this file; reset on manual resume or success. */
   attempts: number;
   error?: string;
+  /** Its name in the book's folder in the shared folder. Without one the file is in the app's own storage. */
+  saved?: string;
 };
 
 export type DownloadBook = {
@@ -30,6 +34,8 @@ export type DownloadBook = {
   files: DownloadFile[];
   status: BookStatus;
   error?: string;
+  /** The book's folder in the shared folder (./shared-folder), once anything of it is there. */
+  folder?: string;
   /** "Download anyway": this one may use mobile data. */
   anyNetwork?: boolean;
   /** Insertion time, so the queue stays FIFO. */
@@ -113,6 +119,48 @@ export function remove(downloads: Downloads, hash: string): Downloads {
   const next = { ...downloads };
   delete next[key];
   return next;
+}
+
+// ---- The shared folder ----
+
+/** What a book's folder holds, kept in the app's own storage too, so its files are found if the list is lost. */
+export type SharedNote = { folder: string; names: Record<number, string> };
+
+/** Signs that mean something in a file's address are left out, as not everything that reads one undoes them. */
+const plain = (name: string) => name.replace(/[%#]+/g, ' ');
+
+/** A readable folder name that no other book has; `exists` says what else is there. */
+export function sharedFolderName(title: string, author: string | undefined, downloads: Downloads, exists: (name: string) => boolean): string {
+  const taken = new Set(Object.values(downloads).map((b) => b.folder?.toLowerCase()));
+  const base = folderName(plain(title), author && plain(author));
+  let out = base;
+  for (let n = 2; taken.has(out.toLowerCase()) || exists(out); n++) out = `${base} (${n})`;
+  return out;
+}
+
+/**
+ * The name of every file of the book in its folder: always the same for the same book. Discs that each begin at "01"
+ * are numbered through, as other players go by the names. A file that has a
+ * place keeps it, or a later version naming files differently would lose sight of it.
+ */
+export function sharedNames(book: DownloadBook): Record<number, string> {
+  const own = book.files.map((f) => fileName(plain(f.name)));
+  const alike = new Set(own.map((n) => n.toLowerCase())).size < own.length;
+  const digits = Math.max(2, String(own.length).length);
+  const names = distinct(alike ? own.map((n, i) => fileName(`${String(i + 1).padStart(digits, '0')} - ${n}`)) : own);
+  return Object.fromEntries(book.files.map((f, i) => [f.id, f.saved ?? names[i]]));
+}
+
+/** Says where a file is or will be: under `name` in the shared folder, or, without one, in the app's own storage. */
+export function placeFile(book: DownloadBook, fileId: number, name: string | undefined): DownloadBook {
+  return { ...book, files: book.files.map((f) => (f.id === fileId ? { ...f, saved: name } : f)) };
+}
+
+/** Finished files still in the app's own storage, smallest first: each one moved makes room for the next. */
+export function filesToMove(downloads: Downloads): { hash: string; id: number; size: number }[] {
+  return Object.values(downloads)
+    .flatMap((b) => b.files.filter((f) => f.status === 'done' && !f.saved).map((f) => ({ hash: b.hash, id: f.id, size: f.size })))
+    .sort((a, b) => a.size - b.size);
 }
 
 // ---- Queries ----

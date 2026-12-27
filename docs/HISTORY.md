@@ -12,6 +12,15 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.57** (27 Dec): the entries marked with it below.
+- **After 1.3.57, not released: one copy of a download, in a folder other apps can open** (27 Dec), asked for by the user: "Save files to a folder"
+  doubled a book's size. Downloads go to `Android/media/app.earmark.audiobooks/<Author - Title>`; Settings moves older ones there.
+  - Not a folder the user picks: Android gives those as `content://` only, and playback, downloads and chapter reading need plain files.
+  - The folder goes with the app when it is uninstalled: said in Settings, in the question before the move and in a READ ME.txt in the folder.
+  - expo-file-system won't create a file outside the app's own storage (`canWrite` is false for one that isn't there), so the app's module makes, renames and copies.
+  - `books/<hash>/shared.json` in the app's own storage names each book's files, so they are found if the list of downloads is lost.
+  - Tried on an emulated phone (Android 15, made-up books): an upgrade from 1.3.57, the move while playing, a kill mid-download, a file deleted from outside,
+    someone's own file in a removed book's folder, a lost list, playing offline. Then on the user's phone: a new download and the move.
+  - "Save files to a folder" now offers to remove Earmark's own copy afterwards. Not seen on a device.
 - **1.3.57: a read-along waiting on the server names the book being built** (27 Dec), asked for by the user: "Queued on the server (position 2). Now building “…”."
   The server doesn't say which that is, so the app asks for its own earlier builds (`titleBuildingNow`); one sent by another device isn't named.
 - **1.3.57: a very faint tick for each cover that goes by** when a Library shelf or Discover's top ten is swiped (27 Dec), at 0.24 where a tap is 0.59.

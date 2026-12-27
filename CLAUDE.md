@@ -48,6 +48,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- After 1.3.57, not released: downloads in `Android/media/<app>` (`src/downloads/shared-folder.ts`) on a TV. On the user's phone a new download and the move "both worked" (27 Dec).
+- After 1.3.57, not released: the question after "Save files to a folder" whether to remove Earmark's own copy (`removableCopy`, `src/save-files.ts`), on any device.
 - 1.3.57: the queue message on a TV or the desktop app, and the vibrations on any phone but the user's Pixel 7 (there: "This is great"; the queue message "works perfectly").
 - 1.3.56: seeders and sending a removed book again on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
 - 1.3.55: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
@@ -66,17 +68,16 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - 1.3.50 on a TV or the desktop app, and any service but TorBox with a real account (the user tried it on the phone: "works well").
 - 1.3.49's block and switch on a phone or TV, and the switch with a real source at home.
 - 1.3.48's fixes on a phone, a TV, a real account or a real build on the read-along server (which runs 1.3.48's code).
-- 1.3.47's fixes, Wi-Fi-only downloads and saving to a folder on a real phone or TV (installed on the phone, not tried), and
+- 1.3.47's fixes and Wi-Fi-only downloads on a real phone or TV (saving to a folder works on the phone: the user, 27 Dec), and
   its desktop app updating itself from Electron 38.
 - The story so far and undo jump on a TV. Picking a finish date on a phone, a TV or a real Hardcover account.
 - A book put back under Want to listen syncing between two real devices (1.3.32).
-- The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one), and the timer's fade and
-  "Find my place" on a real phone with the screen locked.
+- The Library shelves and the bedtime timer on a TV (the shelves not even on an emulated one). On the phone the user says the sleep timer works (27 Dec),
+  without saying whether the screen was locked.
 - The weekly goal on a TV or syncing between devices, and old clips coming back anywhere but a browser with made-up
   data. The first real clip can come back in late January 2027 (clips began on 22 Dec and must be 30 days old).
 - Who's this again? on a TV, and how often it names the wrong speaker (no tally was kept).
 - The book ending page and card on a TV, and their rating reaching Hardcover.
-- 1.3.38's "Read now" with the real read-along server: tried in a browser against a fake one only.
 - 1.3.46's next-in-series download on a real phone, and its Audible lookup at all (tried offline in a browser only).
 - Ask the book on a TV or the desktop app, and how often its answers are wrong (seen working on the phone only).
 - 1.3.42's motions on a real phone, and the Midnight, Forest and True black themes on any device; none of it on a TV.
@@ -85,13 +86,12 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - 1.3.39 on a phone or a TV: tried by the user on the desktop only.
 - 1.3.37 on a phone: its fixes were tried on the desktop only.
 - Real chapters on a TV, and read from a downloaded book (`src/chapters/local.ts`).
-- The desktop updater's first real update (possible since 1.3.29).
 - Faster Gemini (1.3.30) with a real key: tested against a fake service only.
 - The new look on a real TV: checked in Electron and on an emulated TV with made-up books.
 - Clips, Catch me up, the year in review and "Previously on…" on a TV; the recap's quality is only known from
   the user's "Good" on the desktop.
-- The read-along server runs 1.1.0 (`/readalong/v1/health` checked 24 Dec). Not yet seen with it: a real progressive
-  build reaching a phone or TV. Update steps under "Read-along server" in the history.
+- The read-along server runs 1.1.0 (`/readalong/v1/health` checked 24 Dec). Reading along while it still builds works (the user, 27 Dec);
+  not yet seen on a TV. Update steps under "Read-along server" in the history.
 
 ## Rules
 
@@ -130,6 +130,8 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Network**: use `fetchWithTimeout`. **AI**: `askJson` with the user's own key, per device. Text sent to it
   stops before the listener's spot, and claims are checked against the text (`src/quiz.ts`, `src/previously.ts`).
 - **Files in a picked folder** (Android): write with `copyInto` (`src/surround.ts`); expo-file-system's `copy` fails there.
+- **Downloads** live in a folder the user can open. Delete only files the record or its `shared.json` names, never the folder's other contents, and an original only after its
+  copy is saved as the one to play. expo-file-system can't create files there: use `src/downloads/shared-folder.ts`. A file with `saved` keeps that name. Versions up to 1.3.57 don't see moved books.
 - **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.

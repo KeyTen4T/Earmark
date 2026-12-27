@@ -483,10 +483,10 @@ export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => v
 export const saveFailed = () => toast('Couldn’t save that change', 'err');
 
 /** The app's yes/no confirmation: a native Alert on a phone, the window's own confirm on desktop. */
-export async function confirmAction(title: string, message: string, confirmLabel: string): Promise<boolean> {
+export async function confirmAction(title: string, message: string, confirmLabel: string, cancelLabel = 'Cancel'): Promise<boolean> {
   if (Platform.OS === 'web') return !!(globalThis as any).confirm?.(`${title}\n\n${message}`);
   return new Promise<boolean>((done) => Alert.alert(title, message, [
-    { text: 'Cancel', style: 'cancel', onPress: () => done(false) },
+    { text: cancelLabel, style: 'cancel', onPress: () => done(false) },
     { text: confirmLabel, style: 'destructive', onPress: () => done(true) },
   ], { cancelable: true, onDismiss: () => done(false) }));
 }

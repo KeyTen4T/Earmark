@@ -30,7 +30,7 @@ import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayNam
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload, downloadAnyway, waitsForWifi } from '../downloads';
-import { canSaveFiles, saveBookFiles, savedText } from '../save-files';
+import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
 import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
@@ -219,7 +219,17 @@ function LibraryScreenView(props: {
   const saveFiles = async (b: TBTorrent) => {
     try {
       const saved = await saveBookFiles(b, m(b), (folder) => toast(`Saving “${folder}”…`));
-      if (saved) toast(savedText(saved), saved.epubError ? 'err' : undefined);
+      if (!saved) return;
+      toast(savedText(saved), saved.epubError ? 'err' : undefined);
+      const bytes = await removableCopy(b.hash);
+      if (!bytes) return;
+      // The dialog covers the toast, so it says again what was saved.
+      const remove = await confirmAction(`Free up ${formatBytes(bytes)}?`,
+        `${savedText(saved)}.\n\nEarmark still has its own copy of “${titleOf(b)}”. Without it the book streams from ${debridName()} and needs a connection. The saved files stay where they are.`,
+        'Remove copy', 'Keep both');
+      if (!remove) return;
+      await removeDownload(b.hash);
+      toast(`Earmark’s copy removed, ${formatBytes(bytes)} freed`);
     } catch (e: any) { toast(e?.message ?? 'Could not save the files', 'err'); }
   };
 

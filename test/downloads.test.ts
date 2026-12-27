@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  adopt, backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, get, hold,
-  isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, progressFraction, reconcileAfterRestart,
-  remainingBytes, remove, resume, settleFile, settleStoppedFile, start, takeIds, upsert, usedBytes, verifyFiles,
+  adopt, backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, filesToMove, get, hold,
+  isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, placeFile, progressFraction, reconcileAfterRestart,
+  remainingBytes, remove, resume, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, upsert, usedBytes, verifyFiles,
   type Downloads,
 } from '../src/downloads/state';
 
@@ -233,4 +233,28 @@ test('downloads: files still on the disk put a lost book back on the list', () =
   assert.equal(part?.status, 'paused'); // nothing starts by itself
   assert.deepEqual(part?.files.map((f) => f.status), ['done', 'pending']);
   assert.equal(adopt(fresh, { 1: -1, 2: 50 }), null);
+});
+
+// ---- the shared folder ----
+
+test('downloads: a folder name is readable and no other book has it', () => {
+  const other = { ...createBook({ id: 1, hash: 'a', name: 'A', files: files(1) }), folder: 'frank herbert - dune' };
+  assert.equal(sharedFolderName('Dune', 'Frank Herbert', {}, () => false), 'Frank Herbert - Dune');
+  assert.equal(sharedFolderName('Dune', 'Frank Herbert', { a: other }, () => false), 'Frank Herbert - Dune (2)');
+  assert.equal(sharedFolderName('Dune', undefined, {}, (n) => n === 'Dune'), 'Dune (2)');
+  assert.equal(sharedFolderName('100% #1', undefined, {}, () => false), '100 1');
+});
+
+test('downloads: files on two discs with one name stay in order', () => {
+  const b = createBook({ id: 1, hash: 'h', name: 'B', files: [{ id: 5, name: 'B/CD1/01.mp3', size: 1 }, { id: 9, name: 'B/CD2/01.mp3', size: 1 }] });
+  assert.deepEqual(sharedNames(b), { 5: '01 - 01.mp3', 9: '02 - 01.mp3' });
+  assert.deepEqual(sharedNames(placeFile(b, 9, 'old name.mp3')), { 5: '01 - 01.mp3', 9: 'old name.mp3' });
+});
+
+test('downloads: only finished files still in the app’s own storage are moved, smallest first', () => {
+  let b = createBook({ id: 1, hash: 'h', name: 'B', files: files(300, 100, 200, 50) });
+  for (const [id, size] of [[1, 300], [2, 100], [3, 200]]) b = settleFile(b, id, size);
+  b = placeFile(b, 3, '3.mp3');
+  assert.deepEqual(filesToMove({ h: b }), [{ hash: 'h', id: 2, size: 100 }, { hash: 'h', id: 1, size: 300 }]);
+  assert.equal(verifyFiles(b, { 1: 300, 2: 100, 3: 200 }).files[2].saved, '3.mp3'); // a check of the disk keeps the place
 });

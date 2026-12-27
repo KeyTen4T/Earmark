@@ -32,7 +32,7 @@ import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
 import { planReadingImport, type ImportPlan, type LibraryBook, type ReadElsewhere } from '../reading-history';
 import { getSyncStatus, subscribeSyncStatus, onSyncApplied, connectSync, disconnectSync, getSyncToken, syncNow, type SyncStatus } from '../sync';
 import { connectReader, disconnectReader } from '../kindle';
-import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads, isWifiOnly, setWifiOnly } from '../downloads';
+import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads, toMove, moveDownloads, usesSharedFolder, isWifiOnly, setWifiOnly } from '../downloads';
 import { formatBytes } from '../scrapers/template';
 import type { Downloads } from '../downloads/state';
 import { toggleNarrator } from '../narrators';
@@ -222,6 +222,19 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     toast('Downloads removed');
   };
 
+  const [moving, setMoving] = useState('');
+  const movable = moving ? null : toMove(downloads);
+  const moveBooks = async () => {
+    if (!movable || !(await confirmAction('Move your downloaded books?',
+      `${formatBytes(movable.bytes)} goes to a folder on this device that other apps can open too. Earmark keeps playing the books, also offline. Keep it open until this is done.\n\nUninstalling Earmark deletes that folder and every book in it.`,
+      'Move'))) return;
+    setMoving('Moving your books…');
+    try {
+      await moveDownloads((m) => setMoving(`Moving your books: ${m.left} ${m.left === 1 ? 'file' : 'files'} to go…`));
+      toast('Your books are in Earmark’s folder');
+    } catch (e: any) { toast(`Couldn’t move every book: ${e?.message ?? 'unknown error'}`, 'err'); } finally { setMoving(''); }
+  };
+
   const signOut = async () => {
     if (!(await confirmAction(`Sign out of ${debridName()}?`, `This removes your API key from this device. Your books stay in ${debridName()}.`, 'Sign out'))) return;
     onSignOut();
@@ -398,6 +411,15 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
                   ? `${formatBytes(totalBytesUsed())} of books stored on this device for offline listening.`
                   : 'No books downloaded for offline listening yet.'}
               </Text>
+              {usesSharedFolder() && (
+                <View style={{ gap: 4 }}>
+                  <Text style={T.small}>New downloads go to Android/media/app.earmark.audiobooks, which a file manager, a computer or another player can open too.</Text>
+                  <Text style={[T.small, { color: C.danger }]}>Uninstalling Earmark deletes that folder and every book in it. Moving, renaming or deleting files there breaks the book in Earmark until you download it again.</Text>
+                </View>
+              )}
+              {moving ? <Text style={T.body}>{moving}</Text> : movable && (
+                <Button kind="ghost" icon="folder-open-outline" label={`Move older downloads there · ${formatBytes(movable.bytes)}`} onPress={() => void moveBooks()} />
+              )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={T.body}>Download on Wi-Fi only</Text>

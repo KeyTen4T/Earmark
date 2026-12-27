@@ -1,10 +1,11 @@
 // "Save files to a folder": copies a downloaded book's audio, and its EPUB when there is one, out of the app's own
-// storage into a folder the listener picks, where any app can open them. The app keeps its own copy to play from, so
-// nothing done to the saved files can break the book. Android only.
+// storage into a folder the listener picks, where any app can open them. The app plays only from its own copy, so
+// nothing done to the saved files can break the book; afterwards it offers to remove that copy, as the two take twice
+// the space. Android only.
 import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import { getDownloads, localUriFor } from './downloads';
-import { bookKey, isComplete } from './downloads/state';
+import { bookKey, isComplete, usedBytes } from './downloads/state';
 import { distinct, fileName, folderName, safeName } from './downloads/save-names';
 import { displayAuthor, displayTitle } from './book-name';
 import { pickEpub } from './quiz';
@@ -137,6 +138,17 @@ export async function saveBookFiles(book: TBTorrent, meta: BookMeta, onStart: (f
   } finally {
     busy = false;
   }
+}
+
+/**
+ * The bytes freed by removing the app's own copy of a book just saved, or 0 when that must not be offered: the copy is
+ * gone or no longer whole, or the account couldn't be asked or no longer has the book, which then couldn't be played.
+ */
+export async function removableCopy(hash: string): Promise<number> {
+  const token = await getApiKey();
+  const there = token ? await findInAccount(token, hash).catch(() => undefined) : undefined;
+  if (!there || !isReady(there) || !canSaveFiles(hash)) return 0;
+  return usedBytes(getDownloads()[bookKey(hash)]);
 }
 
 export function savedText(s: Saved): string {

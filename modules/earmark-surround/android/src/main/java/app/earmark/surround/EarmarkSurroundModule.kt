@@ -5,11 +5,14 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Environment
 import android.os.PowerManager
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -23,8 +26,8 @@ import kotlinx.coroutines.withContext
  * `outputMode()` returns the path chosen by the most recently configured audio sink: "ac3",
  * "pcm" or "idle". The app's JavaScript does not call either yet.
  *
- * It is the app's only native module of its own, so four small things unrelated to surround live here as
- * well: `wait`, the Wi-Fi watch, `copyInto` and the light touches (`touch`, `brush`).
+ * It is the app's only native module of its own, so small things unrelated to surround live here as
+ * well: `wait`, the Wi-Fi watch, `copyInto`, the shared folder (`shared…`) and the light touches (`touch`, `brush`).
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -75,6 +78,34 @@ class EarmarkSurroundModule : Module() {
             }
         }
 
+        // The folder of downloads other apps can open too (src/downloads/shared-folder.ts).
+        Function("sharedFolder") { sharedRoot()?.let { Uri.fromFile(it).toString() } }
+
+        Function("sharedBegin") { uri: String ->
+            val file = inShared(uri)
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).close()
+            true
+        }
+
+        Function("sharedMove") { from: String, to: String -> inShared(from).renameTo(inShared(to)) }
+
+        AsyncFunction("sharedCopy") Coroutine { from: String, to: String ->
+            withContext(Dispatchers.IO) {
+                val source = File(Uri.parse(from).path ?: throw FileNotFoundException("the file can't be read"))
+                val target = inShared(to)
+                target.parentFile?.mkdirs()
+                source.inputStream().use { input ->
+                    FileOutputStream(target).use { output ->
+                        input.copyTo(output, 1024 * 1024)
+                        // The original is deleted next, so the copy must be on the disk, not only on its way.
+                        output.fd.sync()
+                    }
+                }
+                target.length().toDouble()
+            }
+        }
+
         AsyncFunction("touch") { bump: Boolean ->
             appContext.reactContext?.let { LightTouch.play(it, bump) } ?: false
         }
@@ -93,6 +124,22 @@ class EarmarkSurroundModule : Module() {
         OnStartObserving("onNetwork") { watchNetwork() }
         OnStopObserving("onNetwork") { unwatchNetwork() }
         OnDestroy { unwatchNetwork() }
+    }
+
+    /** Only on the phone's own storage: a card can be taken out, and has its own free space. */
+    private fun sharedRoot(): File? {
+        @Suppress("DEPRECATION") // Deprecated in favour of MediaStore, which has no plain files.
+        val root = appContext.reactContext?.externalMediaDirs?.firstOrNull() ?: return null
+        val usable = Environment.getExternalStorageState(root) == Environment.MEDIA_MOUNTED &&
+            Environment.isExternalStorageEmulated(root)
+        return if (usable) root.canonicalFile else null
+    }
+
+    private fun inShared(uri: String): File {
+        val root = sharedRoot() ?: throw FileNotFoundException("the shared folder is not there")
+        val file = File(Uri.parse(uri).path ?: "").canonicalFile
+        if (!file.path.startsWith(root.path + "/")) throw FileNotFoundException("not in the shared folder")
+        return file
     }
 
     private var watch: ConnectivityManager.NetworkCallback? = null

@@ -29,7 +29,7 @@ import { MORE_MINUTES, endNight, fadeVolume, isFading, sampleNight, sleepLeft, s
 import { setBedtime } from '../bedtime-source';
 import { awayFrom, noteOpened, setAway } from '../away';
 import { adoptSaved, spotAfterOpening, type AdoptInput } from './adopt';
-import { localUriFor, markFileForRedownload } from '../downloads';
+import { localUriFor, markFileForRedownload, noteOpenBook } from '../downloads';
 import { readyNextInSeries } from '../next-in-series-source';
 import { LINK_TTL_MS } from './links';
 import { createSaveWatch } from './save-watch';
@@ -1203,6 +1203,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       known.current = { hash: book.hash.toLowerCase(), files };
     }
     pausedAt.current = null; // a different book starts fresh; no pause carries across
+    noteOpenBook(book.hash);
     st.current = { ...st.current, book, meta, chapters, embedded: null };
     // Starting over is a jump like any other: the way back to the old place is offered.
     const place = here ?? (saved && !saved.finished ? { index: placeIndex(chapters.map((c) => c.id), saved), position: saved.position } : null);
@@ -1467,6 +1468,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (typeof lock === 'function') lock.call(player.current);
     setSeekBase(null);
     patch({ book: null, chapters: [], embedded: null, jump: null, playing: false, loading: false, recovering: false, local: false });
+    noteOpenBook(undefined);
   };
 
   const updateMeta = (bookId: number, m: BookMeta) => {

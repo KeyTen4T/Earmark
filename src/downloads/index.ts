@@ -6,18 +6,21 @@ import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { DownloadTask } from 'expo-file-system';
 import { chapterList, type TBTorrent } from '../torbox';
-import { loadDownloads, loadStrayDownloads, loadWifiOnly, readDownloads, saveDownloads, saveStrayDownloads, saveWifiOnly } from '../storage';
+import { displayAuthor, displayTitle } from '../book-name';
+import { loadDownloads, loadMeta, loadStrayDownloads, loadWifiOnly, readDownloads, saveDownloads, saveStrayDownloads, saveWifiOnly } from '../storage';
 import { onWifi, watchWifi } from '../network';
 import { formatBytes } from '../scrapers/template';
+import { beginShared, copyToShared, moveShared, noteShared, sharedRoot } from './shared-folder';
 import {
-  activeBook, adopt, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, get, hold,
-  isComplete, markForRedownload, mayDownload, nextQueued, pause, recordBytes, reconcileAfterRestart,
-  remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, start, takeIds, totalBytes, upsert, verifyFiles,
-  DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net,
+  activeBook, adopt, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, filesToMove, get, hold,
+  isComplete, markForRedownload, mayDownload, nextQueued, pause, placeFile, recordBytes, reconcileAfterRestart,
+  remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, totalBytes, upsert, verifyFiles,
+  DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net, type SharedNote,
 } from './state';
 import { getStreamUrl } from '../debrid';
 
 const BOOKS_DIR = 'books';
+const NOTE_FILE = 'shared.json';
 
 let token = '';
 let state: Downloads = {};
@@ -174,7 +177,17 @@ function adoptStrays(downloads: Downloads, books: TBTorrent[]): Downloads {
       id: book.id, hash: key, name: book.name,
       files: chapterList(book).map((f) => ({ id: f.id, name: f.name, size: f.size, mimetype: f.mimetype })),
     });
-    const found = adopt(fresh, sizesOnDisk(fresh));
+    const note = readNote(key);
+    let placed = fresh;
+    if (note) {
+      placed = { ...fresh, folder: note.folder };
+      // A file is taken for shared when it is there whole; the rest may still be in the app's own storage.
+      for (const f of fresh.files) {
+        const shared = placeFile(placed, f.id, note.names[f.id]);
+        if (note.names[f.id] && sizesOnDisk(shared)[f.id] === f.size) placed = shared;
+      }
+    }
+    const found = adopt(placed, sizesOnDisk(placed));
     if (found) out = upsert(out, found);
   }
   return out;
@@ -182,9 +195,53 @@ function adoptStrays(downloads: Downloads, books: TBTorrent[]): Downloads {
 
 function fileFor(book: DownloadBook, fileId: number): File {
   const f = book.files.find((x) => x.id === fileId);
+  if (f?.saved && book.folder) {
+    const root = sharedRoot();
+    if (!root) throw new Error('Earmark’s folder can’t be reached');
+    return new File(root, book.folder, f.saved);
+  }
   return new File(Paths.document, BOOKS_DIR, book.hash, `${fileId}${f ? fileExt(f.name) : ''}`);
 }
 const dirFor = (book: DownloadBook) => new Directory(Paths.document, BOOKS_DIR, book.hash);
+
+function readNote(hash: string): SharedNote | null {
+  try {
+    const file = new File(Paths.document, BOOKS_DIR, hash, NOTE_FILE);
+    const note = file.exists ? JSON.parse(file.textSync()) : null;
+    return typeof note?.folder === 'string' && note.folder && note.names ? note : null;
+  } catch { return null; }
+}
+
+/** Gives a book its folder in the shared folder, noted before anything is put there. Undefined when there is none. */
+async function giveFolder(hash: string): Promise<SharedNote | undefined> {
+  const root = sharedRoot();
+  if (!root || !get(state, hash)) return undefined;
+  const meta = (await loadMeta())[hash];
+  const book = get(state, hash);
+  if (!book) return undefined;
+  const folder = book.folder ?? sharedFolderName(displayTitle(book.name, meta), displayAuthor(book.name, meta), state,
+    (name) => new Directory(root, name).exists || new File(root, name).exists);
+  const note: SharedNote = { folder, names: sharedNames(book) };
+  const dir = dirFor(book);
+  if (!dir.exists) dir.create({ intermediates: true });
+  new File(dir, NOTE_FILE).write(JSON.stringify(note));
+  if (!book.folder) setState(upsert(state, { ...book, folder }));
+  noteShared();
+  return note;
+}
+
+/** Deletes a book's own files from the shared folder, and the folder if nothing else was put in it. */
+function clearShared(note: SharedNote): void {
+  const root = sharedRoot();
+  if (!root) return;
+  for (const [id, name] of Object.entries(note.names)) {
+    for (const n of [name, `${id}.part`]) try { const f = new File(root, note.folder, n); if (f.exists) f.delete(); } catch { /* ignore */ }
+  }
+  try { const dir = new Directory(root, note.folder); if (dir.exists && !dir.list().length) dir.delete(); } catch { /* ignore */ }
+}
+
+const noteOf = (book: DownloadBook): SharedNote | null =>
+  book.folder ? { folder: book.folder, names: sharedNames(book) } : null;
 
 function freeSpace(): number | null {
   try {
@@ -200,6 +257,8 @@ function hasSpace(book: DownloadBook): boolean {
 function sizesOnDisk(book: DownloadBook): Record<number, number> {
   const onDisk: Record<number, number> = {};
   for (const f of book.files) {
+    // A folder that can't be reached now says nothing about its files. They stream meanwhile.
+    if (f.saved && !sharedRoot()) { onDisk[f.id] = f.status === 'done' ? f.size : -1; continue; }
     try { const file = fileFor(book, f.id); onDisk[f.id] = file.exists ? file.size : -1; }
     catch { onDisk[f.id] = -1; }
   }
@@ -223,7 +282,12 @@ function cleanupFolders(downloads: Downloads): void {
   for (const entry of entries) {
     if (entry instanceof Directory) {
       const book = get(downloads, entry.name);
-      if (!book) { if (!stray.has(entry.name)) { try { entry.delete(); } catch { /* ignore */ } } }
+      if (!book) {
+        if (stray.has(entry.name)) continue;
+        const note = readNote(entry.name);
+        if (note) clearShared(note);
+        try { entry.delete(); } catch { /* ignore */ }
+      }
       else cleanupBookDir(entry, book);
     } else {
       try { entry.delete(); } catch { /* ignore */ }
@@ -232,7 +296,14 @@ function cleanupFolders(downloads: Downloads): void {
 }
 
 function cleanupBookDir(dir: Directory, book: DownloadBook): void {
-  const keep = new Set(book.files.filter((f) => f.status === 'done').map((f) => `${f.id}${fileExt(f.name)}`));
+  // Of a file moved to the shared folder the original can still be here: see `moveDownloads`.
+  const keep = new Set(book.files.filter((f) => f.status === 'done' && !f.saved).map((f) => `${f.id}${fileExt(f.name)}`));
+  if (book.folder) {
+    keep.add(NOTE_FILE);
+    const root = sharedRoot();
+    // Nothing but unfinished downloads: the rest of that folder may be the listener's own.
+    if (root) for (const f of book.files) try { const part = new File(root, book.folder, `${f.id}.part`); if (part.exists) part.delete(); } catch { /* ignore */ }
+  }
   let entries: (File | Directory)[];
   try { entries = dir.list(); } catch { return; }
   for (const entry of entries) {
@@ -352,6 +423,8 @@ export async function removeDownload(hash: string): Promise<void> {
   }
   setState(remove(state, key));
   persistNow();
+  const note = noteOf(b);
+  if (note) clearShared(note);
   try { const dir = dirFor(b); if (dir.exists) dir.delete(); } catch { /* ignore */ }
   void pump();
 }
@@ -362,12 +435,85 @@ export async function removeAllDownloads(): Promise<void> {
   runningHash = '';
   if (activeTask) { try { activeTask.cancel(); } catch { /* ignore */ } activeTask = null; activeHash = ''; }
   wake?.();
+  const notes = [...Object.values(state).map(noteOf), ...[...stray].map(readNote)];
   setState({});
   mayPersist = true; // nothing is left that the saved list could say more about
   persistNow();
   stray.clear();
   void saveStrayDownloads([]);
+  for (const note of notes) if (note) clearShared(note);
   try { const root = new Directory(Paths.document, BOOKS_DIR); if (root.exists) root.delete(); } catch { /* ignore */ }
+}
+
+// ---- Moving books downloaded before there was a shared folder ----
+
+export type Move = { files: number; left: number; bytes: number };
+
+/** What `moveDownloads` would move, or null when there is nothing to move or nowhere to move it. */
+export function toMove(downloads: Downloads): Move | null {
+  if (Platform.OS === 'web' || !sharedRoot()) return null;
+  const files = filesToMove(downloads);
+  return files.length ? { files: files.length, left: files.length, bytes: files.reduce((n, f) => n + f.size, 0) } : null;
+}
+
+/** Whether new downloads go to the shared folder. */
+export const usesSharedFolder = (): boolean => Platform.OS !== 'web' && !!sharedRoot();
+
+let moving = false;
+let openHash = ''; // the book the player has open: it may be reading an original, which then has to stay
+const originals = new Map<string, File[]>();
+
+const deleteOriginals = (hash: string) => {
+  for (const f of originals.get(hash) ?? []) try { if (f.exists) f.delete(); } catch { /* cleared at the next start */ }
+  originals.delete(hash);
+};
+
+/** The player opened a book, or closed it (undefined). */
+export function noteOpenBook(hash: string | undefined): void {
+  openHash = hash ? bookKey(hash) : '';
+  for (const key of [...originals.keys()]) if (key !== openHash) deleteOriginals(key);
+}
+
+/**
+ * Moves finished downloads into the shared folder, a file at a time. The original goes only once the copy is whole, on
+ * the disk and written down as the one to play, so stopping anywhere loses nothing. Throws when a file can't be moved;
+ * those before it stay moved.
+ */
+export async function moveDownloads(onFile: (m: Move) => void): Promise<void> {
+  await ensureLoaded();
+  if (moving) throw new Error('Your books are already being moved');
+  if (!mayPersist) throw new Error('The list of downloads couldn’t be read. Restart Earmark and try again');
+  moving = true;
+  try {
+    const all = filesToMove(state);
+    const total = all.reduce((n, f) => n + f.size, 0);
+    for (const [i, { hash, id, size }] of all.entries()) {
+      onFile({ files: all.length, left: all.length - i, bytes: total });
+      const still = () => get(state, hash)?.files.find((f) => f.id === id && f.status === 'done' && !f.saved);
+      if (!still()) continue; // removed meanwhile
+      if (!enoughSpace(freeSpace(), size, DISK_MARGIN_BYTES)) throw new Error(`Not enough free space: ${formatBytes(size)} needed plus a 200 MB margin`);
+      const note = await giveFolder(hash);
+      const book = get(state, hash);
+      if (!book || !still()) continue;
+      if (!note) throw new Error('Earmark’s folder can’t be reached');
+      const from = fileFor(book, id);
+      const part = new File(sharedRoot()!, note.folder, `${id}.part`);
+      try {
+        if (await copyToShared(from, part) !== size) throw new Error('A file wasn’t copied completely');
+        const now = get(state, hash);
+        if (!now || !still()) { try { part.delete(); } catch { /* ignore */ } if (!now) clearShared(note); continue; }
+        const placed = placeFile(now, id, note.names[id]);
+        moveShared(part, fileFor(placed, id));
+        setState(upsert(state, placed));
+      } catch (e) {
+        try { if (part.exists) part.delete(); } catch { /* ignore */ }
+        throw e;
+      }
+      await saveDownloads(state); // a failure here leaves the original, which the saved list still names
+      originals.set(hash, [...(originals.get(hash) ?? []), from]);
+      if (openHash !== hash) deleteOriginals(hash);
+    }
+  } finally { moving = false; }
 }
 
 /** A local chapter failed to play: drop it from disk so it downloads again later, without auto-starting. */
@@ -439,12 +585,24 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
     if (my !== runToken) return 'pause';
     const stillRunning = get(state, key);
     if (!stillRunning || stillRunning.status !== 'downloading') return 'pause'; // paused while the link was fetched
-    const dir = dirFor(book);
-    if (!dir.exists) dir.create({ intermediates: true });
     const f = book.files.find((x) => x.id === fileId)!;
-    const name = `${fileId}${fileExt(f.name)}`;
-    const temp = new File(dir, `${name}.part`);
-    if (temp.exists) temp.delete();
+    const note = await giveFolder(key);
+    const now = get(state, key);
+    if (my !== runToken || !now || now.status !== 'downloading') return 'pause';
+    const placed = placeFile(now, fileId, note?.names[fileId]);
+    setState(upsert(state, placed));
+    persistSoon();
+    const final = fileFor(placed, fileId);
+    let temp: File;
+    if (note) {
+      temp = new File(sharedRoot()!, note.folder, `${fileId}.part`);
+      beginShared(temp);
+    } else {
+      const dir = dirFor(book);
+      if (!dir.exists) dir.create({ intermediates: true });
+      temp = new File(dir, `${fileId}${fileExt(f.name)}.part`);
+      if (temp.exists) temp.delete();
+    }
     const task = File.createDownloadTask(url, temp, {
       onProgress: ({ bytesWritten }) => {
         if (my !== runToken) return;
@@ -469,9 +627,11 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
     // finished download was thrown away as the wrong size.
     const size = result.size;
     if (size === f.size) {
-      const final = new File(dir, name);
-      if (final.exists) final.delete();
-      await temp.move(final, { overwrite: true });
+      if (note) moveShared(temp, final);
+      else {
+        if (final.exists) final.delete();
+        await temp.move(final, { overwrite: true });
+      }
       const after = get(state, key);
       if (my !== runToken || !after) {
         if (!after) { try { if (final.exists) final.delete(); } catch { /* ignore */ } }
