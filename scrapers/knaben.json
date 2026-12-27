@@ -1,0 +1,26 @@
+{
+  "id": "knaben",
+  "name": "Knaben",
+  "version": 1,
+  "icon": "🔎",
+  "description": "Audiobooks from many torrent sites at once, in any language.",
+  "baseUrl": "https://knaben.org",
+  "rateLimit": { "requestsPerMinute": 10, "retryAfterMs": 6000 },
+  "type": "json",
+  "search": {
+    "url": "https://api.knaben.org/v1",
+    "method": "POST",
+    "headers": { "Content-Type": "application/json" },
+    "body": "{{\"search_type\":\"100%\",\"search_field\":\"title\",\"query\":\"{query|json}\",\"categories\":[1003000],\"order_by\":\"seeders\",\"order_direction\":\"desc\",\"from\":0,\"size\":50,\"hide_unsafe\":true,\"hide_xxx\":true}}"
+  },
+  "results": {
+    "path": "hits",
+    "fields": {
+      "title": "{title|clean}",
+      "size": "{bytes|bytes}",
+      "seeders": "{seeders}",
+      "magnet": "{magnetUrl}",
+      "infoHash": "{hash|lower}"
+    }
+  }
+}

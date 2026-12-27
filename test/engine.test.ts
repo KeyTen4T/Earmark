@@ -5,7 +5,8 @@ import { sha1Hex } from '../src/scrapers/sha1';
 import { torrentToMagnet, hashFromMagnet, utf8 } from '../src/scrapers/bencode';
 import { render } from '../src/scrapers/template';
 import { runSearch, resolveMagnet, validateScraper, fetchDetail } from '../src/scrapers/engine';
-import { LIBRIVOX, AUDIOBOOKBAY } from '../src/scrapers/builtin';
+import { LIBRIVOX, AUDIOBOOKBAY, BUILTIN_SCRAPERS } from '../src/scrapers/builtin';
+import { readFileSync } from 'node:fs';
 // The one-time built-in migration is pure; give it its own file.
 import './scrapers-merge.test.ts';
 import './home-network.test.ts';
@@ -196,6 +197,34 @@ test('LibriVox built-in parses archive.org response and resolves torrent', async
   assert.equal(res[0].cover, 'https://archive.org/services/img/adventures_holmes');
   const mag = await resolveMagnet(LIBRIVOX, res[0], f);
   assert.ok(mag.startsWith('magnet:?xt=urn:btih:' + createHash('sha1').update(benc(info)).digest('hex')));
+});
+
+test('the Knaben source file sends a valid audiobook search and reads its hits', async () => {
+  const KNABEN = validateScraper(JSON.parse(readFileSync(new URL('../scrapers/knaben.json', import.meta.url), 'utf8')));
+  // It is there to import, never on by itself.
+  assert.ok(!BUILTIN_SCRAPERS.some((s) => s.id === KNABEN.id));
+  const hash = '4520ACCC559126359D74A32C167F8333604ADA25';
+  const magnetUrl = `magnet:?xt=urn:btih:${hash}&dn=Holmes&tr=udp%3A%2F%2Ft.example%3A1337`;
+  let sent: any;
+  const f = (async (url: string, init: any) => {
+    sent = { url, method: init.method, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, json: async () => ({ hits: [
+      { title: 'Return of Sherlock Holmes &amp; more', bytes: 524288000, seeders: 3, hash, magnetUrl },
+      { title: 'Only a hash', bytes: 1024, seeders: 0, hash, magnetUrl: null },
+      { title: 'Nothing to add', bytes: 1024, seeders: 9, hash: null, magnetUrl: null },
+    ] }) } as any;
+  }) as unknown as typeof fetch;
+  const res = await runSearch(KNABEN, 'the "return" of holmes', f);
+  assert.equal(sent.url, 'https://api.knaben.org/v1');
+  assert.equal(sent.method, 'POST');
+  assert.equal(sent.body.query, 'the "return" of holmes');
+  assert.deepEqual(sent.body.categories, [1003000]);
+  assert.deepEqual(res.map((r) => r.title), ['Return of Sherlock Holmes & more', 'Only a hash']);
+  assert.equal(res[0].size, '500.0 MB');
+  assert.equal(res[0].seeders, '3');
+  assert.equal(res[0].infoHash, hash.toLowerCase());
+  assert.equal(await resolveMagnet(KNABEN, res[0], f), magnetUrl);
+  assert.ok((await resolveMagnet(KNABEN, res[1], f)).startsWith(`magnet:?xt=urn:btih:${hash.toLowerCase()}`));
 });
 
 test('AudioBookBay built-in parses a listing and resolves the info hash', async () => {

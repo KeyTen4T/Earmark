@@ -79,7 +79,7 @@ For `"type": "json"` the response's keys become variables instead of regex group
 
 ## Examples
 
-See `scrapers/` in this project: `archive-org-audio.json` (JSON API) and `TEMPLATE-html.json` (regex + detail page).
+See `scrapers/` in this project: `archive-org-audio.json` (JSON API), `knaben.json` (JSON API searched with a POST body) and `TEMPLATE-html.json` (regex + detail page).
 
 ## Tips
 
