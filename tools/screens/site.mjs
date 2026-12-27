@@ -82,7 +82,8 @@ function setUp(torrent, record) {
           { title: 'The Test Book, plain file', format: 'ebook', fileType: 'epub', accessType: 'direct', downloadUrl: 'https://www.books.example/1.epub' },
         ] });
       }
-      if (u === 'https://raw.githubusercontent.com/who/presets/main/ebooks.json') {
+      if (u.startsWith('https://raw.githubusercontent.com/')) return json({}, 503); // as the real one does now and then
+      if (u === 'https://api.github.com/repos/who/presets/contents/ebooks.json?ref=main') {
         return json({ name: 'More books', contentType: 'ebook', adapters: { search: { request: { method: 'POST', url: 'https://more.example/search' } } } });
       }
       if (u === 'https://more.example/search') {

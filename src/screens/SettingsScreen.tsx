@@ -26,7 +26,7 @@ import { progressFraction, progressLabel, type InstallState } from '../update-in
 import { testServer, normalizeServerUrl, insecureServerUrl, sameServer } from '../readalong/server';
 import { isHttpUrl, looksLikeEpub, presetLink, searchEbooks, serverFromPreset, siteOf } from '../readalong/ebookSearch';
 import { serverId, type EbookServer } from '../readalong/ebook-servers';
-import { fetchWithTimeout } from '../fetch-timeout';
+import { readRemoteFile } from '../scrapers/remote-file';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
 import { planReadingImport, type ImportPlan, type LibraryBook, type ReadElsewhere } from '../reading-history';
@@ -1002,10 +1002,9 @@ function EbookServerSheet({ editing, servers, onClose, onChanged }: {
     if (!isHttpUrl(typed)) throw new Error('Enter an http(s) address, e.g. https://…/ebook/search.');
     const file = presetLink(typed);
     if (!file) return { url: typed, name: name.trim() };
-    const res = await fetchWithTimeout(file, {}, 20_000);
-    if (!res.ok) throw new Error(`Couldn’t read that file (HTTP ${res.status}).`);
+    const text = await readRemoteFile(file);
     let raw: unknown;
-    try { raw = await res.json(); } catch { throw new Error('That file isn’t valid JSON.'); }
+    try { raw = JSON.parse(text); } catch { throw new Error('That file isn’t valid JSON.'); }
     const s = serverFromPreset(raw);
     return { url: s.url, name: name.trim() || s.name };
   };

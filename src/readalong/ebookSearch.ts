@@ -9,6 +9,7 @@
 import { formatBytes } from '../scrapers/template';
 import { hashFromMagnet } from '../scrapers/bencode';
 import { isHttpUrl, siteOf, type EbookServer } from './ebook-servers';
+import { fileAddress } from '../scrapers/remote-file';
 import { publicAddress } from '../scrapers/home-network';
 import { fetchWithTimeout } from '../fetch-timeout';
 
@@ -174,9 +175,9 @@ export async function searchServers(
   return { results: [...seen.values()], failed };
 }
 
-/** The address a preset file is read from: GitHub's page about a file is not the file. Null when it is no such link. */
+/** The address a preset file is read from, or null when this is no link to one. */
 export function presetLink(raw: string): string | null {
-  const url = raw.trim().replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\//i, 'https://raw.githubusercontent.com/$1/');
+  const url = fileAddress(raw);
   return isHttpUrl(url) && /\.json(?:[?#]|$)/i.test(url) ? url : null;
 }
 

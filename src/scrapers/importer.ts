@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FS from 'expo-file-system';
 import { validateScraper, ScraperDef } from './engine';
 import { isProvider, providerToScraper } from './provider';
-import { fetchWithTimeout } from '../fetch-timeout';
+import { readRemoteFile } from './remote-file';
 
 async function readText(uri: string): Promise<string> {
   const fs: any = FS;
@@ -41,9 +41,7 @@ export async function pickScraperFiles(): Promise<{ defs: ScraperDef[]; errors: 
 }
 
 export async function fetchScrapers(url: string) {
-  const res = await fetchWithTimeout(url, {}, 20_000);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return parseScrapers(await res.text());
+  return parseScrapers(await readRemoteFile(url));
 }
 
 export const EXAMPLE_SCRAPER = `{

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dropServer, listServers, parseEbookServers, putServer, serverId, type EbookServerState } from '../src/readalong/ebook-servers';
 import { presetLink, searchServers, serverFromPreset } from '../src/readalong/ebookSearch';
+import { githubApi, readRemoteFile } from '../src/scrapers/remote-file';
 import { providerToScraper } from '../src/scrapers/provider';
 import { emptyDoc, mergeDocs, parseDoc } from '../src/sync/merge';
 
@@ -89,4 +90,33 @@ test('a preset file gives its server, unless it is for audiobooks or can’t be 
   assert.throws(() => serverFromPreset(preset({}, { url: 'http://192.168.1.2/search' })), /home network/);
   for (const junk of [null, [], {}, 'x']) assert.throws(() => serverFromPreset(junk), /doesn’t describe/);
   assert.throws(() => providerToScraper(preset()), /under EPUB servers/); // the other way round
+});
+
+test('a file on GitHub is asked of its API when the raw address fails, but not when the file is missing', async () => {
+  const raw = 'https://raw.githubusercontent.com/who/what/main/dir/a.json', api = 'https://api.github.com/repos/who/what/contents/dir/a.json?ref=main';
+  assert.equal(githubApi(raw), api);
+  assert.equal(githubApi('https://raw.githubusercontent.com/who/what/refs/heads/main/dir/a.json'), api);
+  assert.equal(githubApi('https://x.example/a.json'), null);
+  const site = (by: Record<string, string | number>) => {
+    const asked: string[] = [];
+    const f = (async (u: string) => {
+      asked.push(u);
+      const r = by[u];
+      if (r === undefined) throw new Error('offline');
+      return typeof r === 'number' ? { ok: false, status: r } : { ok: true, status: 200, text: async () => r };
+    }) as unknown as typeof fetch;
+    return { f, asked };
+  };
+  const page = 'https://github.com/who/what/blob/main/dir/a.json';
+  const down = site({ [raw]: 503, [api]: 'yes' });
+  assert.equal(await readRemoteFile(page, down.f), 'yes');
+  assert.deepEqual(down.asked, [raw, api]);
+  const fine = site({ [raw]: 'yes' });
+  assert.equal(await readRemoteFile(page, fine.f), 'yes');
+  assert.deepEqual(fine.asked, [raw]);
+  const gone = site({ [raw]: 404 });
+  await assert.rejects(readRemoteFile(page, gone.f), /no file at that link/);
+  assert.equal(gone.asked.length, 1);
+  await assert.rejects(readRemoteFile(page, site({ [raw]: 503, [api]: 403 }).f), /HTTP 503.*Try again/);
+  await assert.rejects(readRemoteFile('https://x.example/a.json', site({}).f), /Couldn’t reach that link/);
 });
