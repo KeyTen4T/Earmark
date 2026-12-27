@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeDocs, parseDoc, emptyDoc, docEquals, stableStringify, SYNC_VERSION } from '../src/sync/merge';
+import { autoStamp } from '../src/remote-progress';
 
 // Local aliases keep the test bodies readable; the merge module is imported as-is.
 type Doc = ReturnType<typeof emptyDoc>;
@@ -418,4 +419,33 @@ test('meta: parse keeps the legacy finished flag and clearing survives a merge',
   const a = mk({ meta: { h: { value: { title: 'Old', finished: true }, updated: 10 } } });
   const b = mk({ meta: { h: { value: { title: 'Old' }, updated: 20 } } });
   assert.equal(mergeDocs(a, b).meta.h.value?.finished, undefined);
+});
+
+// ---- covers: a record that wins without one must not strand another device's cover ----
+test('merge: a cover survives a newer or equally old record that has none', () => {
+  const phone = mk({ meta: { h1: { value: { title: 'Golden Son', cover: 'https://x/c.jpg', detailsSource: 'user' }, updated: 100 } } });
+  for (const updated of [100, 200]) {
+    const desktop = mk({ meta: { h1: { value: { title: 'Golden Son - Book 2', detailsSource: 'parsed' }, updated } } });
+    const ab = mergeDocs(phone, desktop), ba = mergeDocs(desktop, phone);
+    assert.equal(ab.meta.h1.value?.cover, 'https://x/c.jpg');
+    assert.ok(docEquals(ab, ba));
+    assert.ok(docEquals(mergeDocs(ab, desktop), ab)); // settles, whoever syncs next
+    assert.ok(docEquals(mergeDocs(ab, phone), ab));
+  }
+});
+
+test('merge: a removed cover stays removed, and so does a removed record', () => {
+  const old = mk({ meta: { h1: { value: { title: 'A', cover: 'https://x/c.jpg' }, updated: 100 } } });
+  const cleared = mk({ meta: { h1: { value: { title: 'A', cover: '' }, updated: 200 } } });
+  assert.equal(mergeDocs(old, cleared).meta.h1.value?.cover, '');
+  assert.equal(mergeDocs(old, mk({ meta: { h1: tomb(200) } })).meta.h1.value, null);
+});
+
+test('merge: an automatic guess on a new device loses to what another device already has', () => {
+  assert.equal(autoStamp(undefined, 5000), 1);
+  assert.equal(autoStamp(1, 5000), 1); // a cover found after the details is still only a guess
+  assert.equal(autoStamp(100, 5000), 5000);
+  const phone = mk({ meta: { h1: meta('Chosen', 100) } });
+  const fresh = mk({ meta: { h1: meta('Guessed', autoStamp(undefined, 5000)) } });
+  assert.equal(mergeDocs(fresh, phone).meta.h1.value?.title, 'Chosen');
 });

@@ -29,7 +29,7 @@ import type { TBTorrent } from './torbox';
 import type { PlacesGist } from './sync/places';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
-import { shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
+import { autoStamp, shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
 import { addToShelf } from './series-books';
 import { sameServer } from './readalong/server';
 import type { Inside } from './year-inside';
@@ -328,7 +328,7 @@ async function updateMeta(patch: Record<string, BookMeta>, apply: (cur: BookMeta
       const before = all[key];
       const after = apply(before, m, key);
       all[key] = after;
-      if (metaChanged(before, after)) { stamps.meta[key] = now; changed = true; }
+      if (metaChanged(before, after)) { stamps.meta[key] = autoStamp(stamps.meta[key], now); changed = true; }
     }
     await setJSON('meta', all);
     if (changed) { await saveStamps(stamps); emitLocalChange(); }

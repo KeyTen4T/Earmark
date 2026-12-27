@@ -350,6 +350,25 @@ function mergeStamped<T>(a: Record<string, Stamped<T>>, b: Record<string, Stampe
   return out;
 }
 
+/**
+ * Book details: the newer record wins, but one that has no cover takes the other's. No cover only means that device
+ * found none; a cover removed by hand is `''` and stays removed. Between equally old records the cover is left out of
+ * the choice, or taking one over would change which record wins the next time.
+ */
+function newerMeta(a: Stamped<MetaFields>, b: Stamped<MetaFields>): Stamped<MetaFields> {
+  const bare = (r: Stamped<MetaFields>) => stableStringify(r.value && { ...r.value, cover: undefined });
+  const tied = a.updated === b.updated && bare(a) !== bare(b);
+  const won = tied ? (bare(a) > bare(b) ? a : b) : newerStamped(a, b);
+  const cover = (won === a ? b : a).value?.cover;
+  return won.value && won.value.cover === undefined && cover !== undefined ? { ...won, value: { ...won.value, cover } } : won;
+}
+
+function mergeMeta(a: Record<string, Stamped<MetaFields>>, b: Record<string, Stamped<MetaFields>>): Record<string, Stamped<MetaFields>> {
+  const out = { ...a };
+  for (const key of Object.keys(b)) out[key] = key in out ? newerMeta(out[key], b[key]) : b[key];
+  return out;
+}
+
 function newerProgress(a: ProgressRecord, b: ProgressRecord): ProgressRecord {
   if ((a.updated || 0) !== (b.updated || 0)) return (a.updated || 0) > (b.updated || 0) ? a : b;
   return stableStringify(a) >= stableStringify(b) ? a : b;
@@ -368,7 +387,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   const out = emptyDoc();
   out.v = Math.max(a.v || 0, b.v || 0) || SYNC_VERSION;
   out.progress = mergeProgress(a.progress, b.progress);
-  out.meta = mergeStamped(a.meta, b.meta);
+  out.meta = mergeMeta(a.meta, b.meta);
   out.hidden = mergeStamped(a.hidden, b.hidden);
   out.wishlist = mergeStamped(a.wishlist, b.wishlist);
   out.settings = newerStamped(a.settings, b.settings);

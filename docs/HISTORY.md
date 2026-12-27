@@ -12,6 +12,12 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.53** (26 Dec): the entry below.
+- **Not released: covers no longer get stuck on one device** (26 Dec), reported by the user: three books had no cover on the desktop.
+  - A new device saved titles guessed from the torrent names, stamped as fresh edits, before its first sync. They replaced the phone's records; the phone kept
+    its covers but had the same stamp, and the tie went to the record without one, so they were never sent again.
+  - A record without a cover now takes the other's (`newerMeta` in `src/sync/merge.ts`; `''`, removed by hand, stays removed), and a guess on a book nobody
+    edited here gets the lowest stamp (`autoStamp`). The tie-break ignores the cover, or two devices would swap titles for ever.
+  - Both devices need this version. A test build on the user's phone and desktop: "covers work now". Titles already replaced by a guess stay so.
 - **Not released: a lighter sync, and fixes for lost data** (26 Dec), from a survey the user asked for.
   - Every minute of listening sent and fetched the whole sync document with all read-alongs in it. Now `earmark-places.json`, a small gist of its own named by
     the document's `placesGist` key, goes instead (`src/sync/places.ts`). The whole document goes on a pause, stop, finish, opening or edit, and every 15

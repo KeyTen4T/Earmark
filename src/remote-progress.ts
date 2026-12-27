@@ -23,3 +23,9 @@ export function shouldApplyRemoteProgress(local: Stamped | undefined, incoming: 
 export function shouldApplyRemoteStamp(localStamp: number | undefined, incoming: number): boolean {
   return localStamp === undefined || localStamp <= incoming;
 }
+
+/**
+ * The stamp for details filled in automatically. On a book nobody has edited here it is the lowest one, so a
+ * guess made before the first sync never beats what was chosen on another device.
+ */
+export const autoStamp = (current: number | undefined, now: number): number => ((current ?? 0) <= 1 ? 1 : now);
