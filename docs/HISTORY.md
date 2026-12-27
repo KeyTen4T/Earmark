@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.55** (27 Dec): the entries marked with it below.
-- **Not released: a book removed while preparing can be sent again, and seeders show** (27 Dec), reported by the user.
+- **Current release: 1.3.56** (27 Dec): the entry below.
+- **1.3.56: a book removed while preparing can be sent again, and seeders show** (27 Dec), reported by the user.
   - Discover kept its own note that a result was added and never looked at the library again. Now one the library had and lost goes back to "Send" (`src/added.ts`).
   - An opened result whose source gives no seeders (AudioBookBay) is looked up through TorBox, once for the sheet and the add button; that takes up to 40 seconds.
     A preparing book shows `seeds` from the account's list (TorBox, Real-Debrid, AllDebrid).
