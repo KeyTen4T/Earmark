@@ -11,14 +11,21 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.53** (26 Dec): the entry below.
-- **Not released: covers no longer get stuck on one device** (26 Dec), reported by the user: three books had no cover on the desktop.
+- **Current release: 1.3.55** (27 Dec): the entries marked with it below.
+- **1.3.55: EPUBs from several servers, and from sites directly** (26 Dec), asked for by the user, who wanted off a stranger's search server.
+  - The one EPUB address became a list (`src/readalong/ebook-servers.ts`), synced per address, all asked at once. A server that fails is named beside the others' results.
+  - A server can come as a source file (`kind: "ebook"`), run by the same engine as the audiobook sources. `scrapers/ebooks-*.json` are for Knaben, TorrentCSV
+    and Project Gutenberg. None is on by default: the user wants them on their own devices only.
+  - Gutenberg's list mixes in audiobooks, which have no EPUB (404). Only their picture tells them apart. Standard Ebooks was left out: its download link gives a page.
+  - An EPUB that is a plain file goes through TorBox's web downloads and is always named as a direct download. TorBox takes no link that redirects, so it is followed first.
+  - raw.githubusercontent.com answered 503 in 5 of 12 tries, and to the user; GitHub's API then has the file (`src/scrapers/remote-file.ts`).
+- **1.3.55: covers no longer get stuck on one device** (26 Dec), reported by the user: three books had no cover on the desktop.
   - A new device saved titles guessed from the torrent names, stamped as fresh edits, before its first sync. They replaced the phone's records; the phone kept
     its covers but had the same stamp, and the tie went to the record without one, so they were never sent again.
   - A record without a cover now takes the other's (`newerMeta` in `src/sync/merge.ts`; `''`, removed by hand, stays removed), and a guess on a book nobody
     edited here gets the lowest stamp (`autoStamp`). The tie-break ignores the cover, or two devices would swap titles for ever.
   - Both devices need this version. A test build on the user's phone and desktop: "covers work now". Titles already replaced by a guess stay so.
-- **Not released: a lighter sync, and fixes for lost data** (26 Dec), from a survey the user asked for.
+- **1.3.55: a lighter sync, and fixes for lost data** (26 Dec), from a survey the user asked for.
   - Every minute of listening sent and fetched the whole sync document with all read-alongs in it. Now `earmark-places.json`, a small gist of its own named by
     the document's `placesGist` key, goes instead (`src/sync/places.ts`). The whole document goes on a pause, stop, finish, opening or edit, and every 15
     minutes; it is fetched only when its ETag changed. Measured with 5 made-up read-alongs, before compression: 98 to 9 MB an hour; with 12, 235 to 21.
@@ -27,7 +34,7 @@ in the private `KeyTen4T/Earmark-private`.
   - With Kindle sync: the reader's page comes in after the small file's places and before a small file is made or written, so it reaches other devices with both.
     While a book plays the reader is told its place only with the whole document, so every 15 minutes at most.
   - Books in other scripts all had the shelf id `em:|` and replaced each other; "Play from the beginning" offers the way back; failed saves say so.
-- **Not released: a Kindle and the audiobook at one place** (26 Dec). A KOReader plugin and `src/kindle/`, for books with a read-along.
+- **1.3.55: a Kindle and the audiobook at one place** (26 Dec). A KOReader plugin and `src/kindle/`, for books with a read-along.
   - The app turns a spot in the audio into the paragraph's path in the EPUB as KOReader writes it, and back. The plugin checks a number for the text there,
     jumps, and sends the page it is left at. It recognises the book by five paragraphs, and allows for files being counted up to three apart.
   - A gist of its own, with one file per writer. The page counts as another device's progress, by its time on GitHub's clock (a Kindle's is often wrong).

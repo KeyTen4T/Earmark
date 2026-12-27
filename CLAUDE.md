@@ -9,7 +9,8 @@ read-along work.
 
 ## Now (26 Dec 2026)
 
-- **Current release: 1.3.54** (versionCode 63): simpler menus and Settings, daily backups (`src/auto-backup.ts`), Earmark's own signing key, screen tests, and
+- **Current release: 1.3.55** (versionCode 64): Kindle sync (`src/kindle/`), a lighter sync (`src/sync/places.ts`), several EPUB servers and sites searched
+  directly for EPUBs (`src/readalong/ebook-servers.ts`), and covers that no longer get stuck on one device. 1.3.54: simpler menus and Settings, daily backups (`src/auto-backup.ts`), Earmark's own signing key, screen tests, and
   packages for Linux phones (`tools/build/flatpak.sh`). 1.3.53: seven changes for speed (`src/slices.ts`, `usePlayback`, the expo-audio patch) and four failures that were
   silent (`src/player/save-watch.ts`, `CrashScreen.tsx`, `desktop/secrets.js`). 1.3.52: 16 interface fixes and safer storage (a failed read is never taken for an empty value; read-alongs
   have one entry per book, `src/book-store.ts`). 1.3.51: a slow or failed sync no longer loses the place (`src/player/unsure.ts`).
@@ -46,11 +47,11 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- Not released yet: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
-- Not released yet: several EPUB servers syncing between two real devices, one of them on an older version.
-- Not released yet: the direct EPUB sources (`scrapers/ebooks-*.json`) in the app on a phone (tried live from this computer, and in a browser with a made-up site).
-- Not released yet: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
-- Not released yet: Kindle sync (`src/kindle/`, `tools/koreader/earmark.koplugin`) on a real Kindle or with a real gist (tried in KOReader on this computer, with
+- 1.3.55: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
+- 1.3.55: several EPUB servers syncing between two real devices, one of them on an older version.
+- 1.3.55: the direct EPUB sources (`scrapers/ebooks-*.json`) on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
+- 1.3.55: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
+- 1.3.55: Kindle sync (`src/kindle/`, `tools/koreader/earmark.koplugin`) on a real Kindle or with a real gist (tried in KOReader on this computer, with
   real books and a made-up GitHub). The user's Kindle is jailbroken, but they are away from it.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
