@@ -47,6 +47,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- Not released yet: seeders in Discover and on a preparing book with a real account (`seeds` is from TorBox's documentation), and sending a removed book again (tried in a browser).
 - 1.3.55: the lighter sync and the lost-data fixes on a TV or the desktop app (the user tried a test build on the phone: "it works", without saying which parts).
 - 1.3.55: several EPUB servers syncing between two real devices, one of them on an older version.
 - 1.3.55: the direct EPUB sources (`scrapers/ebooks-*.json`) on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).

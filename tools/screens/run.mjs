@@ -282,6 +282,35 @@ const checks = {
     await p.offers(/^Try again$/);
     await p.picture('discover');
   },
+  'a book sent from Discover, removed while preparing, can be sent again': async (p) => {
+    await p.go('?sources');
+    await p.run('window.confirm = () => true');
+    await p.tap(/^Discover$/);
+    await p.tap(/^My sources$/);
+    await p.run(`(()=>{const e=document.querySelector('[aria-label="Search sources"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'lonely'); e.dispatchEvent(new Event('input',{bubbles:true})); e.focus()})()`);
+    await wait(200);
+    await p.run(`document.querySelector('[aria-label="Search sources"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`);
+    await p.offers(/^Send The Lonely Book to TorBox$/);
+    await p.tap(/^(?!Send).*The Lonely Book/s);
+    await p.sees(/0 seeders/);
+    await p.picture('discover-seeders');
+    await p.tap(/Send to TorBox$/);
+    await p.sees(/Added to library/);
+    no((await p.run('window.__lookups')) === 1, 'the seeders were looked up twice');
+    await p.run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+    await p.offers(/^Sent The Lonely Book to TorBox$/);
+    await p.tap(/^Library$/);
+    await p.tap(/Preparing The Lonely Book/);
+    await p.sees(/Looking for the torrent · 0 seeders/);
+    await p.picture('preparing-seeders');
+    await p.tap(/^The Lonely Book, /);
+    await p.tap(/Remove from TorBox$/);
+    await p.sees(/Removed/);
+    await p.tap(/^Discover$/);
+    await p.offers(/^Send The Lonely Book to TorBox$/);
+    await p.tap(/^Send The Lonely Book to TorBox$/);
+    await p.offers(/^Sent The Lonely Book to TorBox$/);
+  },
   'settings, advanced and backups': async (p) => {
     await p.go('');
     await p.offers(/^The Test Book/);

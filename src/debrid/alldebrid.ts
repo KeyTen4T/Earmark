@@ -64,7 +64,7 @@ export const alldebrid: DebridService = {
         torrent: {
           name: r.filename || r.hash, hash: String(r.hash ?? '').toLowerCase(), size, created_at: isoFromUnix(r.uploadDate),
           download_state: stateOf(Number(r.statusCode), speed, r.seeders), download_finished: done, download_present: done,
-          progress, download_speed: speed, eta: secondsLeft(size, progress, speed),
+          progress, download_speed: speed, eta: secondsLeft(size, progress, speed), seeds: typeof r.seeders === 'number' ? r.seeders : undefined,
           files: done ? mem.files[`alldebrid:${r.id}`]?.files ?? null : null,
         },
       };

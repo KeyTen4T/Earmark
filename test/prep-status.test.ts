@@ -99,3 +99,15 @@ test('magnetForHash builds a re-add magnet with an encoded display name', () => 
   assert.equal(magnetForHash(h.toUpperCase(), 'Andy Weir - Project Hail Mary'),
     `magnet:?xt=urn:btih:${h}&dn=${encodeURIComponent('Andy Weir - Project Hail Mary')}`);
 });
+
+test('prepStatus says how many are sharing it, where the service gives a count', () => {
+  const text = (over: Partial<TBTorrent>) => prepStatus(t(over), NOW).text;
+  assert.equal(text({ download_state: 'metaDL', seeds: 0 }), 'Looking for the torrent · 0 seeders');
+  assert.match(text({ download_state: 'downloading', seeds: 1 }), /^Downloading · 1 seeder(?: ·|$)/);
+  assert.equal(text({ download_state: 'stalledDL', seeds: 2 }), 'Waiting for data · 2 seeders');
+  assert.equal(text({ download_state: 'stalledDL', seeds: 0 }), 'Nobody is sharing it right now');
+  assert.equal(text({ download_state: 'metaDL', seeds: null as any }), 'Looking for the torrent');
+  const old = new Date(NOW - 3_600_000).toISOString();
+  assert.equal(text({ download_state: 'stalledDL', created_at: old, seeds: 2 }), 'Not moving · 2 seeders');
+  assert.equal(text({ download_state: 'stalledDL', created_at: old, seeds: 0 }), 'Not moving. Nobody seems to be sharing this.');
+});

@@ -391,6 +391,9 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // Shell state changes.
   const openPlayer = useCallback(() => { setPlayerSheet(undefined); setPlayerOpen(true); }, []);
   const doRefresh = useCallback(() => { refresh(); }, [refresh]);
+  // Discover asks what is still in the library. The text keeps the set the same through refreshes that change nothing.
+  const hashText = books.map((b) => b.hash?.toLowerCase()).filter(Boolean).sort().join(' ');
+  const inLibrary = useMemo(() => new Set(hashText.split(' ').filter(Boolean)), [hashText]);
   const goDiscover = useCallback(() => setTab('search'), []);
   const [settingsJump, setSettingsJump] = useState<SettingsJump | null>(null);
   const goSources = useCallback((to: SettingsJump['to'] = 'Sources') => { setSettingsJump({ to }); setTab('sources'); }, []);
@@ -541,7 +544,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
       <TabPane active={tab === 'search'} ready={early > 0}>
-        <DiscoverScreen token={token} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
+        <DiscoverScreen token={token} inLibrary={inLibrary} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
           narrators={narrators} onNarrators={changeNarrators}
           readElsewhere={readElsewhere} onReadElsewhere={setReadElsewhere} openRequest={savedRequest} onRequestClosed={goLibrary} onRequestCleared={clearSavedRequest} />
       </TabPane>

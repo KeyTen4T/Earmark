@@ -80,7 +80,7 @@ export const realdebrid: DebridService = {
         torrent: {
           name: r.filename || r.hash, hash: String(r.hash).toLowerCase(), size, created_at: r.added,
           download_state: stalled ? 'stalled' : STATES[r.status] ?? String(r.status ?? ''), download_finished: done, download_present: done,
-          progress, download_speed: speed, eta: secondsLeft(size, progress, speed),
+          progress, download_speed: speed, eta: secondsLeft(size, progress, speed), seeds: typeof r.seeders === 'number' ? r.seeders : undefined,
           files: done ? mem.files[`realdebrid:${r.id}`]?.files ?? null : null,
         },
       };

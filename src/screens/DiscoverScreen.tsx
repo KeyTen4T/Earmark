@@ -16,13 +16,17 @@ import { usePlayerActions } from '../player/PlayerContext';
 import { saveMeta } from '../storage';
 import { CatalogSearch, type OpenRequest } from './CatalogSearch';
 import { useLayout } from '../layout';
+import { noteListed, sentState, type Sent } from '../added';
+import { seedersText } from '../torbox';
 import type { HistoryItem, KnownBook } from '../recommend';
 import { MarkReadSheet } from '../components/MarkReadSheet';
 import { markedRead, type ReadElsewhere } from '../reading-history';
 
 type AddState = 'adding' | 'added';
+/** How long a count of seeders is good for. */
+const SWARM_MS = 10 * 60_000;
 
-type Props = { token: string; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: (to?: 'Sources' | 'Connections') => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void; onRequestCleared?: () => void };
+type Props = { token: string; inLibrary: Set<string>; history: HistoryItem[]; known: KnownBook[]; scrapers: ScraperDef[]; bottomPad: number; active: boolean; onAdded: (hash?: string) => void; goSources: (to?: 'Sources' | 'Connections') => void; narrators: string[]; onNarrators: (list: string[]) => void; readElsewhere: ReadElsewhere[]; onReadElsewhere: (list: ReadElsewhere[]) => void; openRequest: OpenRequest; onRequestClosed: () => void; onRequestCleared?: () => void };
 type Mode = 'catalog' | 'sources';
 
 /** Discover has two searches: the general audiobook catalogue, and the user's own sources (which can add to TorBox). */
@@ -58,7 +62,7 @@ function DiscoverScreenView(props: Props) {
 /** Drawn again only when something it was given changes. */
 export const DiscoverScreen = React.memo(DiscoverScreenView);
 
-function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, narrators, onNarrators, modeToggle, seed, readElsewhere, onReadElsewhere }: Props & {
+function SourceSearch({ token, inLibrary, scrapers, bottomPad, active, onAdded, goSources, narrators, onNarrators, modeToggle, seed, readElsewhere, onReadElsewhere }: Props & {
   modeToggle: React.ReactNode; seed: { q: string; n: number } | null; // seed: a search handed over from the catalogue
 }) {
   const insets = useSafeAreaInsets();
@@ -69,7 +73,11 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   const [source, setSource] = useState<string | null>(null);
   const [castOnly, setCastOnly] = useState(false);
   const [cached, setCached] = useState<Set<string>>(new Set());
-  const [adding, setAdding] = useState<Record<string, AddState>>({});
+  const [sent, setAdding] = useState<Record<string, Sent>>({});
+  useEffect(() => setAdding((a) => noteListed(a, inLibrary)), [sent, inLibrary]);
+  const addState = (id: string) => sentState(sent[id], inLibrary);
+  const [asking, setAsking] = useState<Record<string, 'checking' | 'unknown'>>({}); // seeders, by result
+  const swarms = useRef(new Map<string, { at: number; done: boolean; answer: Promise<number> }>());
   const [detailId, setDetailId] = useState<string | null>(null);
   const [markOpen, setMarkOpen] = useState(false);
   const [searched, setSearched] = useState('');
@@ -140,9 +148,11 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   // A tapped result with a detail page fills in its narrator once. Only the tapped row is touched, so a
   // late answer can't overwrite the sheet when it has moved on to another result.
   useEffect(() => {
-    if (!detail || detail.narrator || fetchedDetails.current.has(detail.id)) return;
+    if (!detail || fetchedDetails.current.has(detail.id)) return;
     const def = scrapers.find((s) => s.id === detail.scraperId);
-    if (!def?.detail?.fields.narrator) return;
+    // The page is also where some sources give the hash, which asking for seeders needs.
+    const known = detail.magnet || detail.infoHash || detail.torrentUrl;
+    if (!def?.detail || (known && (detail.narrator || !def.detail.fields.narrator))) return;
     const id = detail.id;
     const my = run.current;
     fetchedDetails.current.add(id);
@@ -156,6 +166,37 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       })
       .catch(() => {}); // an unreachable source just leaves the row as it was
   }, [detailId]);
+
+  /** How many are sharing a torrent. Slow to answer, so one answer serves both the sheet and the add button. */
+  const seedersOf = (hash: string, magnet: string) => {
+    const had = swarms.current.get(hash);
+    if (had && Date.now() - had.at < SWARM_MS) return had;
+    const ask = { at: Date.now(), done: false, answer: torrentHealth(token, magnet).then((h) => h?.seeds ?? 0) };
+    swarms.current.set(hash, ask);
+    ask.answer.then(() => { ask.done = true; }, () => { if (swarms.current.get(hash) === ask) swarms.current.delete(hash); });
+    return ask;
+  };
+
+  // An opened result whose source gives no seeders is looked up, unless the service has it already.
+  useEffect(() => {
+    if (!detail || detail.seeders || !canCheckSeeders(token) || addState(detail.id)) return;
+    const { id } = detail;
+    const magnet = detail.magnet ?? magnetFor(detail.infoHash, detail.title);
+    const hash = detail.infoHash ?? (magnet ? hashFromMagnet(magnet) : null);
+    if (!magnet || !hash || cached.has(hash)) return;
+    void (async () => {
+      setAsking((a) => ({ ...a, [id]: 'checking' }));
+      let left: 'unknown' | undefined;
+      try {
+        if ((await checkCached(token, [hash])).has(hash)) setCached((prev) => new Set([...prev, hash]));
+        else {
+          const seeds = await seedersOf(hash, magnet).answer;
+          setResults((prev) => prev.map((r) => (r.id === id ? { ...r, seeders: String(seeds) } : r)));
+        }
+      } catch { left = 'unknown'; }
+      setAsking((a) => { const n = { ...a }; if (left) n[id] = left; else delete n[id]; return n; });
+    })();
+  }, [detail?.id, detail?.magnet, detail?.infoHash]);
 
   const startPreview = (r: SearchResult) => {
     const magnet = r.magnet ?? magnetFor(r.infoHash, r.title);
@@ -172,13 +213,13 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
   };
 
   const add = async (r: SearchResult) => {
-    if (adding[r.id]) return;
+    if (addState(r.id)) return;
     // A preview may already have added the torrent: keep it rather than adding a second copy.
     const handoff = preview.keep(r.id);
     setAdding((a) => ({ ...a, [r.id]: 'adding' }));
     try {
       if (handoff) {
-        setAdding((a) => ({ ...a, [r.id]: 'added' }));
+        setAdding((a) => ({ ...a, [r.id]: { hash: handoff.hash, seen: false } }));
         haptic('bump');
         if (handoff.hash) await saveMeta(handoff.hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover, detailsSource: 'discover' });
         toast(`Added “${r.title}” · ready now`);
@@ -193,11 +234,12 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
       let status = 'ready now';
       if (!isCached && !canCheckSeeders(token)) status = 'it joins the library when it’s ready';
       else if (!isCached) {
-        toast(`Not cached on ${debridName()}. Checking that it’s being seeded, which can take half a minute…`);
-        let health: { seeds: number; peers: number } | null = null;
+        const ask = seedersOf(known ?? magnet, magnet);
+        if (!ask.done) toast(`Not cached on ${debridName()}. Checking that it’s being seeded, which can take half a minute…`);
+        let seeds = 0;
         let failed = false;
-        try { health = await torrentHealth(token, magnet); } catch { failed = true; }
-        if (failed || !health?.seeds) {
+        try { seeds = await ask.answer; } catch { failed = true; }
+        if (failed || !seeds) {
           // A failed check is unknown, not empty: TorBox simply didn't answer.
           const noSeeders = !failed;
           const title = noSeeders ? 'Nobody seems to be seeding this' : 'Couldn’t check for seeders';
@@ -212,12 +254,12 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
             { cancelable: true, onDismiss: () => done(false) }));
           if (!go) { setAdding((a) => { const n = { ...a }; delete n[r.id]; return n; }); return; }
           status = noSeeders ? 'no seeders found' : 'seeders not checked';
-        } else status = `downloading from ${health.seeds} seeder${health.seeds === 1 ? '' : 's'}`;
+        } else status = `downloading from ${seedersText(seeds)}`;
       }
       const res = await addMagnet(token, magnet, r.title);
       const hash = res?.hash ?? known;
       if (hash) await saveMeta(hash, { title: r.title, author: r.author, narrator: r.narrator, cover: r.cover, detailsSource: 'discover' });
-      setAdding((a) => ({ ...a, [r.id]: 'added' }));
+      setAdding((a) => ({ ...a, [r.id]: { hash: hash ?? undefined, seen: false } }));
       haptic('bump');
       if (res?.queued_id && !res.torrent_id) toast(`“${r.title}” is queued on ${debridName()}: your download slots are full. It joins the library when it starts.`);
       else toast(`Added “${r.title}” · ${status}`);
@@ -311,7 +353,7 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
         }
         renderItem={({ item: r, index }) => (
           <FadeIn index={index} style={listCols > 1 ? { flex: 1 } : undefined}>
-            <ResultRow r={r} cached={!!r.infoHash && cached.has(r.infoHash)} favourite={resultFavourites(r.narrator, narrators).length > 0} state={adding[r.id]} onAdd={() => add(r)} onPress={() => { preview.stop(); setMarkOpen(false); setDetailId(r.id); }} />
+            <ResultRow r={r} cached={!!r.infoHash && cached.has(r.infoHash)} favourite={resultFavourites(r.narrator, narrators).length > 0} state={addState(r.id)} onAdd={() => add(r)} onPress={() => { preview.stop(); setMarkOpen(false); setDetailId(r.id); }} />
           </FadeIn>
         )}
       />
@@ -343,13 +385,14 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
               <Meta icon="pricetag-outline" text={`${detail.icon ?? ''} ${detail.scraperName}`.trim()} />
               {detail.size ? <Meta icon="server-outline" text={detail.size} /> : null}
               {detail.duration ? <Meta icon="time-outline" text={detail.duration} /> : null}
-              {seedText(detail, 'seeders') ? <Meta icon="people-outline" text={seedText(detail, 'seeders')} /> : null}
+              {seedText(detail) ? <Meta icon="people-outline" text={seedText(detail)} />
+                : asking[detail.id] ? <Meta icon="people-outline" text={asking[detail.id] === 'checking' ? 'Checking seeders…' : 'Seeders unknown'} /> : null}
               {isFullCast(detail) ? <Meta icon="people-circle-outline" text="Full cast" /> : null}
               {detail.infoHash && cached.has(detail.infoHash) ? <Meta icon="flash" text={`Cached on ${debridName()}`} accent /> : null}
             </View>
-            <Button label={adding[detail.id] === 'added' ? 'Added to library' : `Send to ${debridName()}`}
-              icon={adding[detail.id] === 'added' ? 'checkmark' : 'cloud-download-outline'}
-              loading={adding[detail.id] === 'adding'} disabled={adding[detail.id] === 'added'} onPress={() => add(detail)} />
+            <Button label={addState(detail.id) === 'added' ? 'Added to library' : `Send to ${debridName()}`}
+              icon={addState(detail.id) === 'added' ? 'checkmark' : 'cloud-download-outline'}
+              loading={addState(detail.id) === 'adding'} disabled={addState(detail.id) === 'added'} onPress={() => add(detail)} />
             {previewState.phase === 'preparing' ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2 }}>
                 <ActivityIndicator color={C.accent} />
@@ -386,9 +429,9 @@ function SourceSearch({ token, scrapers, bottomPad, active, onAdded, goSources, 
 }
 
 // "0 seeds" only means something for a real swarm; archive.org-style results have no count at all.
-function seedText(r: SearchResult, word: string) {
+function seedText(r: SearchResult) {
   if (!r.seeders || (Number(r.seeders) === 0 && !r.magnet && !r.infoHash)) return '';
-  return `${r.seeders} ${word}`;
+  return seedersText(r.seeders) || `${r.seeders} seeders`;
 }
 
 function Meta({ icon, text, accent }: { icon: any; text: string; accent?: boolean }) {
@@ -401,7 +444,7 @@ function Meta({ icon, text, accent }: { icon: any; text: string; accent?: boolea
 }
 
 function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchResult; cached: boolean; favourite?: boolean; state?: AddState; onAdd: () => void; onPress: () => void }) {
-  const bits = [r.size, r.duration, seedText(r, 'seeds')].filter(Boolean).join('  ·  ');
+  const bits = [r.size, r.duration, seedText(r)].filter(Boolean).join('  ·  ');
   const byline = [r.author, r.narrator ? `read by ${r.narrator}` : ''].filter(Boolean).join('  ·  ');
   return (
     <Tap onPress={onPress} scaleTo={0.98} hoverStyle={{ backgroundColor: C.hover }} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10 }}>

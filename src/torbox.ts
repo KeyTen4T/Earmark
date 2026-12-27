@@ -21,6 +21,8 @@ export type TBTorrent = {
   progress: number;
   download_speed?: number;
   eta?: number;
+  /** How many are sharing it, where the service says. */
+  seeds?: number;
   files: TBFile[] | null;
 };
 
@@ -62,6 +64,12 @@ function etaText(eta: number): string {
 // TorBox reports a 100-day eta for a torrent it hasn't found yet; anything this far out is noise.
 const ETA_MAX = 30 * 24 * 3600;
 
+/** "3 seeders", or nothing for a count nobody gave. */
+export const seedersText = (n: unknown): string => {
+  const count = n == null || n === '' ? NaN : Number(n);
+  return Number.isFinite(count) ? `${count} seeder${count === 1 ? '' : 's'}` : '';
+};
+
 /**
  * Plain-language status for a torrent in the "Preparing in TorBox" list, plus whether it has
  * stopped making progress. Unknown states pass through with their first letter capitalised.
@@ -73,18 +81,22 @@ export function prepStatus(t: TBTorrent, now: number): { text: string; notMoving
   // One that is waiting its turn or was paused is not moving for a reason, so it isn't called dead.
   const waiting = !state || /^(?:queued|paused)/i.test(state);
   const notMoving = stale && !waiting && ((t.progress ?? 0) === 0 || /^stalled/i.test(state));
-  if (notMoving) return { text: 'Not moving. Nobody seems to be sharing this.', notMoving: true };
+  const seeders = seedersText(t.seeds);
+  if (notMoving) return { text: t.seeds ? `Not moving · ${seeders}` : 'Not moving. Nobody seems to be sharing this.', notMoving: true };
 
   const key = state.toLowerCase();
   const mapped = PREP_STATES.find(([prefix]) => key.startsWith(prefix))?.[1];
   if (mapped === 'downloading') {
     const bits = ['Downloading'];
+    if (seeders) bits.push(seeders);
     if (t.download_speed && t.download_speed > 0) bits.push(`${formatBytes(t.download_speed)}/s`);
     if (t.eta && t.eta > 0 && t.eta < ETA_MAX) bits.push(etaText(t.eta));
     return { text: bits.join(' · '), notMoving: false };
   }
   if (mapped === 'paused') return { text: `Paused in ${debridName()}`, notMoving: false };
   if (mapped === 'queue' || !state) return { text: `Waiting in ${debridName()}'s queue`, notMoving: false };
+  if (/^stalled/.test(key) && t.seeds) return { text: `Waiting for data · ${seeders}`, notMoving: false };
+  if (seeders && mapped === 'Looking for the torrent') return { text: `${mapped} · ${seeders}`, notMoving: false };
   const text = mapped ?? state.charAt(0).toUpperCase() + state.slice(1);
   return { text, notMoving: false };
 }

@@ -33,7 +33,8 @@ const torrent = {
 };
 
 /** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
- *  with a page turned on a Kindle a moment ago, `?build` can build a read-along from an EPUB that is a direct download. */
+ *  with a page turned on a Kindle a moment ago, `?build` can build a read-along from an EPUB that is a direct download,
+ *  `?sources` finds one book nobody is sharing. */
 function setUp(torrent, record) {
   const real = window.fetch.bind(window), q = new URLSearchParams(location.search);
   const put = (k, on, v) => (on ? localStorage.setItem(k, v) : localStorage.removeItem(k));
@@ -69,12 +70,25 @@ function setUp(torrent, record) {
       }),
     });
   }
-  let web = [];
+  let web = [], sent = [];
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   window.fetch = async (u, init) => {
     u = String(u?.url ?? u);
-    if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent] });
+    if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent, ...sent] });
     if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
+    if (q.has('sources')) {
+      const page = (body) => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (/^https:\/\/audiobookbay\.lu\/page\//.test(u)) return page(`<div class="post"><div class="postTitle"><h2><a href="/abss/lonely/" rel="bookmark">The Lonely Book - Nobody</a></h2></div><div class='postMeta'></div></div>`);
+      if (u === 'https://audiobookbay.lu/abss/lonely/') return page(`<table><tr><td>Info Hash:</td>\n<td>${'f'.repeat(40)}</td></tr></table>`);
+      if (u.includes('/torrents/checkcached')) return json({ success: true, data: {} });
+      if (u.includes('/torrents/torrentinfo')) { window.__lookups = (window.__lookups ?? 0) + 1; return json({ success: true, data: { seeds: 0, peers: 0 } }); }
+      if (u.includes('/torrents/createtorrent')) {
+        sent = [{ id: 8, hash: 'f'.repeat(40), name: 'The Lonely Book', size: 1, created_at: new Date().toISOString(), download_finished: false, download_present: false,
+          download_state: 'metaDL', progress: 0, seeds: 0, peers: 0, files: null }];
+        return json({ success: true, data: { torrent_id: 8, hash: 'f'.repeat(40) } });
+      }
+      if (u.includes('/torrents/controltorrent')) { sent = []; return json({ success: true, data: null }); }
+    }
     if (q.has('build')) {
       if (u.startsWith('https://epubs.example/search')) {
         return json({ results: [
