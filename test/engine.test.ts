@@ -474,3 +474,4 @@ import './speed.test.ts';
 import './auto-backup.test.ts';
 // The sync itself, between made-up devices.
 import './sync-devices.test.ts';
+import './kindle.test.ts';

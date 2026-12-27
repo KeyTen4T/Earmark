@@ -22,6 +22,7 @@ import {
 } from '../storage';
 import { loadHcLinks, applyRemoteHcLinks, type HcLink } from '../hardcover';
 import { withRetries } from '../retry';
+import { readReader, applyReader, writeReader, type ReaderFiles } from '../kindle';
 import { stripPartial } from '../readalong/anchors';
 import type { ReadElsewhere } from '../reading-history';
 import type { Clip } from '../clips';
@@ -57,6 +58,7 @@ export function subscribeSyncStatus(fn: (s: SyncStatus) => void): () => void {
 let token: string | null = null;
 let idToHash = new Map<number, string>();
 let hashToId = new Map<string, number>();
+let hashToBook = new Map<string, TBTorrent>();
 let libraryKnown = false;
 let running = false;
 let queued = false;
@@ -72,6 +74,8 @@ let seen: { token: string; id: string; etag: string; doc: SyncDoc } | null = nul
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let initPromise: Promise<void> | null = null;
 let listening = false;
+// The last save was a pause or the like: an e-reader may be opened next, so it is told the place at once.
+let paused = false;
 
 /** Reads the stored token and starts listening for local edits. Safe to call repeatedly. Rejects when it can't be read. */
 export function initSync(): Promise<void> {
@@ -100,6 +104,7 @@ export function setSyncLibrary(books: TBTorrent[], known = true): void {
   }
   idToHash = idTo;
   hashToId = hashTo;
+  hashToBook = new Map(books.filter((b) => b.hash).map((b) => [b.hash.toLowerCase(), b]));
   libraryKnown ||= known;
 }
 
@@ -122,6 +127,7 @@ export function scheduleSync(): void {
  */
 export function syncAfterProgress(force: boolean, atRest = true): void {
   if (!token) return;
+  if (force) paused = true;
   if (force || Date.now() - lastAttempt > 60_000) void syncNow({ light: lightEnough(atRest, wholeAt, Date.now()) });
 }
 
@@ -272,6 +278,7 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
       await saveGistId(id);
     }
 
+    const reader: Promise<ReaderFiles | null> = readReader(t); // never fails: without an answer the cycle goes on as if there were none
     // Both at once. A failure of the small file is looked at once the document has been dealt with.
     const known = await loadPlacesGist();
     const ask = (g: PlacesGist) => readPlaces(t, g, signal).then((read) => ({ read, error: null }), (error: unknown) => ({ read: null, error }));
@@ -300,6 +307,10 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
 
     let merged = mergeDocs(local, remote);
     if (small?.read?.places) merged = { ...merged, progress: mergePlaces(merged.progress, small.read.places) };
+    // A page turned on an e-reader later than the last listening counts as one more device's place.
+    const answer = await reader;
+    merged = await applyReader(merged, answer, hashToBook);
+    if (over()) return nothing;
     let gist = small ? agreed : null;
     if (!gist) {
       const value = await createFiles(t, 'Earmark places', { [PLACES_FILE]: placesText(merged.progress) }, signal).catch(() => null);
@@ -319,6 +330,7 @@ async function runCycle(timeoutMs?: number, onRead?: () => void): Promise<{ tooN
       const etag = await writeGist(t, id, JSON.stringify(merged), signal);
       if (!over()) seen = { token: t, id, etag, doc: merged };
     }
+    if (!over() && answer) { void writeReader(t, merged, answer, hashToBook, paused); paused = false; }
     if (small?.error) { if (changed) emitSyncApplied(); throw small.error; }
     return { tooNew: false, changed };
   } finally {

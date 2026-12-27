@@ -11,7 +11,7 @@ import { utf8 } from '../scrapers/bencode';
 const BLOCK_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li', 'div']);
 
 /** Minimal structural view of a domhandler node; keeps us off its version-specific exports. */
-type DomNode = {
+export type DomNode = {
   type: string;
   name?: string;
   data?: string;
@@ -19,7 +19,7 @@ type DomNode = {
   attribs?: Record<string, string>;
 };
 
-const isElement = (n: DomNode) => n.type === 'tag' || n.type === 'script' || n.type === 'style';
+export const isElement = (n: DomNode) => n.type === 'tag' || n.type === 'script' || n.type === 'style';
 
 // --------------------------------------------------------------------------------------
 // Small posix + url helpers (Python's posixpath / urllib.parse, without node:path / node:url)
@@ -151,15 +151,20 @@ function paragraphText(el: DomNode): string {
   return stringNodes(el, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** The element's text when it is one of the book's paragraphs, else ''. */
+export function blockText(el: DomNode): string {
+  if (!BLOCK_TAGS.has(el.name ?? '')) return '';
+  // If this node contains another block, that inner block carries the text.
+  if (hasBlockDescendant(el)) return '';
+  // Only treat a div as a paragraph when it has direct text.
+  if (el.name === 'div' && !hasDirectText(el)) return '';
+  return paragraphText(el);
+}
+
 function extractBlocks(root: DomNode): string[] {
   const out: string[] = [];
   for (const el of elements(root)) {
-    if (!BLOCK_TAGS.has(el.name ?? '')) continue;
-    // If this node contains another block, that inner block carries the text.
-    if (hasBlockDescendant(el)) continue;
-    // Only treat a div as a paragraph when it has direct text.
-    if (el.name === 'div' && !hasDirectText(el)) continue;
-    const text = paragraphText(el);
+    const text = blockText(el);
     if (text) out.push(text);
   }
   return out;
@@ -175,8 +180,8 @@ const SKIP_EXT = /\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|tiff?|avif|heic|heif|ico
 /** Parses an EPUB's spine into reading-order paragraphs. Mirrors `readalong.parse_epub`. */
 export const parseEpub = (bytes: Uint8Array): { title: string; paragraphs: string[] } => atOnce(epubSteps(bytes));
 
-/** The same in steps, for `inSlices`. */
-export function* epubSteps(bytes: Uint8Array): Generator<void, { title: string; paragraphs: string[] }> {
+/** The same in steps, for `inSlices`. `onFile` also gets each file of the book: its paragraphs and its source. */
+export function* epubSteps(bytes: Uint8Array, onFile?: (paragraphs: string[], html: string) => void): Generator<void, { title: string; paragraphs: string[] }> {
   let unpacked = 0;
   // fflate decompresses each kept deflated entry into a fixed buffer of its declared size (never
   // grown), and a stored entry's size is its compressed size, so this total bounds memory.
@@ -252,9 +257,12 @@ export function* epubSteps(bytes: Uint8Array): Generator<void, { title: string; 
     const files = unpack(new Set(batch.map((e) => e.name)));
     yield;
     for (const { name } of batch) {
-      const soup = parseDocument(utf8(files[name])) as unknown as DomNode;
+      const html = utf8(files[name]);
+      const soup = parseDocument(html) as unknown as DomNode;
       yield;
-      for (const text of extractBlocks(soup)) paragraphs.push(text);
+      const found = extractBlocks(soup);
+      for (const text of found) paragraphs.push(text);
+      onFile?.(found, html);
       yield;
     }
   }

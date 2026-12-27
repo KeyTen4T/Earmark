@@ -18,9 +18,17 @@ in the private `KeyTen4T/Earmark-private`.
     minutes; it is fetched only when its ETag changed. Measured with 5 made-up read-alongs, before compression: 98 to 9 MB an hour; with 12, 235 to 21.
   - Versions up to 1.3.54 never see the small file: they get a place at the pause, not each minute. A next step, once every device has this: read-alongs in a gist of their own.
   - The sync itself has tests now, between made-up devices (`test/sync-devices.test.ts`); `EARMARK_OLD=<src of an old version>` adds one that runs that version.
-  - Merging `kindle-sync`: tried, all checks pass. Keep one copy of `createFiles`/`readFiles`/`writeFile`; in `runCycle`, `applyReader` goes after the small file's places
-    are merged in and before a small file is made, `writeReader` after the document is written.
+  - With Kindle sync: the reader's page comes in after the small file's places and before a small file is made or written, so it reaches other devices with both.
+    While a book plays the reader is told its place only with the whole document, so every 15 minutes at most.
   - Books in other scripts all had the shelf id `em:|` and replaced each other; "Play from the beginning" offers the way back; failed saves say so.
+- **Not released: a Kindle and the audiobook at one place** (26 Dec). A KOReader plugin and `src/kindle/`, for books with a read-along.
+  - The app turns a spot in the audio into the paragraph's path in the EPUB as KOReader writes it, and back. The plugin checks a number for the text there,
+    jumps, and sends the page it is left at. It recognises the book by five paragraphs, and allows for files being counted up to three apart.
+  - A gist of its own, with one file per writer. The page counts as another device's progress, by its time on GitHub's clock (a Kindle's is often wrong).
+  - Tried in KOReader 2026.07.1 for Linux: every paragraph of both read-along books and of 29 of 31 other EPUBs is where the app says; the other two never close
+    their paragraphs. It showed that KOReader takes `<a/>` as closed (the app now reads files so for the paths, `placeSteps`), and that `PageUpdate` comes before
+    `getLastProgress` knows the new place.
+  - Not built: highlighting along with the audio. It needs a live link between phone and Kindle.
 - **1.3.54: simpler, safer, better checked, and Linux phones** (26 Dec), after a critical review the user asked for.
   - "Ask the book" is the one page for the AI: a question, "Previously on…", "The story so far" and "Quiz me" (was "Catch me up"). It and the quizzes
     are only offered with an AI key (`src/use-ai-key.ts`), which now sits under Settings → Connections → AI features.

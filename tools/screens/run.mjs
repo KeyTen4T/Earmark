@@ -167,6 +167,27 @@ const checks = {
     await p.sees(/Paragraph 3 says that Maria/);
     await p.picture('read-along');
   },
+  'going on from a Kindle, and telling it': async (p) => {
+    await p.go('?kindle');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    const told = () => p.run(`JSON.parse(__gists.kindle['earmark-to-reader.json'].content).books['${'a'.repeat(40)}'] ?? null`);
+    for (const end = Date.now() + 9000; !((await clock(p)) > 380) && Date.now() < end;) await wait(200);
+    const at = await clock(p); // paragraph 100 is read out at 6:40
+    no(at >= 380 && at <= 412, `it plays at ${at} s, not where the Kindle was`);
+    for (let i = 0; i < 2; i++) await p.tap(/^Skip forward 30/);
+    await p.tap(/^Pause$/);
+    for (const end = Date.now() + 9000; !(await told()) && Date.now() < end;) await wait(200);
+    const book = await told(), para = +/^\/body\/DocFragment\[1\]\/body\/p\[(\d+)\]$/.exec(book?.xp ?? '')?.[1];
+    no(para >= 111 && para <= 122 && book.probes.length === 5, `the Kindle was told ${JSON.stringify(book)}`);
+    no(!(await p.run(`__gists.kindle['earmark-from-reader.json'].content`)).includes('probes'), 'the Kindle’s own file was changed');
+    await p.go('?kindle');
+    await p.tap(/^Settings$/);
+    await p.tap(/advanced settings/);
+    await p.tap(/Kindle with KOReader/);
+    await p.offers(/^Turn off on this device$/);
+    await p.picture('kindle');
+  },
   'discover without a connection': async (p) => {
     await p.go('');
     await p.tap(/^Discover$/);

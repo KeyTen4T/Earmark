@@ -8,6 +8,7 @@
     "android": "expo run:android",
     "start": "expo start --dev-client",
     "test:screens": "expo export --platform web --output-dir dist && node tools/screens/run.mjs dist",
+    "test:koreader": "python3 tools/koreader/run_lua.py tools/koreader/test.lua",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings --import ./test/register.mjs --test test/engine.test.ts",
     "apk": "npx eas-cli build -p android --profile preview",

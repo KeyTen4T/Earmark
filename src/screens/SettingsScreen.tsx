@@ -19,7 +19,7 @@ import {
   loadReadalongServerUrl, saveReadalongServerUrl, getReadalongServerToken,
   setReadalongServerToken, clearReadalongServer,
   loadEbookSearchUrl, saveEbookSearchUrl,
-  saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere, saveHomePermit } from '../storage';
+  saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere, saveHomePermit, loadKindleGist } from '../storage';
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
@@ -28,7 +28,8 @@ import { isHttpUrl } from '../readalong/ebookSearch';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
 import { planReadingImport, type ImportPlan, type LibraryBook, type ReadElsewhere } from '../reading-history';
-import { getSyncStatus, subscribeSyncStatus, onSyncApplied, connectSync, disconnectSync, syncNow, type SyncStatus } from '../sync';
+import { getSyncStatus, subscribeSyncStatus, onSyncApplied, connectSync, disconnectSync, getSyncToken, syncNow, type SyncStatus } from '../sync';
+import { connectReader, disconnectReader } from '../kindle';
 import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads, isWifiOnly, setWifiOnly } from '../downloads';
 import { formatBytes } from '../scrapers/template';
 import type { Downloads } from '../downloads/state';
@@ -95,6 +96,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   const [aiOpen, setAiOpen] = useState(false);
   const [aiProvider, setAiProvider] = useState<AiProvider | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [kindleOpen, setKindleOpen] = useState(false);
+  const [kindleOn, setKindleOn] = useState(false);
+  const reloadKindle = useCallback(() => { void loadKindleGist().then((id) => setKindleOn(!!id)); }, []);
+  useEffect(reloadKindle, [reloadKindle]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => getSyncStatus());
   useEffect(() => subscribeSyncStatus(setSyncStatus), []);
   const [importData, setImportData] = useState<ImportFile | null>(null);
@@ -521,10 +526,15 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               : raServer?.url ? 'Add the token to finish setup'
               : 'Not set — books build on the computer'}
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row last onPress={() => setEbookOpen(true)}
+          <Row onPress={() => setEbookOpen(true)}
             left={<Badge icon="search" color="#E08D3C" />}
             title="EPUB search address"
             sub={ebookUrl ? 'Set — searches this address for EPUBs' : 'Not set — read-alongs can’t search for EPUBs'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row last onPress={() => setKindleOpen(true)}
+            left={<Badge icon="tablet-portrait-outline" color="#E08D3C" />}
+            title="Kindle with KOReader"
+            sub={kindleOn ? 'On — reading and listening share one place' : 'Off — read on from where you stopped listening'}
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
@@ -584,6 +594,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <HardcoverSheet visible={hcOpen} onClose={() => setHcOpen(false)} user={hcUser} onUser={setHcUser} />
       <ReadingHistorySheet visible={historyOpen} onClose={() => setHistoryOpen(false)}
         library={library} onReadElsewhere={onReadElsewhere} onImported={onImported} />
+      <KindleSheet visible={kindleOpen} onClose={() => setKindleOpen(false)} on={kindleOn} syncing={syncStatus.connected} onChanged={reloadKindle} />
       <SyncSheet visible={syncOpen} onClose={() => setSyncOpen(false)} status={syncStatus} />
       <ReadalongServerSheet visible={raOpen} onClose={() => setRaOpen(false)} onChanged={reloadRaServer} />
       <EbookSearchSheet visible={ebookOpen} onClose={() => setEbookOpen(false)} onChanged={reloadEbookUrl} />
@@ -792,6 +803,32 @@ function ReadingHistorySheet({ visible, onClose, library, onReadElsewhere, onImp
           </>
         )}
         {error ? <Text style={[T.small, { color: C.danger }]}>{error}</Text> : null}
+      </View>
+    </Sheet>
+  );
+}
+
+function KindleSheet({ visible, onClose, on, syncing, onChanged }: { visible: boolean; onClose: () => void; on: boolean; syncing: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const turn = async () => {
+    const token = getSyncToken();
+    if (!on && !token) return;
+    setBusy(true);
+    try {
+      if (on) await disconnectReader(); else await connectReader(token!);
+      onChanged();
+      toast(on ? 'Turned off on this device' : 'Turned on');
+      if (!on) void syncNow();
+    } catch (e: any) { toast(e?.message ?? 'Could not reach GitHub', 'err'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Kindle with KOReader">
+      <View style={{ paddingHorizontal: 20, gap: 12 }}>
+        <Text style={T.body}>Stop listening, open the book on a jailbroken Kindle, and it is at the same paragraph. Read on, and the audiobook continues from there.</Text>
+        <Text style={T.small}>It works for books with a finished read-along, and the Kindle needs the same EPUB. Install Earmark’s plugin in KOReader first: the steps are in KINDLE.md on Earmark’s GitHub page. Turn this on on every device you listen on.</Text>
+        {!on && !syncing ? <Text style={[T.body, { color: C.danger }]}>Connect Sync first, under Connections.</Text> : null}
+        <Button kind={on ? 'danger' : undefined} icon={on ? 'unlink-outline' : 'link'} label={on ? 'Turn off on this device' : 'Turn on'} loading={busy} disabled={!on && !syncing} onPress={turn} />
       </View>
     </Sheet>
   );

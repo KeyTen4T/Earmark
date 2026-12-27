@@ -228,6 +228,13 @@ async function savedEpub(audioHash: string): Promise<{ bytes: Uint8Array; source
   return { bytes: await file.bytes(), source: note.exists ? (await note.text()).trim() : null };
 }
 
+/** The EPUB behind `loadParagraphs`, once that has put it on this device. */
+export async function loadedEpub(audioHash: string): Promise<Uint8Array | null> {
+  const { Platform } = await import('react-native');
+  if (Platform.OS === 'android') return (await savedEpub(audioHash))?.bytes ?? null;
+  return (await readalongBridge()?.readEpub(audioHash)) ?? null;
+}
+
 /** The phone's copy of an audiobook's EPUB as a file, when it is known to be this one. */
 export async function savedEpubFile(audioHash: string, hash: string, fileId: number) {
   const { file, note } = await epubFiles(audioHash);

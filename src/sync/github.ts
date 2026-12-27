@@ -30,14 +30,14 @@ export async function verifyToken(token: string, signal?: AbortSignal): Promise<
 }
 
 /** The id of the user's gist that already contains our file, or null. Pages through 100 at a time. */
-export async function findGist(token: string, signal?: AbortSignal): Promise<string | null> {
+export async function findGist(token: string, signal?: AbortSignal, name = SYNC_FILE): Promise<string | null> {
   for (let page = 1; page <= 10; page++) {
     const res = await call(token, `/gists?per_page=100&page=${page}`, {}, signal);
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error('GitHub rejected the token; make sure it has the “gist” scope');
     if (!res.ok) throw new Error(`GitHub error ${res.status}`);
     const list = await res.json() as unknown;
     if (!Array.isArray(list)) break;
-    const hit = (list as any[]).find((g) => g?.files && Object.prototype.hasOwnProperty.call(g.files, SYNC_FILE));
+    const hit = (list as any[]).find((g) => g?.files && Object.prototype.hasOwnProperty.call(g.files, name));
     if (hit) return String(hit.id);
     if (list.length < 100) break;
   }
@@ -87,7 +87,7 @@ export async function writeGist(token: string, id: string, content: string, sign
   return res.headers?.get?.('etag') ?? '';
 }
 
-// ---- Gists of small files, beside the one with the whole document ----
+// ---- A second gist of small files, for an e-reader (src/kindle) ----
 
 export async function createFiles(token: string, description: string, files: Record<string, string>, signal?: AbortSignal): Promise<string> {
   const body = { description, public: false, files: Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) };
