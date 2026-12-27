@@ -37,11 +37,15 @@ export const jobActive = (s: ReadalongJobState): boolean =>
   s.status === 'preparing' || s.status === 'downloading' || s.status === 'building';
 
 let book: string | null = null;
+let title = '';
 /** The hash of the audiobook the current job is for, or null. */
 export const getJobBook = (): string | null => book;
+/** Its title, or ''. */
+export const getJobTitle = (): string => title;
 
-/** Back to idle; a new build passes the audiobook it is for. */
-export const resetJob = (forBook?: string) => {
+/** Back to idle; a new build passes the audiobook it is for, and its title. */
+export const resetJob = (forBook?: string, itsTitle = '') => {
+  title = itsTitle;
   book = forBook?.toLowerCase() ?? null;
   set({ status: 'idle' });
 };

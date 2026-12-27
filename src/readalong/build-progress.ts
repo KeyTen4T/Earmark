@@ -5,12 +5,15 @@
 import { jobActive, type ReadalongJobState } from './job';
 import type { ServerJob } from './server';
 
-/** Map a server job to the shared progress vocabulary. */
-export function serverState(job: ServerJob): ReadalongJobState {
+/** Map a server job to the shared progress vocabulary. `now` is the title of the book being built while this one waits. */
+export function serverState(job: ServerJob, now?: string | null): ReadalongJobState {
   switch (job.status) {
-    case 'queued':
+    case 'queued': {
+      const place = job.position > 1 ? `Queued on the server (position ${job.position})` : 'Queued on the server';
+      return { status: 'preparing', message: now ? `${place}. Now building “${now}”.` : `${place}…` };
+    }
     case 'running':
-      return { status: 'preparing', message: job.position > 1 ? `Queued on the server (position ${job.position})…` : 'Queued on the server…' };
+      return { status: 'preparing', message: 'Starting on the server…' };
     case 'downloading':
       return { status: 'downloading', bytes: job.bytes, total: job.bytesTotal };
     case 'building':

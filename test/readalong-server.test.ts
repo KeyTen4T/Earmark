@@ -6,7 +6,7 @@ import {
   type ServerJob,
 } from '../src/readalong/server';
 import {
-  addPending, clearPending, pendingFor, pendingOutcome, partialShouldFetch, type PendingJobs,
+  addPending, buildingNow, clearPending, pendingFor, pendingOutcome, partialShouldFetch, type PendingJobs,
 } from '../src/readalong/pending';
 import type { ReadalongRecord } from '../src/readalong/anchors';
 import { buildProgress, progressPercent, serverState } from '../src/readalong/build-progress';
@@ -206,6 +206,8 @@ test('the reader shows how far a running build is, and nothing once it ends', ()
   assert.equal(at({ done: 9, total: 8 })?.value, 1);
   assert.equal(at({ status: 'downloading', bytes: 5, bytesTotal: 10 })?.value, 0.5);
   assert.deepEqual(at({ status: 'queued', position: 3 }), { label: 'Queued on the server (position 3)…', value: null });
+  const waiting = validateJob({ id: 'a', status: 'queued', position: 2 });
+  assert.equal(buildProgress(serverState(waiting, 'Dune'))?.label, 'Queued on the server (position 2). Now building “Dune”.');
   for (const status of ['failed', 'cancelled']) assert.equal(at({ status }), null);
   assert.equal(at({ status: 'done', record }), null);
 });
@@ -251,4 +253,21 @@ test('a token goes only to the server it was entered for', () => {
   for (const other of ['', 'https://evil.example', 'http://books.example.org', 'https://books.example.org:8443', 'https://books.example.org@evil.example/',
     'https://evil.example\\@books.example.org', 'https://books.example.org.evil.example']) assert.ok(!sameServer(home, other), other);
   assert.ok(!sameServer('', '')); // no address yet: nothing to match
+});
+
+test('a waiting book finds the one being built among those this device sent', async () => {
+  let all = addPending({}, 'WAIT', 'w', 30, 'Waiting');
+  all = addPending(all, 'late', 'l', 40, 'Later');
+  all = addPending(all, 'done', 'd', 10, 'Done');
+  all = addPending(all, 'BUSY', 'b', 20, 'Dune');
+  assert.equal(all.busy.title, 'Dune');
+  const asked: string[] = [];
+  const status: Record<string, any> = { d: 'done', b: 'building', l: 'queued', w: 'queued' };
+  const ask = async (id: string) => { asked.push(id); return status[id]; };
+  assert.equal(await buildingNow(all, 'w', ask), 'busy');
+  assert.deepEqual(asked, ['d', 'b']); // oldest first, never itself, and no further than needed
+  // One sent by another device, or a server out of reach: nothing to name.
+  status.b = null;
+  assert.equal(await buildingNow(all, 'w', ask), null);
+  for (const s of ['running', 'downloading']) { status.b = s; assert.equal(await buildingNow(all, 'w', ask), 'busy'); }
 });

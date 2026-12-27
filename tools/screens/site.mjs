@@ -34,7 +34,7 @@ const torrent = {
 
 /** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
  *  with a page turned on a Kindle a moment ago, `?build` can build a read-along from an EPUB that is a direct download,
- *  `?sources` finds one book nobody is sharing. */
+ *  `?sources` finds one book nobody is sharing, `?build&queue` builds on a read-along server that is busy with another book. */
 function setUp(torrent, record) {
   const real = window.fetch.bind(window), q = new URLSearchParams(location.search);
   const put = (k, on, v) => (on ? localStorage.setItem(k, v) : localStorage.removeItem(k));
@@ -70,6 +70,10 @@ function setUp(torrent, record) {
       }),
     });
   }
+  put('readalong_server_url', q.has('queue'), '"https://readalong.example"');
+  put('secret:readalong_server_token', q.has('queue'), 'made-up');
+  put('readalong_pending', q.has('queue'), JSON.stringify({ ['9'.repeat(40)]: { jobId: 'old', submittedAt: 1, title: 'The Harbour Book' } }));
+  if (q.has('queue')) window.earmarkDesktop.readalong.status = async () => ({ available: false, python: '', script: '' });
   let web = [], sent = [];
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   window.fetch = async (u, init) => {
@@ -88,6 +92,11 @@ function setUp(torrent, record) {
         return json({ success: true, data: { torrent_id: 8, hash: 'f'.repeat(40) } });
       }
       if (u.includes('/torrents/controltorrent')) { sent = []; return json({ success: true, data: null }); }
+    }
+    if (q.has('queue') && u.startsWith('https://readalong.example/')) {
+      if (init?.method === 'POST') return json({ id: 'new', status: 'queued', position: 2 });
+      if (u.endsWith('/jobs/old')) return json({ id: 'old', status: 'building', position: 1, done: 3, total: 9, partialDone: 0, createdAt: 1, updatedAt: 2 });
+      if (u.endsWith('/jobs/new')) return json({ id: 'new', status: 'queued', position: 2, partialDone: 0, createdAt: 3, updatedAt: 3 });
     }
     if (q.has('build')) {
       if (u.startsWith('https://epubs.example/search')) {

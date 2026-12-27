@@ -12,6 +12,8 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.56** (27 Dec): the entry below.
+- **Not released: a read-along waiting on the server names the book being built** (27 Dec), asked for by the user: "Queued on the server (position 2). Now building “…”."
+  The server doesn't say which that is, so the app asks for its own earlier builds (`titleBuildingNow`); one sent by another device isn't named.
 - **Not released: a very faint tick for each cover that goes by** when a Library shelf or Discover's top ten is swiped (27 Dec), at 0.24 where a tap is 0.59.
   Only under the finger, never in the glide after it (`src/scroll-ticks.ts`), as fast as the covers go by (the user liked the slight hum better than a limit), and nothing on a phone that can't play one that soft.
 - **Not released: gentler vibrations** (27 Dec), asked for by the user. Every tap ran the motor at full strength for 8 or 18 ms.

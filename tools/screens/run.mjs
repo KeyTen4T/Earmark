@@ -187,6 +187,18 @@ const checks = {
     no(/link=https:\/\/www\.books\.example\/1\.epub/.test(await p.run('window.__asked')), 'TorBox was given another link');
     no((await p.run('window.__epubFrom')) === 'https://cdn.example/web_id=7', 'the EPUB did not come from TorBox');
   },
+  'a read-along waiting on the server names the book being built': async (p) => {
+    await p.go('?noread&build&queue');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.tap(/^Build read-along$/);
+    await p.tap(/plain file/);
+    await p.tap(/^Add & build$/);
+    await p.sees(/Queued on the server \(position 2\)\. Now building “The Harbour Book”\./);
+    await p.sees(/starts this one by itself when its turn comes/);
+    await p.picture('read-along-queued');
+  },
   'an EPUB source file: a site searched directly': async (p) => {
     await p.go('?noread&build');
     await p.tap(/^Settings$/);

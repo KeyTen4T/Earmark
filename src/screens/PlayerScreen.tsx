@@ -48,7 +48,7 @@ import type { BookMeta } from '../storage';
 import { effectiveReadalong, type ReadalongRecord } from '../readalong/anchors';
 import { readalongBridge } from '../readalong/desktop';
 import { serverConfigured } from '../readalong/server';
-import { checkPendingForBook, checkPartialForBook } from '../readalong/background';
+import { checkPendingForBook, checkPartialForBook, titleBuildingNow } from '../readalong/background';
 import { onPartial } from '../readalong/partials';
 import { getJobBook, jobActive } from '../readalong/job';
 import { buildProgress, serverState, type BuildProgress } from '../readalong/build-progress';
@@ -359,7 +359,11 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       });
       if (!alive) return;
       lastPartialDone = res.partialDone;
-      if (res.job) keepBuild(buildProgress(serverState(res.job)));
+      if (res.job) {
+        const now = await titleBuildingNow(res.job).catch(() => null);
+        if (!alive) return;
+        keepBuild(buildProgress(serverState(res.job, now)));
+      }
       else if (!res.hadJob) keepBuild(null); // otherwise the server is out of reach: keep the last bar
       if (res.hadJob && !res.running) {
         await checkPendingForBook(hash).catch(() => {});

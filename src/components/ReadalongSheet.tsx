@@ -22,13 +22,13 @@ import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
 import { siteOf, type EbookCandidate } from '../readalong/ebookSearch';
 import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, cancelBuild, submitServerBuild, type EpubFinds } from '../readalong/create';
 import { defaultScope } from '../readalong/scope';
-import { getJob, getJobBook, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
+import { getJob, getJobBook, getJobTitle, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
 import {
   ServerError, serverConfig, getJob as fetchServerJob, getJobPartial, cancelJob, jobRunning, chooseBuildPath,
   type ServerConfig, type ServerJob,
 } from '../readalong/server';
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
-import { pendingError, clearPendingError } from '../readalong/background';
+import { pendingError, clearPendingError, titleBuildingNow } from '../readalong/background';
 import { serverState } from '../readalong/build-progress';
 import { debridId, debridName } from '../debrid';
 
@@ -45,6 +45,7 @@ const downloadLabel = (bytes: number, total: number) =>
 
 /** What to say under a server build: when the text can be read, or why it can't be yet. */
 function serverHint(job: ServerJob): string {
+  if (job.status === 'queued' && job.position > 1) return 'The server builds one book at a time, and starts this one by itself when its turn comes. You can close this.';
   if (job.partialDone > 0) return 'The first part is ready to read. The rest keeps arriving while the server works.';
   if (job.sendsPartials === false) {
     return 'This server runs an older version, so the text only arrives when the whole book is done. Update it to read along sooner.';
@@ -78,6 +79,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   const [server, setServer] = useState<ServerConfig | null | undefined>(undefined);
   const [canSearch, setCanSearch] = useState<boolean | undefined>(undefined); // an EPUB server is switched on
   const [serverJob, setServerJob] = useState<ServerJob | null>(null);
+  const [nowBuilding, setNowBuilding] = useState<string | null>(null); // the book this one waits for on the server
   const [serverError, setServerError] = useState('');
   const [view, setView] = useState<'home' | 'browse' | 'progress'>('home');
   const [scope, setScope] = useState<'all' | 'current'>('all');
@@ -111,6 +113,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setServer(undefined);
     setCanSearch(undefined);
     setServerJob(null);
+    setNowBuilding(null);
     setServerError('');
     setView(jobActive(getJob()) && getJobBook() === book.hash.toLowerCase() ? 'progress' : 'home');
     setReadError('');
@@ -140,6 +143,8 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
         if (!alive) return;
         setServerJob(j);
         setView('progress');
+        const now = await titleBuildingNow(j);
+        if (alive) setNowBuilding(now);
       } catch { /* offline for now; the next check will find it */ }
     })();
 
@@ -197,10 +202,12 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
         setServerJob(j);
         await finishServerJob(j);
         if (!alive || !jobRunning(j.status)) return;
+        const now = await titleBuildingNow(j);
+        if (alive) setNowBuilding(now);
       } catch { /* keep the last state and try again next tick */ }
       if (alive) timer = setTimeout(poll, 5000);
     };
-    timer = setTimeout(poll, 5000);
+    timer = setTimeout(poll, serverJob.createdAt === null ? 0 : 5000); // one just sent: its place in the queue is still to be asked
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [visible, serverJob?.id, serverJob?.status, finishServerJob]);
 
@@ -252,7 +259,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setServerError('');
     try {
       if (path === 'server') {
-        const id = await submitServerBuild(book, fileIds, candidate, startAt());
+        const id = await submitServerBuild(book, fileIds, candidate, title, startAt());
         resetJob();
         setServerJob({
           id, status: 'queued', position: 0, done: 0, total: 0, matched: 0,
@@ -260,13 +267,13 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           createdAt: null, updatedAt: null,
         });
       } else {
-        await runReadalong(book, fileIds, candidate, startAt());
+        await runReadalong(book, fileIds, candidate, title, startAt());
       }
     } catch {
       // The local path records the failure in the shared job; the server path sets its own message.
       if (path === 'server') setServerJob(null);
     }
-  }, [book, fileIds, path, startAt]);
+  }, [book, fileIds, path, startAt, title]);
 
   // Fetch what the running build has so far and open the text with it.
   const [opening, setOpening] = useState(false);
@@ -327,7 +334,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   return (
     <Sheet visible={visible} onClose={onClose} title="Read-along">
       {serverJob ? (
-        <ProgressView state={serverState(serverJob)} hint={readError || serverHint(serverJob)} onCancel={cancelServer}
+        <ProgressView state={serverState(serverJob, nowBuilding)} hint={readError || serverHint(serverJob)} onCancel={cancelServer}
           onRead={jobRunning(serverJob.status) && serverJob.partialDone > 0 ? readNow : undefined} opening={opening}
           onRetry={retry} onClose={onClose} />
       ) : loading ? (
@@ -354,7 +361,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
         )
       ) : jobActive(anyJob) && !mine ? (
         <Notice icon="hourglass-outline" title="Another book is being built"
-          body="Read-alongs are built one at a time. This book can have its turn when that one is done." />
+          body={`${getJobTitle() ? `“${getJobTitle()}” is being built now. ` : ''}Read-alongs are built one at a time. This book can have its turn when that one is done.`} />
       ) : view === 'progress' || jobActive(jobState) ? (
         <ProgressView state={jobState}
           hint={path === 'server' ? 'Uploading to the read-along server…' : undefined}

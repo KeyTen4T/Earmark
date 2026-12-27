@@ -8,12 +8,13 @@
 import type { ReadalongRecord } from './anchors';
 import { jobRunning, type JobStatus, type ServerJob } from './server';
 
-export type PendingJob = { jobId: string; submittedAt: number };
+/** `title` is the audiobook's, to name it while another waits for it. Builds sent by versions up to 1.3.56 have none. */
+export type PendingJob = { jobId: string; submittedAt: number; title?: string };
 export type PendingJobs = Record<string, PendingJob>;
 
 /** Add or replace the pending job for a book. Pure. */
-export function addPending(all: PendingJobs, hash: string, jobId: string, submittedAt = Date.now()): PendingJobs {
-  return { ...all, [hash.toLowerCase()]: { jobId, submittedAt } };
+export function addPending(all: PendingJobs, hash: string, jobId: string, submittedAt = Date.now(), title?: string): PendingJobs {
+  return { ...all, [hash.toLowerCase()]: { jobId, submittedAt, ...(title ? { title } : {}) } };
 }
 
 /** Forget a book's pending job, or only when it is still `jobId`. Returns the same object when there was nothing to clear. Pure. */
@@ -28,6 +29,19 @@ export function clearPending(all: PendingJobs, hash: string, jobId?: string): Pe
 /** The pending job for a book, or null. Pure. */
 export function pendingFor(all: PendingJobs, hash: string): PendingJob | null {
   return all[hash.toLowerCase()] ?? null;
+}
+
+/**
+ * The hash of the book the server is working on while `jobId` waits in its queue, or null when it is none this device sent.
+ * `ask` answers a job's status, or null when it can't be had. The oldest goes first, as on the server, so this mostly asks once. Pure.
+ */
+export async function buildingNow(all: PendingJobs, jobId: string, ask: (jobId: string) => Promise<JobStatus | null>): Promise<string | null> {
+  const others = Object.entries(all).filter(([, j]) => j.jobId !== jobId).sort(([, a], [, b]) => a.submittedAt - b.submittedAt);
+  for (const [hash, j] of others) {
+    const status = await ask(j.jobId);
+    if (status && status !== 'queued' && jobRunning(status)) return hash;
+  }
+  return null;
 }
 
 /** What a job's latest server state means for the device watching it. */

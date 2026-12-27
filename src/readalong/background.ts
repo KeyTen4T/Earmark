@@ -7,8 +7,8 @@
 // pending.ts.
 
 import { getJob, getJobPartial, jobRunning, ServerError, type ServerJob } from './server';
-import { clearPending, pendingFor, pendingOutcome, partialShouldFetch } from './pending';
-import { loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial } from '../storage';
+import { buildingNow, clearPending, pendingFor, pendingOutcome, partialShouldFetch } from './pending';
+import { loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadMeta } from '../storage';
 import type { ReadalongRecord } from './anchors';
 import { notifyPartial } from './partials';
 import { toast } from '../components/ui';
@@ -19,6 +19,27 @@ const lastErrors = new Map<string, string>();
 
 export const pendingError = (hash: string): string => lastErrors.get(hash.toLowerCase()) ?? '';
 export const clearPendingError = (hash: string): void => { lastErrors.delete(hash.toLowerCase()); };
+
+/** Jobs known to have ended, so a waiting book doesn't ask for them (and their whole record) again and again. */
+const ended = new Set<string>();
+
+/** The title of the book the server is building while `job` waits its turn. Null when it isn't waiting, or that book was sent by another device. */
+export async function titleBuildingNow(job: ServerJob): Promise<string | null> {
+  if (job.status !== 'queued') return null;
+  const all = await loadPendingJobs();
+  const hash = await buildingNow(all, job.id, async (id) => {
+    if (ended.has(id)) return null;
+    try {
+      const { status } = await getJob(id);
+      if (!jobRunning(status)) ended.add(id);
+      return status;
+    } catch (e) {
+      if (e instanceof ServerError && e.status === 404) ended.add(id);
+      return null;
+    }
+  });
+  return hash ? all[hash].title ?? (await loadMeta())[hash]?.title ?? null : null;
+}
 
 /** Fetch one pending job, act on how it ended, and forget it when nothing more is coming. */
 async function processOne(hash: string, jobId: string): Promise<void> {

@@ -266,11 +266,12 @@ export async function submitServerBuild(
   book: TBTorrent,
   fileIds: number[],
   candidate: EbookCandidate,
+  title: string,
   start?: { fileId: number; seconds: number },
 ): Promise<string> {
   const run = ++currentRun;
   const check = () => stopIfCancelled(run);
-  job.resetJob(book.hash);
+  job.resetJob(book.hash, title);
   try {
     const { torrent, file } = await ensureEpubInTorbox(candidate, check);
 
@@ -279,7 +280,7 @@ export async function submitServerBuild(
     check();
 
     job.preparing('Reading the EPUB…');
-    const { title, paragraphs } = parseEpub(bytes);
+    const { title: epubTitle, paragraphs } = parseEpub(bytes);
     if (paragraphs.length < MIN_PARAGRAPHS) {
       throw new Error(`That EPUB only has ${paragraphs.length} paragraphs — too little text to align. Try another result.`);
     }
@@ -288,7 +289,7 @@ export async function submitServerBuild(
     const summary = await submitJob({
       audioHash: book.hash,
       fileIds,
-      epub: { hash: torrent.hash.toLowerCase(), fileId: file.id, title },
+      epub: { hash: torrent.hash.toLowerCase(), fileId: file.id, title: epubTitle },
       paragraphs,
       paragraphsSha1: paragraphsSha1(paragraphs),
       ...(start ? { start } : {}),
@@ -298,7 +299,7 @@ export async function submitServerBuild(
       await cancelJob(summary.id).catch(() => {});
       check();
     }
-    await changePendingJobs((all) => addPending(all, book.hash, summary.id));
+    await changePendingJobs((all) => addPending(all, book.hash, summary.id, Date.now(), title));
     return summary.id;
   } catch (e) {
     if (run === currentRun && job.getJob().status !== 'cancelled') job.failed(errorMessage(e));
@@ -314,10 +315,11 @@ export async function runReadalong(
   book: TBTorrent,
   fileIds: number[],
   candidate: EbookCandidate,
+  title: string,
   start?: { fileId: number; seconds: number },
 ): Promise<ReadalongRecord> {
   const run = ++currentRun;
-  job.resetJob(book.hash);
+  job.resetJob(book.hash, title);
   try {
     const check = () => stopIfCancelled(run);
     const { torrent, file } = await ensureEpubInTorbox(candidate, check);
