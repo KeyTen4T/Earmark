@@ -27,6 +27,7 @@ export function QuizSheet(props: { onClose: () => void } & (
   const [target, setTarget] = useState<QuizTarget | null>(null);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [error, setError] = useState('');
+  const [unanswered, setUnanswered] = useState<string[]>([]); // EPUB servers that failed
   const [found, setFound] = useState<EbookCandidate[] | null>(null); // ebook search results
   const [status, setStatus] = useState('');
   const [index, setIndex] = useState(0);
@@ -84,8 +85,10 @@ export function QuizSheet(props: { onClose: () => void } & (
     setError('');
     setPhase('ebooks');
     try {
-      const list = await searchEpubCandidates(t.title, t.author ?? '');
-      if (my === run.current) setFound(list.filter((c) => !severalBooks(c.title, t.title)));
+      const { candidates, failed } = await searchEpubCandidates(t.title, t.author ?? '');
+      if (my !== run.current) return;
+      setUnanswered(failed);
+      setFound(candidates.filter((c) => !severalBooks(c.title, t.title)));
     } catch (e: any) {
       if (my === run.current) setError(e?.message ?? 'Could not search for the ebook.');
     }
@@ -183,6 +186,7 @@ export function QuizSheet(props: { onClose: () => void } & (
               {found.length ? `Pick an ebook with only “${target.title}” in it. A collection would spoil the later books.` : `No ebook found for “${target.title}”.`}
             </Text>
           ) : null}
+          {found && unanswered.length ? <Text style={[T.small, { color: C.danger }]}>No answer from {unanswered.join(', ')}.</Text> : null}
           {found?.map((c, i) => {
             const about = [c.inAccount ? `In your ${debridName()}` : c.cached ? `Ready in ${debridName()}` : c.direct ? `Direct download from ${siteOf(c.direct)}` : c.seeders != null ? `${c.seeders} sharing` : '', c.sizeLabel, c.source].filter(Boolean).join(' · ');
             return (

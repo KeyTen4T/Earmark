@@ -20,6 +20,8 @@ import { bookStore } from './book-store';
 import { parseAutoBackup, type AutoBackup } from './auto-backup';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
+import { dropServer, listServers, parseEbookServers, putServer, serverId, type EbookServer, type EbookServerMap, type EbookServerState } from './readalong/ebook-servers';
+import { mergeStamped } from './sync/merge';
 import { isThemeName, type ThemeName } from './theme';
 import { currentTask, serial } from './write-queue';
 import { forgetDebrid, rememberService, setDebridStore } from './debrid';
@@ -877,6 +879,39 @@ export async function applyRemoteEbookSearch(value: string, updated: number) {
     stamps.ebookSearch = updated;
     await saveStamps(stamps);
   });
+}
+
+// ---- All EPUB servers, of which the address above is the first (src/readalong/ebook-servers.ts) ----
+export const loadEbookServerMap = async () => parseEbookServers(await getJSON<unknown>('ebook_servers', {}));
+export async function loadEbookServers(): Promise<EbookServer[]> {
+  const [first, saved] = await Promise.all([loadEbookSearchUrl(), loadEbookServerMap()]);
+  return listServers({ first, saved });
+}
+/** The servers a search asks: the ones switched on here. */
+export async function loadActiveEbookServers(): Promise<EbookServer[]> {
+  const [all, off] = await Promise.all([loadEbookServers(), loadDisabled()]);
+  return all.filter((s) => !off.includes(serverId(s.url)));
+}
+async function changeEbookServers(change: (s: EbookServerState) => EbookServerState): Promise<EbookServer[]> {
+  return serial(async () => {
+    const was = { first: await loadEbookSearchUrl(), saved: await loadEbookServerMap() };
+    const next = change(was);
+    await setJSON('ebook_servers', next.saved);
+    if (next.first !== was.first) {
+      await setJSON(EBOOK_SEARCH_URL_KEY, next.first);
+      const stamps = await loadStamps();
+      stamps.ebookSearch = Date.now();
+      await saveStamps(stamps);
+    }
+    emitLocalChange();
+    return listServers(next);
+  });
+}
+/** Adds a server, or changes the one at `was`. Both return the list as it is now. */
+export const putEbookServer = (server: EbookServer, was: string | null = null) => changeEbookServers((s) => putServer(s, server, was, Date.now()));
+export const removeEbookServer = (url: string) => changeEbookServers((s) => dropServer(s, url, Date.now()));
+export async function applyRemoteEbookServers(remote: EbookServerMap) {
+  await serial(async () => { await setJSON('ebook_servers', mergeStamped(await loadEbookServerMap(), remote)); });
 }
 
 // ---- Pending server builds, keyed by audiobook hash (device-local, not synced) ----

@@ -187,6 +187,48 @@ const checks = {
     no(/link=https:\/\/www\.books\.example\/1\.epub/.test(await p.run('window.__asked')), 'TorBox was given another link');
     no((await p.run('window.__epubFrom')) === 'https://cdn.example/web_id=7', 'the EPUB did not come from TorBox');
   },
+  'several EPUB servers: added, searched together, switched off': async (p) => {
+    const search = async () => {
+      await p.tap(/^The Test Book, Jane Tester/);
+      await p.offers(/^Pause$/);
+      await p.tap(/^Read along$/);
+      await p.tap(/^Build read-along$/);
+      await p.sees(/3 seeders/);
+    };
+    const settings = async () => {
+      await p.go('?noread&build');
+      await p.tap(/^Settings$/);
+      await p.tap(/advanced settings/);
+      await p.sees(/epubs\.example/);
+    };
+    await settings();
+    await p.tap(/^Add EPUB server$/);
+    // As typed: React only notices a value set through the input's own setter.
+    await p.run(`(()=>{const e=document.querySelector('[aria-label="EPUB server address"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'https://github.com/who/presets/blob/main/ebooks.json'); e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await p.tap(/^Test$/);
+    await p.sees(/It works: 1 EPUB of/);
+    await p.picture('epub-server-add');
+    await p.tap(/^Add$/);
+    await p.sees(/More books/);
+    await p.run(`document.querySelector('[aria-label="Enable More books"]').scrollIntoView({block:'center'})`);
+    await wait(3500); // the toast goes
+    await p.picture('epub-servers');
+    await p.go('?noread&build');
+    await search();
+    await p.sees(/The Test Book from more/);
+    await p.go('?noread&build');
+    await p.run('window.__moreDown = true');
+    await search();
+    await p.sees(/No answer from More books/);
+    await p.picture('epub-server-down');
+    await settings();
+    await p.tap(/^Enable More books$/);
+    await wait(300);
+    await p.go('?noread&build');
+    await search();
+    no(!/from more|No answer/.test(await p.text()), 'a server that is switched off was searched');
+    no((await p.run(`localStorage.getItem('ebook_search_url')`)) === '"https://epubs.example/search"', 'the address older versions use was changed');
+  },
   'going on from a Kindle, and telling it': async (p) => {
     await p.go('?kindle');
     await p.tap(/^The Test Book, Jane Tester/);

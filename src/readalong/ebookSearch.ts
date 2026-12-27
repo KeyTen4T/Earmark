@@ -8,14 +8,14 @@
 
 import { formatBytes } from '../scrapers/template';
 import { hashFromMagnet } from '../scrapers/bencode';
+import { isHttpUrl, siteOf, type EbookServer } from './ebook-servers';
 import { publicAddress } from '../scrapers/home-network';
 import { fetchWithTimeout } from '../fetch-timeout';
 
 /** readalong.py's `--limit` default. */
 export const EBOOK_SEARCH_LIMIT = 25;
 
-/** True for a usable http(s) address (the only kind the EPUB search setting accepts). Pure. */
-export const isHttpUrl = (raw: string): boolean => /^https?:\/\/\S+$/i.test((raw ?? '').trim());
+export { isHttpUrl, siteOf };
 
 /** A search hit, flattened to the fields the app uses. `format` is the raw provider label. */
 export type EbookResult = {
@@ -87,11 +87,6 @@ function directLink(raw: Record<string, unknown>): string | undefined {
   return isFile && publicAddress(link) ? link : undefined;
 }
 
-/** The site a direct download comes from, as people know it: "gutenberg.org". */
-export function siteOf(link: string): string {
-  return /^https?:\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#:]+)/i.exec(link)?.[1].toLowerCase() ?? 'another site';
-}
-
 /**
  * Where a link ends up. TorBox takes no link that redirects, and Project Gutenberg's all do. When that can't be told
  * the link stays as it is: TorBox may still manage it.
@@ -147,4 +142,53 @@ export async function searchEbooks(
     if (norm) out.push(norm);
   }
   return out;
+}
+
+/**
+ * Asks every server at once and keeps the EPUBs, each only once. A server that fails is named in `failed` and does not
+ * hold back what the others found; only when none answered does it throw.
+ */
+export async function searchServers(
+  servers: EbookServer[],
+  title: string,
+  author: string,
+  opts: { limit?: number; fetchImpl?: typeof fetch } = {},
+): Promise<{ results: EbookResult[]; failed: string[] }> {
+  const failed: string[] = [];
+  let why = '';
+  const answers = await Promise.all(servers.map((s) => searchEbooks(s.url, title, author, opts).catch((e: any) => {
+    failed.push(s.name);
+    why ||= e?.message ?? 'Could not search for an EPUB.';
+    return [];
+  })));
+  if (servers.length && failed.length === servers.length) {
+    throw new Error(servers.length === 1 ? why : `None of your ${servers.length} EPUB servers answered. ${why}`);
+  }
+  const seen = new Map<string, EbookResult>();
+  for (const r of answers.flat().filter(looksLikeEpub)) {
+    const key = r.infoHash ?? r.direct ?? r.magnet!;
+    const had = seen.get(key);
+    // Only a magnet can be added, and not every server sends one.
+    if (!had || (!had.magnet && r.magnet)) seen.set(key, r);
+  }
+  return { results: [...seen.values()], failed };
+}
+
+/** The address a preset file is read from: GitHub's page about a file is not the file. Null when it is no such link. */
+export function presetLink(raw: string): string | null {
+  const url = raw.trim().replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\//i, 'https://raw.githubusercontent.com/$1/');
+  return isHttpUrl(url) && /\.json(?:[?#]|$)/i.test(url) ? url : null;
+}
+
+/** The EPUB server a preset file (provider.json, see scrapers/provider.ts) describes. Throws what is wrong with it. */
+export function serverFromPreset(raw: unknown): EbookServer {
+  const p = raw as { name?: unknown; contentType?: unknown; contentTypes?: unknown; adapters?: any } | null;
+  const req = p?.adapters?.search?.request;
+  if (typeof req?.url !== 'string') throw new Error('That file doesn’t describe a search server.');
+  const kinds = [p!.contentType, ...(Array.isArray(p!.contentTypes) ? p!.contentTypes : [])];
+  if (!kinds.includes('ebook')) throw new Error('That file isn’t for ebooks. Audiobook files go under Sources.');
+  if (String(req.method ?? 'GET').toUpperCase() !== 'POST' || /[{}]/.test(req.url)) throw new Error('That server is asked in a way Earmark doesn’t know.');
+  // The file is a stranger's: only the user can name a server at home, by typing its address.
+  if (!publicAddress(req.url)) throw new Error('That file points at an address on a home network.');
+  return { url: req.url.trim(), name: typeof p!.name === 'string' ? p!.name.trim() : '' };
 }

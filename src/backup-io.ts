@@ -13,7 +13,7 @@ import {
 import { applyBackupSync, buildLocalDoc, isLibraryKnown } from './sync';
 import {
   loadUserScrapers, saveUserScrapers, loadDisabled, saveDisabled,
-  loadEbookSearchUrl, saveEbookSearchUrl, loadReadalongServerUrl, saveReadalongServerUrl,
+  loadEbookSearchUrl, saveEbookSearchUrl, loadEbookServers, putEbookServer, loadReadalongServerUrl, saveReadalongServerUrl,
   loadFavNarrators, saveFavNarrators,
   loadReadElsewhere, saveReadElsewhere,
 } from './storage';
@@ -53,12 +53,16 @@ export async function makeBackupFile(): Promise<BackupFile> {
   return buildBackup(await deviceData(), app.expo.version);
 }
 
-/** The small file Share my setup saves: the user's sources, the disabled ids and the EPUB search address. */
-export async function makeSetupFile(): Promise<SetupFile> {
-  const [sources, disabled, ebookSearchUrl] = await Promise.all([
-    loadUserScrapers(), loadDisabled(), loadEbookSearchUrl(),
+async function setupData(): Promise<SetupData> {
+  const [sources, disabled, ebookSearchUrl, ebookServers] = await Promise.all([
+    loadUserScrapers(), loadDisabled(), loadEbookSearchUrl(), loadEbookServers(),
   ]);
-  return buildSetup({ sources, disabled, ebookSearchUrl }, app.expo.version);
+  return { sources, disabled, ebookSearchUrl, ebookServers };
+}
+
+/** The small file Share my setup saves: the user's sources, the disabled ids and the EPUB servers. */
+export async function makeSetupFile(): Promise<SetupFile> {
+  return buildSetup(await setupData(), app.expo.version);
 }
 
 /** Opens the document picker and parses the chosen backup or setup file; null if the user cancelled. */
@@ -91,19 +95,14 @@ export async function applyBackupFile(file: BackupFile, mode: 'merge' | 'replace
 
 /**
  * Applies a setup file: adds sources that are not already here, leaves existing sources and the
- * disabled list alone, and fills the EPUB search address only when this device has none. Returned so
- * the caller can refresh in-memory state.
+ * disabled list alone, and adds the EPUB servers that are not here. Returned so the caller can refresh in-memory state.
  */
 export async function applySetupFile(file: SetupFile): Promise<SetupData> {
-  const device: SetupData = {
-    sources: await loadUserScrapers(),
-    disabled: await loadDisabled(),
-    ebookSearchUrl: await loadEbookSearchUrl(),
-  };
+  const device = await setupData();
   const next = mergeSetupData(device, file.data);
   await saveUserScrapers(next.sources);
   await saveDisabled(next.disabled);
-  await saveEbookSearchUrl(next.ebookSearchUrl);
+  for (const s of next.ebookServers.slice(device.ebookServers.length)) await putEbookServer(s);
   return next;
 }
 

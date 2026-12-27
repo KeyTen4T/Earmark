@@ -4,6 +4,7 @@ import type { ScraperDef } from './engine';
 
 type Provider = {
   schemaVersion?: string;
+  contentType?: string;
   id?: string;
   name?: string;
   version?: string | number;
@@ -31,6 +32,7 @@ function template(text: string, encode: 'url' | 'json') {
 
 export function providerToScraper(raw: unknown): ScraperDef {
   const p = raw as Provider;
+  if (p.contentType === 'ebook') throw new Error('That file searches for ebooks. Add it under EPUB servers instead.');
   const a = p.adapters!.search ?? p.adapters!.source;
   const req = a.request!;
   const res = a.response ?? {};

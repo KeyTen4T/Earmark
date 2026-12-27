@@ -6,6 +6,7 @@
 // (or written by the caller): see SECRET_KEYS.
 
 import { restampSetAside } from './set-aside';
+import { isHttpUrl, listServers, type EbookServer } from './readalong/ebook-servers';
 import { emptyDoc, hcLinkFields, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
 import { validateScraper, type ScraperDef } from './scrapers/engine';
 import { unionNarrators } from './narrators';
@@ -41,13 +42,15 @@ export type BackupFile = {
 
 /**
  * The small file behind Settings → Backup → Share my setup: the user's own sources, the disabled
- * ids and the EPUB search address, nothing else. No progress, book details, ratings, wishlist,
+ * ids and the EPUB servers, nothing else. No progress, book details, ratings, wishlist,
  * read-alongs, Hardcover links, read-along server URL or secret ever reaches it.
  */
 export type SetupData = {
   sources: ScraperDef[];
   disabled: string[];
+  /** The first server, all that versions up to 1.3.54 read. */
   ebookSearchUrl: string;
+  ebookServers: EbookServer[];
 };
 
 export type SetupFile = {
@@ -76,7 +79,7 @@ export type BackupSummary = {
 
 export type SetupSummary = {
   sources: number;
-  search: boolean;
+  servers: number;
 };
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -176,7 +179,16 @@ export function parseBackup(raw: unknown): BackupFile {
   };
 }
 
-/** Reads a setup file: the user's own sources, the disabled ids and the EPUB search address. */
+/** The EPUB servers of a setup file, read tolerantly: one from before there could be several has the one address. */
+function readServers(d: Record<string, unknown>): EbookServer[] {
+  const first = typeof d.ebookSearchUrl === 'string' && isHttpUrl(d.ebookSearchUrl) ? d.ebookSearchUrl.trim() : '';
+  const saved = Object.fromEntries((Array.isArray(d.ebookServers) ? d.ebookServers : [])
+    .filter((s): s is Record<string, unknown> => isObj(s) && typeof s.url === 'string' && isHttpUrl(s.url))
+    .map((s) => [(s.url as string).trim(), { value: { name: typeof s.name === 'string' ? s.name : '' }, updated: 0 }]));
+  return listServers({ first, saved });
+}
+
+/** Reads a setup file: the user's own sources, the disabled ids and the EPUB servers. */
 export function parseSetup(raw: unknown): SetupFile {
   if (!isObj(raw)) throw new Error('Not a setup file');
   if (raw.app !== BACKUP_APP) throw new Error('Not an Earmark setup file');
@@ -194,6 +206,7 @@ export function parseSetup(raw: unknown): SetupFile {
       sources: readSources(d, 'setup'),
       disabled: readDisabled(d, 'setup'),
       ebookSearchUrl: typeof d.ebookSearchUrl === 'string' ? d.ebookSearchUrl : '',
+      ebookServers: readServers(d),
     },
   };
 }
@@ -236,15 +249,14 @@ export function backupSummary(file: BackupFile): BackupSummary {
   };
 }
 
-/** What the import sheet shows for a setup file: how many sources, and whether a search address is in it. */
+/** What the import sheet shows for a setup file: how many sources and EPUB servers. */
 export function setupSummary(file: SetupFile): SetupSummary {
-  return { sources: file.data.sources.length, search: !!file.data.ebookSearchUrl };
+  return { sources: file.data.sources.length, servers: file.data.ebookServers.length };
 }
 
 /**
  * Applies a setup file: sources whose id is not already here are added, existing ones are left
- * untouched, the disabled list is left alone, and the EPUB search address is filled only when this
- * device has none.
+ * untouched, and so are the disabled list and the EPUB servers already here; servers that are not are added.
  */
 export function mergeSetupData(device: SetupData, file: SetupData): SetupData {
   const have = new Set(device.sources.map((s) => s.id));
@@ -252,6 +264,7 @@ export function mergeSetupData(device: SetupData, file: SetupData): SetupData {
     sources: [...device.sources, ...file.sources.filter((s) => !have.has(s.id))],
     disabled: device.disabled,
     ebookSearchUrl: device.ebookSearchUrl || file.ebookSearchUrl,
+    ebookServers: [...device.ebookServers, ...file.ebookServers.filter((s) => !device.ebookServers.some((d) => d.url === s.url))],
   };
 }
 
@@ -327,6 +340,7 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   out.setAside = restampSetAside(file.setAside ?? {}, file.progress, now);
   out.settings = { value: file.settings.value, updated: now };
   out.ebookSearch = { value: file.ebookSearch.value, updated: now };
+  out.ebookServers = stamp(device.ebookServers ?? {}, file.ebookServers ?? {});
   // The listening log has no tombstones and is additive by device, so Replace simply takes the file's.
   out.listening = file.listening ?? {};
   out.listeningEstimate = file.listeningEstimate ?? null;

@@ -6,16 +6,17 @@
 // (candidate search/ranking, scope, job state) live in ebookSearch.ts, scope.ts and job.ts.
 
 import {
-  searchEbooks, looksLikeEpub, rankCandidates, finalLink, siteOf,
-  type EbookCandidate, type EbookResult,
+  searchServers, rankCandidates, finalLink, siteOf,
+  type EbookCandidate,
 } from './ebookSearch';
+import type { EbookServer } from './ebook-servers';
 import { isReady, isStuck, type TBTorrent, type TBFile } from '../torbox';
 import { parseEpub, paragraphsSha1 } from './epub';
 import { fromAnchorsJson, type ReadalongRecord } from './anchors';
 import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
 import { cleanName, largestEpub } from './scope';
 import { prettyName } from '../theme';
-import { clearReadalongPartial, getApiKey, loadEbookSearchUrl, saveReadalong, saveReadalongPartial, changePendingJobs, type BookMeta } from '../storage';
+import { clearReadalongPartial, getApiKey, loadActiveEbookServers, saveReadalong, saveReadalongPartial, changePendingJobs, type BookMeta } from '../storage';
 import { fetchEpubBytes } from './source';
 import { cancelJob, submitJob } from './server';
 import { addPending } from './pending';
@@ -43,12 +44,15 @@ async function requireKey(): Promise<string> {
   return token;
 }
 
-/** The EPUB search address from Settings; the search can't run without one. */
-async function requireSearchUrl(): Promise<string> {
-  const url = (await loadEbookSearchUrl()).trim();
-  if (!url) throw new Error('Add an EPUB search address in Settings → Read-along first.');
-  return url;
+/** The EPUB servers switched on in Settings; the search can't run without one. */
+async function requireServers(): Promise<EbookServer[]> {
+  const servers = await loadActiveEbookServers();
+  if (!servers.length) throw new Error('Add an EPUB server, or switch one on, in Settings → Advanced first.');
+  return servers;
 }
+
+/** What a search found, and the names of the servers that didn't answer. */
+export type EpubFinds = { candidates: EbookCandidate[]; failed: string[] };
 
 /**
  * The title/author to search with. For a single-file scope `file` is the playing audio file, so the
@@ -70,29 +74,30 @@ export function searchTerms(book: TBTorrent, meta: BookMeta = {}, file?: TBFile)
   return { title: fromBook.title || prettyName(book.name), author: metaAuthor || fromBook.author };
 }
 
-/** Runs the search, keeps the EPUB hits and floats TorBox-cached ones to the top. */
-async function candidatesFor(url: string, title: string, author: string, token: string): Promise<EbookCandidate[]> {
-  const results: EbookResult[] = await searchEbooks(url, title, author);
-  const epubs = results.filter((r) => looksLikeEpub(r) && (!r.direct || canAddLinks(token)));
+/** Runs the search and floats TorBox-cached EPUBs to the top. */
+async function candidatesFor(servers: EbookServer[], title: string, author: string, token: string): Promise<EpubFinds> {
+  const { results, failed } = await searchServers(servers, title, author);
+  const epubs = results.filter((r) => !r.direct || canAddLinks(token));
   const hashes = [...new Set(epubs.map((r) => r.infoHash).filter((h): h is string => !!h))];
   const [cached, mine] = await Promise.all([
     hashes.length ? checkCached(token, hashes) : Promise.resolve(new Set<string>()),
     listTorrents(token).then((all) => new Set(all.map((t) => t.hash?.toLowerCase()).filter(Boolean))).catch(() => new Set<string>()),
   ]);
-  return rankCandidates(epubs, cached).map((c) => ({ ...c, inAccount: !!c.infoHash && mine.has(c.infoHash.toLowerCase()) }));
+  const candidates = rankCandidates(epubs, cached).map((c) => ({ ...c, inAccount: !!c.infoHash && mine.has(c.infoHash.toLowerCase()) }));
+  return { candidates, failed };
 }
 
 /** EPUB candidates for a book, cached first. Pass `file` when the scope is a single audio file. */
-export async function findEpubCandidates(book: TBTorrent, meta: BookMeta = {}, file?: TBFile): Promise<EbookCandidate[]> {
-  const [token, url] = await Promise.all([requireKey(), requireSearchUrl()]);
+export async function findEpubCandidates(book: TBTorrent, meta: BookMeta = {}, file?: TBFile): Promise<EpubFinds> {
+  const [token, servers] = await Promise.all([requireKey(), requireServers()]);
   const { title, author } = searchTerms(book, meta, file);
-  return candidatesFor(url, title, author, token);
+  return candidatesFor(servers, title, author, token);
 }
 
 /** Re-runs the EPUB search from the sheet's search box (the author is kept from the book). */
-export async function searchEpubCandidates(title: string, author: string): Promise<EbookCandidate[]> {
-  const [token, url] = await Promise.all([requireKey(), requireSearchUrl()]);
-  return candidatesFor(url, title.trim(), author.trim(), token);
+export async function searchEpubCandidates(title: string, author: string): Promise<EpubFinds> {
+  const [token, servers] = await Promise.all([requireKey(), requireServers()]);
+  return candidatesFor(servers, title.trim(), author.trim(), token);
 }
 
 function findTorrent(all: TBTorrent[], hash?: string, id?: number): TBTorrent | undefined {

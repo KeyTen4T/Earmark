@@ -3,6 +3,7 @@
 // it runs under the plain Node test runner (test/sync.test.ts).
 
 import { mergeSetAside, parseSetAside, type SetAside } from '../set-aside';
+import { parseEbookServers, type EbookServerMap } from '../readalong/ebook-servers';
 import type { ReadalongRecord } from '../readalong/anchors';
 import type { ReadElsewhere, ReadSource } from '../reading-history';
 import { clipFields, type Clip } from '../clips';
@@ -79,6 +80,8 @@ export type SyncDoc = {
   wishlist: Record<string, Stamped<CatalogBook>>;
   settings: Stamped<SettingsFields>;
   ebookSearch: EbookSearch;
+  /** Every EPUB server by address, of which `ebookSearch` is the first, for versions that know only one. */
+  ebookServers: EbookServerMap;
   readalong: Record<string, Stamped<ReadalongRecord>>;
   /**
    * Hardcover links by info-hash; `value: null` is a tombstone so an unlink survives the merge and
@@ -114,7 +117,7 @@ export type SyncDoc = {
 export function emptyDoc(): SyncDoc {
   return {
     v: SYNC_VERSION, progress: {}, meta: {}, hidden: {}, wishlist: {},
-    settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, readalong: {},
+    settings: { value: null, updated: 0 }, ebookSearch: { value: '', updated: 0 }, ebookServers: {}, readalong: {},
     hcLinks: {}, readElsewhere: {}, clips: {}, listening: {}, listeningEstimate: null, listeningHours: {},
     listeningGoal: { ...NO_GOAL }, setAside: {},
   };
@@ -284,6 +287,7 @@ export function parseDoc(raw: unknown): SyncDoc {
   if (isObj(raw.ebookSearch) && typeof raw.ebookSearch.value === 'string') {
     doc.ebookSearch = { value: raw.ebookSearch.value, updated: num(raw.ebookSearch.updated) };
   }
+  doc.ebookServers = parseEbookServers(raw.ebookServers);
   if (isObj(raw.readalong)) {
     for (const [key, val] of Object.entries(raw.readalong)) {
       if (!isObj(val)) continue;
@@ -343,7 +347,7 @@ function newerEbookSearch(a: EbookSearch, b: EbookSearch): EbookSearch {
   return stableStringify(a) >= stableStringify(b) ? a : b;
 }
 
-function mergeStamped<T>(a: Record<string, Stamped<T>>, b: Record<string, Stamped<T>>): Record<string, Stamped<T>> {
+export function mergeStamped<T>(a: Record<string, Stamped<T>>, b: Record<string, Stamped<T>>): Record<string, Stamped<T>> {
   const out: Record<string, Stamped<T>> = {};
   for (const key of Object.keys(a)) out[key] = a[key];
   for (const key of Object.keys(b)) out[key] = key in out ? newerStamped(out[key], b[key]) : b[key];
@@ -380,7 +384,7 @@ function mergeProgress(a: Record<string, ProgressRecord>, b: Record<string, Prog
   return out;
 }
 
-const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours', 'listeningGoal', 'setAside']);
+const KNOWN = new Set(['v', 'progress', 'meta', 'hidden', 'wishlist', 'settings', 'ebookSearch', 'ebookServers', 'readalong', 'hcLinks', 'readElsewhere', 'clips', 'listening', 'listeningEstimate', 'listeningHours', 'listeningGoal', 'setAside']);
 
 /** Per-record last-write-wins merge. Idempotent and commutative. */
 export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
@@ -392,6 +396,7 @@ export function mergeDocs(a: SyncDoc, b: SyncDoc): SyncDoc {
   out.wishlist = mergeStamped(a.wishlist, b.wishlist);
   out.settings = newerStamped(a.settings, b.settings);
   out.ebookSearch = newerEbookSearch(a.ebookSearch, b.ebookSearch);
+  out.ebookServers = mergeStamped(a.ebookServers ?? {}, b.ebookServers ?? {});
   out.readalong = mergeStamped(a.readalong, b.readalong);
   out.hcLinks = mergeStamped(a.hcLinks ?? {}, b.hcLinks ?? {});
   out.readElsewhere = mergeStamped(a.readElsewhere ?? {}, b.readElsewhere ?? {});

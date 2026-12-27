@@ -18,13 +18,15 @@ import {
   getAiKey, setAiKey,
   loadReadalongServerUrl, saveReadalongServerUrl, getReadalongServerToken,
   setReadalongServerToken, clearReadalongServer,
-  loadEbookSearchUrl, saveEbookSearchUrl,
+  loadEbookServers, putEbookServer, removeEbookServer,
   saveDismissedUpdate, loadReadElsewhere, loadRemovedReadElsewhere, saveHomePermit, loadKindleGist } from '../storage';
 import { checkForUpdate, startUpdate, updatesInApp, restartToUpdate, cancelUpdate, currentVersion, knownUpdate, setKnownUpdate, subscribeUpdate, getInstallState, subscribeInstall } from '../update';
 import { summary, type Release } from '../update-check';
 import { progressFraction, progressLabel, type InstallState } from '../update-install';
 import { testServer, normalizeServerUrl, insecureServerUrl, sameServer } from '../readalong/server';
-import { isHttpUrl } from '../readalong/ebookSearch';
+import { isHttpUrl, looksLikeEpub, presetLink, searchEbooks, serverFromPreset, siteOf } from '../readalong/ebookSearch';
+import { serverId, type EbookServer } from '../readalong/ebook-servers';
+import { fetchWithTimeout } from '../fetch-timeout';
 import { fetchMe, setHcToken, getHcToken, cachedMe, fetchHardcoverHistory, HcUser } from '../hardcover';
 import { pickGoodreadsExport, applyReadingPlan } from '../reading-import';
 import { planReadingImport, type ImportPlan, type LibraryBook, type ReadElsewhere } from '../reading-history';
@@ -121,16 +123,14 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       .then(([u, t]) => setRaServer({ url: u, token: !!t }), () => setRaServer({ url: '', token: false }));
   }, []);
   useEffect(() => { reloadRaServer(); }, [reloadRaServer]);
-  const [ebookOpen, setEbookOpen] = useState(false);
+  const [ebookEditing, setEbookEditing] = useState<EbookServer | 'new' | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
   const [narratorsOpen, setNarratorsOpen] = useState(false);
-  const [ebookUrl, setEbookUrl] = useState('');
-  const reloadEbookUrl = useCallback(() => {
-    loadEbookSearchUrl().then(setEbookUrl, () => setEbookUrl(''));
-  }, []);
-  useEffect(() => { reloadEbookUrl(); }, [reloadEbookUrl]);
-  // A sync can bring the address from another device; refresh the row without a restart.
-  useEffect(() => onSyncApplied(reloadEbookUrl), [reloadEbookUrl]);
+  const [ebookServers, setEbookServers] = useState<EbookServer[]>([]);
+  const reloadEbookServers = useCallback(() => { loadEbookServers().then(setEbookServers, () => {}); }, []);
+  useEffect(() => { reloadEbookServers(); }, [reloadEbookServers]);
+  // A sync can bring a server from another device; refresh the list without a restart.
+  useEffect(() => onSyncApplied(reloadEbookServers), [reloadEbookServers]);
 
   useEffect(() => { getHcToken().then((t) => (t ? cachedMe().then(setHcUser) : null)); }, []);
 
@@ -282,7 +282,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       onDisabled(next.disabled);
       onNarrators(next.narrators);
       onReadElsewhere(next.readElsewhere);
-      reloadEbookUrl();
+      reloadEbookServers();
       reloadRaServer();
       setImportData(null);
       toast(`${mode === 'replace' ? 'Replaced' : 'Merged'}: ${s.withProgress} books with progress, ${s.sources} sources`);
@@ -290,7 +290,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     finally { setBackupBusy(null); }
   };
 
-  // A setup file only adds: sources it carries that are not here, and the search address if unset.
+  // A setup file only adds: the sources and EPUB servers it carries that are not here.
   const addSetup = async () => {
     if (!importData || importData.kind !== 'setup' || backupBusy) return;
     setBackupBusy('setup');
@@ -298,10 +298,12 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       const have = new Set(userScrapers.map((s) => s.id));
       const added = importData.data.sources.filter((s) => !have.has(s.id)).length;
       const next = await applySetupFile(importData);
+      const servers = next.ebookServers.length - ebookServers.length;
       onScrapers(next.sources);
-      reloadEbookUrl();
+      reloadEbookServers();
       setImportData(null);
-      toast(added ? `Added ${added} source${added === 1 ? '' : 's'}` : 'No new sources to add');
+      const what = [added && `${added} source${added === 1 ? '' : 's'}`, servers > 0 && `${servers} EPUB server${servers === 1 ? '' : 's'}`].filter(Boolean);
+      toast(what.length ? `Added ${what.join(' and ')}` : 'Nothing new to add');
     } catch (e: any) { toast(e?.message ?? 'Could not add the setup', 'err'); }
     finally { setBackupBusy(null); }
   };
@@ -518,6 +520,21 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           <Button kind="ghost" label="Paste" icon="clipboard-outline" onPress={() => setImportMode('paste')} style={{ flex: 1 }} />
         </View>
 
+        <Section title="EPUB servers">
+          {ebookServers.length ? ebookServers.map((s, i) => (
+            <Row key={s.url} last={i === ebookServers.length - 1} onPress={() => setEbookEditing(s)}
+              left={<Badge icon="search" color="#E08D3C" />}
+              title={s.name} sub={siteOf(s.url)}
+              right={<FocusSwitch value={!disabled.includes(serverId(s.url))} onValueChange={(v) => toggle(serverId(s.url), v)} accessibilityLabel={`Enable ${s.name}`}
+                trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
+                {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />} />
+          )) : (
+            <Row last left={<Badge icon="search" color={C.faint} />} title="None yet" sub="Read-alongs need one to find a book’s EPUB" />
+          )}
+        </Section>
+        <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Where read-alongs and quizzes look for a book’s EPUB. All that are on are searched at once.</Text>
+        <Button kind="ghost" label="Add EPUB server" icon="add" onPress={() => setEbookEditing('new')} style={{ marginBottom: 26 }} />
+
         <Section title="Read-along">
           <Row onPress={() => setRaOpen(true)}
             left={<Badge icon="book-outline" color="#E08D3C" />}
@@ -525,11 +542,6 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             sub={raServer?.url && raServer.token ? 'Connected — books build on the server'
               : raServer?.url ? 'Add the token to finish setup'
               : 'Not set — books build on the computer'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row onPress={() => setEbookOpen(true)}
-            left={<Badge icon="search" color="#E08D3C" />}
-            title="EPUB search address"
-            sub={ebookUrl ? 'Set — searches this address for EPUBs' : 'Not set — read-alongs can’t search for EPUBs'}
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
           <Row last onPress={() => setKindleOpen(true)}
             left={<Badge icon="tablet-portrait-outline" color="#E08D3C" />}
@@ -548,7 +560,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             <Row last onPress={shareSetup}
               left={<Badge icon="share-social-outline" color="#4ADE80" />}
               title="Share my setup"
-              sub="A file with your sources and search address, for another person"
+              sub="A file with your sources and EPUB servers, for another person"
               right={backupBusy === 'setup' ? <ActivityIndicator color={C.accent} /> : <Ionicons name="chevron-forward" size={18} color={C.faint} />} />
           ) : null}
         </Section>
@@ -597,7 +609,12 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <KindleSheet visible={kindleOpen} onClose={() => setKindleOpen(false)} on={kindleOn} syncing={syncStatus.connected} onChanged={reloadKindle} />
       <SyncSheet visible={syncOpen} onClose={() => setSyncOpen(false)} status={syncStatus} />
       <ReadalongServerSheet visible={raOpen} onClose={() => setRaOpen(false)} onChanged={reloadRaServer} />
-      <EbookSearchSheet visible={ebookOpen} onClose={() => setEbookOpen(false)} onChanged={reloadEbookUrl} />
+      <EbookServerSheet editing={ebookEditing} servers={ebookServers} onClose={() => setEbookEditing(null)}
+        onChanged={(list, was, now) => {
+          setEbookServers(list);
+          // A changed address stays switched off; a removed one leaves nothing behind.
+          if (was && was !== now && disabled.includes(serverId(was))) onDisabled(disabled.flatMap((d) => (d !== serverId(was) ? [d] : now ? [serverId(now)] : [])));
+        }} />
       <NarratorsSheet visible={narratorsOpen} onClose={() => setNarratorsOpen(false)} narrators={narrators} onNarrators={onNarrators} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={books} meta={meta} />
       <ImportBackupSheet visible={!!importData} file={importData} busy={backupBusy === 'auto' ? null : backupBusy} onClose={() => setImportData(null)} onMerge={() => applyImport('merge')} onReplace={() => applyImport('replace')} onAdd={addSetup} />
@@ -958,42 +975,85 @@ function ReadalongServerSheet({ visible, onClose, onChanged }: {
   );
 }
 
-function EbookSearchSheet({ visible, onClose, onChanged }: {
-  visible: boolean; onClose: () => void; onChanged: () => void;
+/** Adds, changes, tries out and removes one EPUB server. */
+function EbookServerSheet({ editing, servers, onClose, onChanged }: {
+  editing: EbookServer | 'new' | null; servers: EbookServer[]; onClose: () => void;
+  onChanged: (list: EbookServer[], was: string | null, now: string | null) => void;
 }) {
+  const old = editing === 'new' ? null : editing;
   const [url, setUrl] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [result, setResult] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const run = useRef(0);
 
   useEffect(() => {
-    if (!visible) return;
-    let alive = true;
-    loadEbookSearchUrl().then((u) => { if (alive) { setUrl(u); setResult(null); } }, () => {});
-    return () => { alive = false; };
-  }, [visible]);
+    run.current++; // what was still being asked for another server no longer counts
+    if (!editing) return;
+    setUrl(old?.url ?? '');
+    setName(old && old.name !== siteOf(old.url) ? old.name : '');
+    setBusy(null);
+    setResult(null);
+  }, [editing]);
 
-  const save = async () => {
-    const trimmed = url.trim();
-    if (trimmed && !isHttpUrl(trimmed)) { setResult({ kind: 'err', text: 'Enter an http(s) address, e.g. https://…/ebook/search.' }); return; }
-    try { await saveEbookSearchUrl(trimmed); } catch { setResult({ kind: 'err', text: 'Couldn’t save the address.' }); return; }
-    setResult({ kind: 'ok', text: trimmed ? 'Saved.' : 'Cleared.' });
-    onChanged();
+  /** What is typed in, as a server: a link to a preset file is read first. */
+  const read = async (): Promise<EbookServer> => {
+    const typed = url.trim();
+    if (!isHttpUrl(typed)) throw new Error('Enter an http(s) address, e.g. https://…/ebook/search.');
+    const file = presetLink(typed);
+    if (!file) return { url: typed, name: name.trim() };
+    const res = await fetchWithTimeout(file, {}, 20_000);
+    if (!res.ok) throw new Error(`Couldn’t read that file (HTTP ${res.status}).`);
+    let raw: unknown;
+    try { raw = await res.json(); } catch { throw new Error('That file isn’t valid JSON.'); }
+    const s = serverFromPreset(raw);
+    return { url: s.url, name: name.trim() || s.name };
   };
 
-  const clear = async () => {
-    try { await saveEbookSearchUrl(''); } catch { setResult({ kind: 'err', text: 'Couldn’t clear the address.' }); return; }
-    setUrl(''); setResult({ kind: 'ok', text: 'Cleared.' });
-    onChanged();
+  const act = async (what: 'save' | 'test', job: (s: EbookServer, mine: () => boolean) => Promise<void>) => {
+    if (busy) return;
+    const my = ++run.current;
+    const mine = () => my === run.current;
+    setBusy(what);
+    setResult(null);
+    try {
+      const s = await read();
+      if (mine()) await job(s, mine);
+    } catch (e: any) {
+      if (mine()) setResult({ kind: 'err', text: e?.message ?? 'That didn’t work.' });
+    } finally { if (mine()) setBusy(null); }
   };
 
+  const save = () => act('save', async (s) => {
+    if (s.url !== old?.url && servers.some((x) => x.url === s.url)) throw new Error('That server is already in your list.');
+    onChanged(await putEbookServer(s, old?.url ?? null), old?.url ?? null, s.url);
+    toast(old ? 'EPUB server saved' : 'EPUB server added');
+    onClose();
+  });
+
+  const test = () => act('test', async (s, mine) => {
+    const n = (await searchEbooks(s.url, 'Frankenstein', 'Mary Shelley')).filter(looksLikeEpub).length;
+    if (mine()) setResult({ kind: 'ok', text: n ? `It works: ${n} EPUB${n === 1 ? '' : 's'} of Frankenstein.` : 'It answered, but has no EPUB of Frankenstein.' });
+  });
+
+  const remove = async () => {
+    if (!old || !(await confirmAction(`Remove ${old.name}?`, 'Earmark stops searching it, on your other devices too if you sync. Read-alongs you have made stay.', 'Remove'))) return;
+    try { onChanged(await removeEbookServer(old.url), old.url, null); } catch { setResult({ kind: 'err', text: 'Couldn’t remove the server.' }); return; }
+    toast('EPUB server removed');
+    onClose();
+  };
+
+  const box = { backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line };
   return (
-    <Sheet visible={visible} onClose={onClose} title="EPUB search address">
+    <Sheet visible={!!editing} onClose={onClose} title={old ? 'EPUB server' : 'Add an EPUB server'}>
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
-        <Text style={T.body}>Where Earmark looks for a book’s EPUB when building a read-along. It syncs to your other devices through sync; leave it empty to turn EPUB search off.</Text>
-        <Input value={url} onChangeText={setUrl} placeholder="https://…/ebook/search" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="EPUB search address"
-          style={{ backgroundColor: C.bg, color: C.text, borderRadius: R.md, padding: 14, borderWidth: 1, borderColor: C.line }} />
+        <Text style={T.body}>Paste a search address, or a link to a preset file (.json). It sees the titles you search for. Servers sync to your other devices; each device has its own switches.</Text>
+        <Input value={url} onChangeText={setUrl} placeholder="https://…/ebook/search" placeholderTextColor={C.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="EPUB server address" style={box} />
+        <Input value={name} onChangeText={setName} placeholder="Name (optional)" placeholderTextColor={C.faint} autoCorrect={false} accessibilityLabel="EPUB server name" style={box} />
         {result ? <Text style={[T.small, { color: result.kind === 'ok' ? C.good : C.danger }]}>{result.text}</Text> : null}
-        <Button label="Save" icon="save-outline" onPress={save} />
-        {url.trim() ? <Button kind="danger" icon="trash-outline" label="Clear" onPress={clear} /> : null}
+        <Button label={old ? 'Save' : 'Add'} icon="save-outline" onPress={save} loading={busy === 'save'} disabled={!url.trim()} />
+        <Button kind="ghost" label="Test" icon="pulse-outline" onPress={test} loading={busy === 'test'} disabled={!url.trim()} />
+        {old ? <Button kind="danger" icon="trash-outline" label="Remove" onPress={remove} /> : null}
       </View>
     </Sheet>
   );
@@ -1045,10 +1105,10 @@ function ImportBackupSheet({ visible, file, busy, onClose, onMerge, onReplace, o
         ) : setup ? (
           <>
             <Text style={T.body}>
-              A setup file with {setup.sources} source{setup.sources === 1 ? '' : 's'}{setup.search ? ' and an EPUB search address' : ''}.
+              A setup file with {setup.sources} source{setup.sources === 1 ? '' : 's'}{setup.servers ? ` and ${setup.servers} EPUB server${setup.servers === 1 ? '' : 's'}` : ''}.
             </Text>
             <Button label="Add to this device" icon="add-circle-outline" onPress={onAdd} loading={busy === 'setup'} />
-            <Text style={T.small}>Adds sources that are not already here. Your existing sources, the disabled list and your search address stay as they are. Keys and tokens are not included.</Text>
+            <Text style={T.small}>Adds sources and EPUB servers that are not already here. Your own, and which of them are off, stay as they are. Keys and tokens are not included.</Text>
           </>
         ) : null}
       </View>

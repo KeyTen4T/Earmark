@@ -16,11 +16,11 @@ import { Bar, Button, Sheet, Tap, confirmAction, toast, Input } from './ui';
 import { readalongBridge, type ReadalongStatus } from '../readalong/desktop';
 import { chapterTitle, type TBTorrent, type TBFile } from '../torbox';
 import type { BookMeta } from '../storage';
-import { loadReadalong, deleteReadalong, loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadEbookSearchUrl } from '../storage';
+import { loadReadalong, deleteReadalong, loadPendingJobs, changePendingJobs, clearReadalongPartial, saveReadalong, saveReadalongPartial, loadActiveEbookServers } from '../storage';
 import { onSyncApplied } from '../sync';
 import { isDenseRecord, type ReadalongRecord } from '../readalong/anchors';
 import { siteOf, type EbookCandidate } from '../readalong/ebookSearch';
-import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, cancelBuild, submitServerBuild } from '../readalong/create';
+import { findEpubCandidates, searchEpubCandidates, searchTerms, runReadalong, cancelBuild, submitServerBuild, type EpubFinds } from '../readalong/create';
 import { defaultScope } from '../readalong/scope';
 import { getJob, getJobBook, subscribeJob, jobActive, resetJob, type ReadalongJobState } from '../readalong/job';
 import {
@@ -76,13 +76,14 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
   const [status, setStatus] = useState<ReadalongStatus | null>(null);
   const [record, setRecord] = useState<ReadalongRecord | null>(null);
   const [server, setServer] = useState<ServerConfig | null | undefined>(undefined);
-  const [searchUrl, setSearchUrl] = useState<string | undefined>(undefined);
+  const [canSearch, setCanSearch] = useState<boolean | undefined>(undefined); // an EPUB server is switched on
   const [serverJob, setServerJob] = useState<ServerJob | null>(null);
   const [serverError, setServerError] = useState('');
   const [view, setView] = useState<'home' | 'browse' | 'progress'>('home');
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [query, setQuery] = useState(title);
   const [candidates, setCandidates] = useState<EbookCandidate[] | null>(null);
+  const [unanswered, setUnanswered] = useState<string[]>([]); // servers that failed while others answered
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [confirming, setConfirming] = useState<EbookCandidate | null>(null);
@@ -96,7 +97,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
 
   // Which builder to use: the local tool when it is here, else a configured server, else none.
   const path = chooseBuildPath(!!status?.available, !!server);
-  const loading = status === null || server === undefined || searchUrl === undefined;
+  const loading = status === null || server === undefined || canSearch === undefined;
 
   useEffect(() => {
     if (!visible) return;
@@ -108,7 +109,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setQuery(title);
     setScope(defaultScope(chapters, book.name));
     setServer(undefined);
-    setSearchUrl(undefined);
+    setCanSearch(undefined);
     setServerJob(null);
     setServerError('');
     setView(jobActive(getJob()) && getJobBook() === book.hash.toLowerCase() ? 'progress' : 'home');
@@ -124,7 +125,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     }
 
     serverConfig().then((c) => { if (alive) setServer(c); }, () => { if (alive) setServer(null); });
-    loadEbookSearchUrl().then((u) => { if (alive) setSearchUrl(u); }, () => { if (alive) setSearchUrl(''); });
+    loadActiveEbookServers().then((s) => { if (alive) setCanSearch(s.length > 0); }, () => { if (alive) setCanSearch(false); });
 
     // A failed server build leaves its message here; show it once, then let the user rebuild.
     const lastError = pendingError(book.hash);
@@ -145,9 +146,9 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     return () => { alive = false; };
   }, [visible, book.hash]);
 
-  // A sync from another device can bring the address while this sheet is open; take it without a restart.
+  // A sync from another device can bring a server while this sheet is open; take it without a restart.
   useEffect(() => onSyncApplied(() => {
-    loadEbookSearchUrl().then(setSearchUrl, () => setSearchUrl(''));
+    loadActiveEbookServers().then((s) => setCanSearch(s.length > 0), () => setCanSearch(false));
   }), []);
 
   // A finished local job refreshes the saved record and announces itself once.
@@ -209,16 +210,16 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
     setSearchError('');
     setSearching(true);
     setCandidates(null);
+    setUnanswered([]);
+    const show = (r: EpubFinds) => { if (my === searchRun.current) { setCandidates(r.candidates); setUnanswered(r.failed); } };
     const file = next === 'current' ? currentFile : undefined;
     try {
       if (text != null) {
-        const results = await searchEpubCandidates(text, searchTerms(book, meta, file).author);
-        if (my === searchRun.current) setCandidates(results);
+        show(await searchEpubCandidates(text, searchTerms(book, meta, file).author));
       } else {
         // Show the cleaned title the search really uses, so the box can be edited from there.
         setQuery(searchTerms(book, meta, file).title);
-        const results = await findEpubCandidates(book, meta, file);
-        if (my === searchRun.current) setCandidates(results);
+        show(await findEpubCandidates(book, meta, file));
       }
     } catch (e: any) {
       if (my === searchRun.current) {
@@ -359,9 +360,9 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
           hint={path === 'server' ? 'Uploading to the read-along server…' : undefined}
           onCancel={path === 'server' ? cancelServer : cancelBuild}
           onRetry={retry} onClose={onClose} />
-      ) : view === 'browse' && !searchUrl ? (
-        <Notice icon="book-outline" title="No EPUB search address"
-          body="Add one under Settings → Read-along to search for the book’s EPUB." />
+      ) : view === 'browse' && !canSearch ? (
+        <Notice icon="book-outline" title="No EPUB server is on"
+          body="Add one, or switch one on, under EPUB servers in Settings → Advanced." />
       ) : view === 'browse' ? (
         <View style={{ paddingHorizontal: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, height: 48 }}>
@@ -405,6 +406,7 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
             />
           )}
 
+          {unanswered.length && !confirming && !searching ? <Text style={[T.small, { color: C.danger, marginTop: 8 }]}>No answer from {unanswered.join(', ')}.</Text> : null}
           <View style={{ marginTop: 12 }}>
             <Button kind="ghost" icon="chevron-back" label="Back" onPress={() => { setConfirming(null); setView('home'); }} />
           </View>
@@ -449,17 +451,17 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
             </View>
           ) : null}
 
-          {searchUrl ? (
+          {canSearch ? (
             <Button icon="book-outline" label={record ? 'Rebuild read-along' : 'Build read-along'} onPress={browse} />
           ) : (
-            <Notice icon="book-outline" title="No EPUB search address"
-              body="Add one under Settings → Read-along to search for the book’s EPUB." />
+            <Notice icon="book-outline" title="No EPUB server is on"
+              body="Add one, or switch one on, under EPUB servers in Settings → Advanced." />
           )}
           {record ? <Button kind="danger" icon="trash-outline" label="Remove" onPress={remove} /> : null}
           <Text style={[T.small, { textAlign: 'center', paddingBottom: 4 }]}>
             {path === 'server'
-              ? `Searches your EPUB source for the book, then builds it on your read-along server. Nothing is added to ${debridName()} until you confirm.`
-              : `Searches your EPUB source for the book. Nothing is added to ${debridName()} until you confirm.`}
+              ? `Searches your EPUB servers for the book, then builds it on your read-along server. Nothing is added to ${debridName()} until you confirm.`
+              : `Searches your EPUB servers for the book. Nothing is added to ${debridName()} until you confirm.`}
           </Text>
         </View>
       )}

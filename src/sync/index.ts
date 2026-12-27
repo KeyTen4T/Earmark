@@ -14,7 +14,7 @@ import type { TBTorrent } from '../torbox';
 import {
   loadProgress, applyRemoteProgress, removeProgress, loadMeta, applyRemoteMeta,
   loadHiddenBooks, applyRemoteHidden, loadWishlist, applyRemoteWishlist,
-  loadSettings, applyRemoteSettings, loadEbookSearchUrl, applyRemoteEbookSearch,
+  loadSettings, applyRemoteSettings, loadEbookSearchUrl, applyRemoteEbookSearch, loadEbookServerMap, applyRemoteEbookServers,
   loadStamps, readFailures, loadAllReadalong, applyRemoteReadalong,
   loadReadElsewhere, applyRemoteReadElsewhere, loadClips, applyRemoteClips,
   loadListeningLog, applyRemoteListening, loadListeningHours, applyRemoteListeningHours, loadListeningGoal, applyRemoteListeningGoal, loadSetAside, applyRemoteSetAside, loadListeningEstimate, applyRemoteListeningEstimate,
@@ -356,8 +356,8 @@ const stampAt = (s: number | undefined) => Math.max(s ?? 0, 1); // pre-existing 
 /** Local storage -> sync document. Progress is keyed by info-hash via the library list. */
 export async function buildLocalDoc(): Promise<SyncDoc> {
   const failed = readFailures();
-  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate, listeningHours, clips, goal, setAside] = await Promise.all([
-    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(), loadListeningHours(), loadClips(), loadListeningGoal(), loadSetAside(),
+  const [progress, meta, hidden, wishlist, settings, ebookUrl, stamps, readalong, hcLinks, readElsewhere, listening, estimate, listeningHours, clips, goal, setAside, ebookServers] = await Promise.all([
+    loadProgress(), loadMeta(), loadHiddenBooks(), loadWishlist(), loadSettings(), loadEbookSearchUrl(), loadStamps(), loadAllReadalong(), loadHcLinks(), loadReadElsewhere(), loadListeningLog(), loadListeningEstimate(), loadListeningHours(), loadClips(), loadListeningGoal(), loadSetAside(), loadEbookServerMap(),
   ]);
   // A stamp without its record means "removed": what could not be read must not be sent as that.
   if (readFailures() !== failed) throw new Error('Some saved data couldn’t be read');
@@ -391,6 +391,7 @@ export async function buildLocalDoc(): Promise<SyncDoc> {
   // An address typed in before this was synced has no stamp: it counts as an edit (1) so it reaches a
   // device that never had one (0), while any stamped change still beats it.
   doc.ebookSearch = { value: ebookUrl, updated: stamps.ebookSearch || (ebookUrl ? 1 : 0) };
+  doc.ebookServers = ebookServers;
 
   for (const [hash, rec] of Object.entries(readalong)) doc.readalong[hash.toLowerCase()] = { value: stripPartial(rec), updated: stampAt(stamps.readalong[hash.toLowerCase()]) };
   for (const [hash, updated] of Object.entries(stamps.readalong)) if (!(hash in doc.readalong)) doc.readalong[hash] = { value: null, updated: stampAt(updated) };
@@ -471,6 +472,7 @@ async function applyMerged(merged: SyncDoc, local: SyncDoc): Promise<boolean> {
 
   if (!same(local.settings, merged.settings)) { await applyRemoteSettings(merged.settings.value, merged.settings.updated); changed = true; }
   if (!same(local.ebookSearch, merged.ebookSearch)) { await applyRemoteEbookSearch(merged.ebookSearch.value, merged.ebookSearch.updated); changed = true; }
+  if (!same(local.ebookServers, merged.ebookServers)) { await applyRemoteEbookServers(merged.ebookServers); changed = true; }
   if (!same(local.listening, merged.listening)) { await applyRemoteListening(merged.listening); changed = true; }
   if (!same(local.listeningHours, merged.listeningHours)) { await applyRemoteListeningHours(merged.listeningHours); changed = true; }
   if (!same(local.listeningGoal, merged.listeningGoal)) { await applyRemoteListeningGoal(merged.listeningGoal); changed = true; }

@@ -281,6 +281,7 @@ const setupData = (over: Partial<SetupData> = {}): SetupData => ({
   sources: [src('a')],
   disabled: ['a'],
   ebookSearchUrl: 'https://ebooks.example/search',
+  ebookServers: [{ url: 'https://ebooks.example/search', name: 'ebooks.example' }],
   ...over,
 });
 
@@ -299,8 +300,8 @@ test('setup: never carries progress, book details, ratings, read-alongs, links o
     sync: { ...emptyDoc(), progress: { h1: prog(1) }, meta: { h: { value: { title: 'X', rating: 5 }, updated: 1 } },
       readalong: { r: { value: {}, updated: 1 } } },
   });
-  const file = buildSetup({ sources: device.sources, disabled: device.disabled, ebookSearchUrl: device.ebookSearchUrl }, '1.3.10');
-  assert.deepEqual(Object.keys(file.data).sort(), ['disabled', 'ebookSearchUrl', 'sources']);
+  const file = buildSetup({ sources: device.sources, disabled: device.disabled, ebookSearchUrl: device.ebookSearchUrl, ebookServers: [] }, '1.3.10');
+  assert.deepEqual(Object.keys(file.data).sort(), ['disabled', 'ebookSearchUrl', 'ebookServers', 'sources']);
   const text = JSON.stringify(file);
   for (const gone of ['"sync"', '"progress"', '"readalong"', '"hardcoverLinks"', '"readalongServerUrl"', '"rating"', '"finished"', '"narrators"']) {
     assert.ok(!text.includes(gone), `leaked ${gone}`);
@@ -309,8 +310,8 @@ test('setup: never carries progress, book details, ratings, read-alongs, links o
 });
 
 test('setup: summary counts the sources and says whether a search address is in it', () => {
-  assert.deepEqual(setupSummary(buildSetup(setupData({ sources: [src('a'), src('b')] }), '1.3.10')), { sources: 2, search: true });
-  assert.deepEqual(setupSummary(buildSetup(setupData({ ebookSearchUrl: '' }), '1.3.10')), { sources: 1, search: false });
+  assert.deepEqual(setupSummary(buildSetup(setupData({ sources: [src('a'), src('b')] }), '1.3.10')), { sources: 2, servers: 1 });
+  assert.deepEqual(setupSummary(buildSetup(setupData({ ebookSearchUrl: '', ebookServers: [] }), '1.3.10')), { sources: 1, servers: 0 });
 });
 
 test('setup merge: adds unknown sources only, leaves disabled and an existing search address alone', () => {
@@ -356,4 +357,19 @@ test('merging an old backup keeps what was removed since removed, and takes the 
   assert.deepEqual(out.readElsewhere.map((e) => e.id), ['e2']); // e2 has no record of its own, so it is only added
   assert.deepEqual(Object.keys(out.hardcoverLinks), ['8', '9']);
   assert.equal((out.hardcoverLinks['8'] as { title: string }).title, 'new');
+});
+
+test('setup: EPUB servers that are not here are added, and a file from before there were several still brings its one', () => {
+  const s = (n: string) => ({ url: `https://${n}.example/search`, name: n });
+  const m = mergeSetupData(setupData({ ebookServers: [s('mine'), { ...s('both'), name: 'My name' }] }), setupData({ ebookServers: [s('both'), s('theirs')] }));
+  assert.deepEqual(m.ebookServers.map((x) => x.name), ['mine', 'My name', 'theirs']);
+  const { ebookServers, ...older } = setupData();
+  assert.deepEqual(parseSetup({ app: 'earmark', kind: 'setup', version: 1, data: older }).data.ebookServers, [{ url: 'https://ebooks.example/search', name: 'ebooks.example' }]);
+  assert.deepEqual(parseSetup({ app: 'earmark', kind: 'setup', version: 1, data: { ebookServers: ['x', { url: 'file:///x' }, { url: 'https://ok.example' }] } }).data.ebookServers.map((x) => x.url), ['https://ok.example']);
+});
+
+test('replace: an EPUB server the backup lacks is removed, one it has comes back', () => {
+  const e = (url: string, name: string) => ({ [url]: { value: { name }, updated: 5 } });
+  const out = replaceDoc({ ...emptyDoc(), ebookServers: e('https://mine.example', 'mine') }, { ...emptyDoc(), ebookServers: e('https://file.example', 'file') }, 1000);
+  assert.deepEqual(out.ebookServers, { 'https://mine.example': { value: null, updated: 1000 }, 'https://file.example': { value: { name: 'file' }, updated: 1000 } });
 });
