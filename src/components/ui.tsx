@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, Vibration, useWindowDimensions, Alert, Switch } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, useWindowDimensions, Alert, Switch } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,8 +24,14 @@ function TVFocusRing({ radius }: { radius?: unknown }) {
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 3, borderColor: C.text, borderRadius: typeof radius === 'number' ? radius : 8, backgroundColor: tint(0.08) }]} />;
 }
 
-/** A short buzz you can feel under your thumb: 'tick' for selections, 'bump' for something that happened. */
-export const haptic = (kind: 'tick' | 'bump' = 'tick') => { try { Vibration.vibrate(kind === 'tick' ? 8 : 18); } catch { /* no vibrator */ } };
+/**
+ * A light touch under your thumb: 'tick' for selections, 'bump' for something that happened. Android's own faint ticks, which follow
+ * the phone's touch feedback setting. `Vibration` runs the motor at full strength however short it is, and ignores that setting.
+ */
+export const haptic = (kind: 'tick' | 'bump' = 'tick') => {
+  if (Platform.OS !== 'android' || isTV) return;
+  Haptics.performAndroidHapticsAsync(kind === 'tick' ? Haptics.AndroidHaptics.Clock_Tick : Haptics.AndroidHaptics.Context_Click).catch(() => { /* no vibrator */ });
+};
 
 /** Scale that springs back from a squeeze every time `trigger` changes (not on first render). */
 export function usePop(trigger: unknown, from = 0.8) {
