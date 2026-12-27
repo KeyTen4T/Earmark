@@ -13,8 +13,8 @@ in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.56** (27 Dec): the entry below.
 - **Not released: gentler vibrations** (27 Dec), asked for by the user. Every tap ran the motor at full strength for 8 or 18 ms.
-  - Android's own `Clock_Tick` was "very slightly too weak" on the user's Pixel 7 and the next, `Context_Click`, "slightly too strong"; they asked for 1.25 times the first.
-    `LightTouch.kt` plays that: a Pixel 7's vibrator driver has `Clock_Tick` as the light tick at 0.5, so 0.625. Phones that can't scale a tick get the ready-made ones
+  - Android's own `Clock_Tick` was "very slightly too weak" on the user's Pixel 7 and the next, `Context_Click`, "slightly too strong"; they asked for 1.25 times the first, then 1.18.
+    `LightTouch.kt` plays that: a Pixel 7's vibrator driver has `Clock_Tick` as the light tick at 0.5, so 0.59. Phones that can't scale a tick get the ready-made ones
     through expo-haptics (`src/touch.ts`). Nothing vibrates when touch feedback is off in the phone's settings.
   - `adb shell dumpsys vibrator_manager` shows what was played, and how strong.
 - **1.3.56: a book removed while preparing can be sent again, and seeders show** (27 Dec), reported by the user.

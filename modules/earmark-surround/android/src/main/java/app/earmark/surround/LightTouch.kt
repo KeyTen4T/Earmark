@@ -11,10 +11,10 @@ import android.os.VibratorManager
 /**
  * The tick under a tap, at a strength of our choosing. Android's ready-made effects come in fixed steps only: on a Pixel 7
  * CLOCK_TICK was slightly too weak and the next one slightly too strong. There (Vibrator.cpp in hardware/google/pixel) CLOCK_TICK
- * is the light tick at 0.5 and CONTEXT_CLICK the click at 0.5; these are the same two at 1.25 times that.
+ * is the light tick at 0.5 and CONTEXT_CLICK the click at 0.5; these are the same two at 1.18 times that, the user's pick.
  */
 object LightTouch {
-    private const val SCALE = 0.625f
+    private const val SCALE = 0.59f
 
     /** False when this phone can't, and nothing was played. */
     fun play(context: Context, bump: Boolean): Boolean {
