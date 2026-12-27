@@ -23,8 +23,8 @@ import kotlinx.coroutines.withContext
  * `outputMode()` returns the path chosen by the most recently configured audio sink: "ac3",
  * "pcm" or "idle". The app's JavaScript does not call either yet.
  *
- * It is the app's only native module of its own, so three small things unrelated to surround live here as
- * well: `wait`, the Wi-Fi watch and `copyInto`.
+ * It is the app's only native module of its own, so four small things unrelated to surround live here as
+ * well: `wait`, the Wi-Fi watch, `copyInto` and `touch`.
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -73,6 +73,10 @@ class EarmarkSurroundModule : Module() {
                     output.use { source.copyTo(it, 256 * 1024).toDouble() }
                 }
             }
+        }
+
+        AsyncFunction("touch") { bump: Boolean ->
+            appContext.reactContext?.let { LightTouch.play(it, bump) } ?: false
         }
 
         // Downloads wait for Wi-Fi unless the listener says otherwise.
