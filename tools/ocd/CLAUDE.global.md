@@ -52,6 +52,16 @@ Mixed tasks: Claude does the thinking (diagnosis, design, the tricky core) and d
 mechanical remainder with a precise brief. When unsure, prefer doing it directly: a wrong delegation
 costs a review plus a redo.
 
+Vague or open-ended requests ("find improvements", "make it better", "clean this up"): don't ask the user
+how to split the work, and don't hand the vague request itself to opencode. Claude reasons it out first:
+1. Turn the request into concrete pieces, after a quick look at the project.
+2. Decide for each piece, by the lists above, whether opencode or Claude does it. Usually broad reading and
+   inventories go to opencode (`--plan`, narrow questions, `file:line` evidence asked for), while risky code,
+   priorities and design stay with Claude.
+3. Show that split in a few lines, with the reason for each, then start without waiting for approval.
+4. Check opencode's findings against the code before reporting them; drop or mark what wasn't checked.
+If the request was to find or suggest things, end with a ranked list and let the user pick before changing code.
+
 Say the choice in one short line (e.g. "Delegating this: mechanical, covered by tests" or "Doing this
 myself: subtle sync logic") so the user can overrule it.
 - If `ocd` reports ERROR (quota, auth, service down) or is not installed, say so and ask before doing
