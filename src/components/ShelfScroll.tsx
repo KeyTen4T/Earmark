@@ -15,7 +15,7 @@ export function useShelfTicks(step: number) {
   return {
     onScrollBeginDrag: (e: Scroll) => t.hold(e.nativeEvent.contentOffset.x, step),
     onScrollEndDrag: () => t.letGo(),
-    onScroll: (e: Scroll) => { if (t.move(e.nativeEvent.contentOffset.x, step, Date.now())) void brush(); },
+    onScroll: (e: Scroll) => { if (t.move(e.nativeEvent.contentOffset.x, step)) void brush(); },
   };
 }
 
