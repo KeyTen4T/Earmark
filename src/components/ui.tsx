@@ -25,12 +25,12 @@ function TVFocusRing({ radius }: { radius?: unknown }) {
 }
 
 /**
- * A light touch under your thumb: 'tick' for selections, 'bump' for something that happened. Android's own faint ticks, which follow
- * the phone's touch feedback setting. `Vibration` runs the motor at full strength however short it is, and ignores that setting.
+ * A light touch under your thumb: 'tick' for selections, 'bump' for something that happened. Android's own light tick and click, which
+ * follow the phone's touch feedback setting (`Clock_Tick`, fainter still, was too weak). `Vibration` runs the motor at full strength however short it is, and ignores that setting.
  */
 export const haptic = (kind: 'tick' | 'bump' = 'tick') => {
   if (Platform.OS !== 'android' || isTV) return;
-  Haptics.performAndroidHapticsAsync(kind === 'tick' ? Haptics.AndroidHaptics.Clock_Tick : Haptics.AndroidHaptics.Context_Click).catch(() => { /* no vibrator */ });
+  Haptics.performAndroidHapticsAsync(kind === 'tick' ? Haptics.AndroidHaptics.Context_Click : Haptics.AndroidHaptics.Virtual_Key).catch(() => { /* no vibrator */ });
 };
 
 /** Scale that springs back from a squeeze every time `trigger` changes (not on first render). */

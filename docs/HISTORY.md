@@ -13,7 +13,8 @@ in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.56** (27 Dec): the entry below.
 - **Not released: gentler vibrations** (27 Dec), asked for by the user. Every tap ran the motor at full strength for 8 or 18 ms. Now `haptic` uses Android's
-  own faint ticks through expo-haptics, and none when touch feedback is off in the phone's settings.
+  own light tick (`Context_Click`) and click (`Virtual_Key`) through expo-haptics, and none when touch feedback is off in the phone's settings.
+  The faintest, `Clock_Tick`, was "very slightly too weak" on the user's Pixel 7. `adb shell dumpsys vibrator_manager` shows what was played.
 - **1.3.56: a book removed while preparing can be sent again, and seeders show** (27 Dec), reported by the user.
   - Discover kept its own note that a result was added and never looked at the library again. Now one the library had and lost goes back to "Send" (`src/added.ts`).
   - An opened result whose source gives no seeders (AudioBookBay) is looked up through TorBox, once for the sheet and the add button; that takes up to 40 seconds.
