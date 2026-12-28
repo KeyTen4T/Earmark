@@ -755,7 +755,7 @@ function LibraryScreenView(props: {
           <View style={{ padding: wide ? 18 : 16, gap: 14 }}>
             <View style={{ flexDirection: 'row', gap: 16 }}>
               <View>
-                <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} marked={hero.local || isBought(hero) || !!metrics.get(hero.id)?.download} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
+                <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} marked={hero.local || isBought(hero)} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
                 {/* Above the cover's own shadow, which Android would otherwise draw over it. */}
                 <CoverMarks local={hero.local} purchased={isBought(hero)} download={metrics.get(hero.id)?.download} style={{ elevation: 11 }} />
               </View>
@@ -1049,7 +1049,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
     <Tap haptic onPress={onPress} onMenu={onMenu} accessibilityLabel={label} accessibilityHint={onMenu ? 'Long press for options' : undefined}
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={{ width: size, padding: isTV ? CARD_PAD : 0 }}>
       <View>
-        <Cover title={title} uri={uri} size={cover} radius={R.md} marked={local || purchased || !!download} />
+        <Cover title={title} uri={uri} size={cover} radius={R.md} marked={local || purchased} />
         {saved ? (
           <View style={{ position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="bookmark" size={12} color={C.accent} />
@@ -1119,7 +1119,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, purchased, c
     <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
       <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={[metric.label, ...spokenMarks(book.local, purchased)].join(', ')} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
-          <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} marked={book.local || purchased || !!dl} />
+          <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} marked={book.local || purchased} />
           {metric.playing && (
             <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: C.accent, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
               <Ionicons name="volume-high" size={12} color={C.accentInk} /><Text style={{ color: C.accentInk, fontSize: 11, fontWeight: '800' }}>Now playing</Text>
@@ -1232,26 +1232,25 @@ const bookMarks = (local?: boolean, purchased?: boolean): string[] => [local && 
 const spokenMarks = (local?: boolean, purchased?: boolean) => bookMarks(local, purchased).map((x) => x.toLowerCase());
 
 /**
- * The badges on a cover, all in its bottom right corner. A finished download is only its green icon, left of the others; one under
- * way says how far it is on a line below them, as two words don't fit side by side on a phone. The cover gets `marked`.
+ * The badges on a cover: the download in the top right corner, Local and Purchased in the bottom right, one above the other when
+ * a book is both. A cover with one at the bottom gets `marked`.
  */
 function CoverMarks({ local, purchased, download, style }: { local?: boolean; purchased?: boolean; download?: DownloadBook; style?: ViewStyle }) {
   const marks = bookMarks(local, purchased);
   const rec = Platform.OS !== 'web' ? download : undefined;
-  if (!marks.length && !rec) return null;
-  const done = !!rec && isComplete(rec);
   return (
-    <View pointerEvents="none" style={[{ position: 'absolute', bottom: 8, left: 8, right: 8, alignItems: 'flex-end', gap: 4 }, style]}>
-      {marks.map((mark, i) => (
-        <View key={mark} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {done && i === marks.length - 1 ? <DownloadMark rec={rec} /> : null}
-          <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
-            <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
-          </View>
+    <>
+      {rec ? <View pointerEvents="none" style={[{ position: 'absolute', top: 8, left: 8, right: 8, alignItems: 'flex-end' }, style]}><DownloadMark rec={rec} /></View> : null}
+      {marks.length ? (
+        <View pointerEvents="none" style={[{ position: 'absolute', bottom: 8, left: 8, right: 8, alignItems: 'flex-end', gap: 4 }, style]}>
+          {marks.map((mark) => (
+            <View key={mark} style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
+              <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
+            </View>
+          ))}
         </View>
-      ))}
-      {rec && !(done && marks.length) ? <DownloadMark rec={rec} /> : null}
-    </View>
+      ) : null}
+    </>
   );
 }
 
