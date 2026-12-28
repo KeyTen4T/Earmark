@@ -136,6 +136,19 @@ const checks = {
     await p.tap(/^Back$/);
     await p.offers(/Connect a debrid service/);
   },
+  'shops in Discover, with an account too': async (p) => {
+    await p.go('?charts');
+    await p.tap(/^Discover$/);
+    await p.offers(/^Libro\.fm$/);
+    await p.offers(/^LibriVox · free$/);
+    await p.sees(/The Chart Book/);
+    await p.picture('discover-shops');
+    await p.run(`[...document.querySelectorAll('[tabindex]')].filter(e=>e.getClientRects().length&&/The Chart Book/.test(e.innerText)).pop().click()`);
+    await p.sees(/Search my sources[\s\S]*Where to get it[\s\S]*Libro\.fm[\s\S]*Downpour[\s\S]*LibriVox/i);
+    no(!(await p.names()).some((n) => /^(Apple Books|Audible)/.test(n)), 'a shop whose books don’t play in Earmark is offered');
+    await wait(900);
+    await p.picture('shops-with-account');
+  },
   'with an account everything is as it was, and books from this device join it': async (p) => {
     await p.go('');
     await p.offers(/^The Test Book, Jane Tester/);
@@ -156,6 +169,26 @@ const checks = {
     await p.offers(/^Edit details and cover$/);
     await p.picture('library-menu');
     no(!(await p.names()).includes('Quiz me'), 'a quiz is offered without an AI key');
+  },
+  'a purchased book can’t be removed from the account': async (p) => {
+    const menu = async () => { await p.run(`[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`); await p.offers(/^Edit details and cover$/); };
+    await p.go('');
+    await p.offers(/^The Test Book, Jane Tester/);
+    await menu();
+    await p.offers(/^Remove from TorBox$/);
+    await p.tap(/^I purchased this book$/);
+    await p.sees(/Marked as purchased/);
+    await p.go('?again');
+    await p.offers(/^The Test Book, Jane Tester/);
+    await menu();
+    await p.sees(/can’t be removed from TorBox here/);
+    no(!(await p.names()).includes('Remove from TorBox'), 'a purchased book can be removed');
+    await p.picture('purchased');
+    await p.run('window.confirm = () => true');
+    await p.tap(/^Not purchased after all$/);
+    await wait(900);
+    await menu();
+    await p.offers(/^Remove from TorBox$/);
   },
   'player: play, skip, pause': async (p) => {
     await p.go('');

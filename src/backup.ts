@@ -5,6 +5,7 @@
 // smaller file one person hands to another. Nothing that lives in secure storage is ever read here
 // (or written by the caller): see SECRET_KEYS.
 
+import { restorePurchased } from './purchased';
 import { restampSetAside } from './set-aside';
 import { isHttpUrl, listServers, parseEbookServers, type EbookServer } from './readalong/ebook-servers';
 import { emptyDoc, hcLinkFields, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
@@ -338,6 +339,7 @@ export function replaceDoc(device: SyncDoc, file: SyncDoc, now: number): SyncDoc
   out.readElsewhere = stamp(device.readElsewhere ?? {}, file.readElsewhere ?? {});
   out.clips = stamp(device.clips ?? {}, file.clips ?? {});
   out.setAside = restampSetAside(file.setAside ?? {}, file.progress, now);
+  out.purchased = restorePurchased(device.purchased ?? {}, file.purchased ?? {}, now);
   out.settings = { value: file.settings.value, updated: now };
   out.ebookSearch = { value: file.ebookSearch.value, updated: now };
   out.ebookServers = stamp(device.ebookServers ?? {}, file.ebookServers ?? {});

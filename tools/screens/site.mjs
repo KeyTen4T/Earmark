@@ -86,7 +86,7 @@ function setUp(torrent, record) {
   window.fetch = async (u, init) => {
     u = String(u?.url ?? u);
     if (q.has('nokey') && u.includes('api.torbox.app')) window.__errors.push(`asked TorBox without an account: ${u}`);
-    if (q.has('nokey') && u.startsWith('https://itunes.apple.com/us/rss/')) return json({ feed: { entry: [{ id: { label: 'https://books.apple.com/1', attributes: { 'im:id': '1' } }, 'im:name': { label: 'The Chart Book' }, 'im:artist': { label: 'Ann Author' } }] } });
+    if ((q.has('nokey') || q.has('charts')) && u.startsWith('https://itunes.apple.com/us/rss/')) return json({ feed: { entry: [{ id: { label: 'https://books.apple.com/1', attributes: { 'im:id': '1' } }, 'im:name': { label: 'The Chart Book' }, 'im:artist': { label: 'Ann Author' } }] } });
     if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent, ...sent] });
     if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
     if (q.has('sources')) {

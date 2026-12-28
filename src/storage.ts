@@ -32,6 +32,7 @@ import type { TBTorrent } from './torbox';
 import type { LocalBook } from './local-books';
 import type { Watched } from './ready-watch';
 import type { PlacesGist } from './sync/places';
+import { isPurchased, parsePurchased, type Purchased } from './purchased';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
 import { autoStamp, shouldApplyRemoteProgress, shouldApplyRemoteStamp } from './remote-progress';
@@ -235,6 +236,25 @@ export async function setBookAside(hash: string, lastPlayed: number) {
 }
 export async function applyRemoteSetAside(remote: SetAside) {
   await serial(async () => { await setJSON('set_aside', mergeSetAside(await loadSetAside(), remote)); });
+}
+
+// ---- Books marked as bought, by info-hash (see purchased.ts) ----
+export const loadPurchased = async (): Promise<Purchased> => parsePurchased(await getJSON<unknown>('purchased', {}));
+export async function setPurchased(hash: string, value: boolean) {
+  await serial(async () => {
+    const all = await loadPurchased(), key = hash.toLowerCase();
+    await setJSON('purchased', { ...all, [key]: { value, updated: Math.max(Date.now(), (all[key]?.updated ?? 0) + 1) } });
+    emitLocalChange();
+  });
+}
+export async function applyRemotePurchased(remote: Purchased) {
+  await serial(async () => { await setJSON('purchased', mergeStamped(await loadPurchased(), remote)); });
+}
+/** Asked right before a book is removed from the account. Rejects when the marks can't be read: that is not "not bought". */
+export async function mayRemove(hash: string): Promise<boolean> {
+  const { value, corrupt } = parseStored<unknown>(await readItem('purchased'), {});
+  if (corrupt) throw new Error('The purchased marks couldn’t be read, so nothing was removed.');
+  return !isPurchased(parsePurchased(value), hash);
 }
 
 // ---- Offline downloads (device-local; deliberately absent from the sync document) ----

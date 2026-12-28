@@ -10,7 +10,7 @@ import { ShelfScroll } from '../components/ShelfScroll';
 import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside, loadKindleGist } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside, loadPurchased, setPurchased, mayRemove, loadKindleGist } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -52,6 +52,7 @@ import { ListeningStatsSheet } from './ListeningStats';
 import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
 import { Stars, StarsShown } from '../components/Stars';
+import { isPurchased, type Purchased } from '../purchased';
 import { isSetAside, type SetAside } from '../set-aside';
 import { addLocal, canAddLocal, removeLocal } from '../local-books-source';
 import { addMagnet, debridName, hasAccount, notInLibrary, deleteTorrent, reannounceTorrent } from '../debrid';
@@ -186,8 +187,9 @@ function LibraryScreenView(props: {
   }, []);
   // Started books put back under Want to listen, here or on another device.
   const [setAside, setSetAside] = useState<SetAside>({});
+  const [bought, setBought] = useState<Purchased>({});
   useEffect(() => {
-    const load = () => { void loadSetAside().then(setSetAside); };
+    const load = () => { void loadSetAside().then(setSetAside); void loadPurchased().then(setBought); };
     load();
     return onSyncApplied(load);
   }, []);
@@ -202,7 +204,26 @@ function LibraryScreenView(props: {
   const shelf = useMemo(() => books.filter((b) => !isHidden(b)), [books, isHidden]);
   const hiddenBooks = useMemo(() => books.filter(isHidden), [books, isHidden]);
 
+  /** Says so and answers false for a purchased book. Every removal from the account asks first. */
+  const removable = async (b: TBTorrent): Promise<boolean> => {
+    if (!b.hash) return true;
+    try {
+      if (await mayRemove(b.hash)) return true;
+      toast(`“${titleOf(b)}” is marked as purchased, so it stays in ${debridName()}`, 'err');
+      void loadPurchased().then(setBought);
+    } catch (e: any) { toast(e?.message ?? 'Couldn’t check whether this book is purchased', 'err'); }
+    return false;
+  };
+
+  const markPurchased = async (b: TBTorrent, on: boolean) => {
+    if (!on && !(await confirmAction('Take off the purchased mark?', `“${titleOf(b)}” can then be removed from ${debridName()} again. Nothing is removed now.`, 'Take off'))) return;
+    await setPurchased(b.hash, on);
+    setBought(await loadPurchased());
+    toast(on ? `Marked as purchased. It can’t be removed from ${debridName()} in Earmark` : 'No longer marked as purchased');
+  };
+
   const remove = async (b: TBTorrent) => {
+    if (!(await removable(b))) return;
     const unhide = () => setRemoving((h) => h.filter((id) => id !== b.id));
     if (nowPlayingId === b.id) player.stop();
     setRemoving((h) => [...h, b.id]);
@@ -402,12 +423,13 @@ function LibraryScreenView(props: {
       let res: Awaited<ReturnType<typeof add>>;
       try { res = await add(); } catch (e: any) {
         if (!/exist|already|duplicate/i.test(e?.message ?? '')) throw e;
+        if (!(await removable(b))) return;
         if (!(await confirmAction('Replace the old entry?', `${debridName()} still lists “${titleOf(b)}”, so the unavailable copy has to be deleted before it can be added again.`, 'Replace'))) return;
         await deleteTorrent(props.token, b.id);
         res = await add();
       }
       // TorBox can answer with the entry it already had: deleting that would undo the add.
-      if ((res?.torrent_id && res.torrent_id !== b.id) || res?.queued_id) await deleteTorrent(props.token, b.id).catch(() => {});
+      if ((res?.torrent_id && res.torrent_id !== b.id) || res?.queued_id) if (await mayRemove(b.hash).catch(() => false)) await deleteTorrent(props.token, b.id).catch(() => {});
       toast(`Added to ${debridName()} again`);
       props.onAdded(b.hash);
     } catch (e: any) {
@@ -921,6 +943,10 @@ function LibraryScreenView(props: {
               <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
                 onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
             )}
+            {!menu.local && !!props.token && !!menu.hash && (
+              <Button kind="ghost" icon={isPurchased(bought, menu.hash) ? 'lock-open-outline' : 'lock-closed-outline'} label={isPurchased(bought, menu.hash) ? 'Not purchased after all' : 'I purchased this book'}
+                onPress={() => { const b = menu; setMenu(null); void markPurchased(b, !isPurchased(bought, b.hash)).catch(saveFailed); }} />
+            )}
             {menu.local ? <Button kind="danger" icon="trash-outline" label="Remove from library"
               onPress={async () => {
                 const b = menu;
@@ -928,7 +954,9 @@ function LibraryScreenView(props: {
                 setMenu(null);
                 if (nowPlayingId === b.id) player.stop();
                 await removeLocal(b.hash).then(() => toast('Removed. The files are still on this device'), saveFailed);
-              }} /> : !props.token ? null : <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
+              }} /> : !props.token ? null : isPurchased(bought, menu.hash) ? (
+              <Text style={[T.small, { textAlign: 'center' }]}>Purchased, so it can’t be removed from {debridName()} here.</Text>
+            ) : <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
               onPress={async () => {
                 const b = menu;
                 if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;

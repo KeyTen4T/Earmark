@@ -55,6 +55,8 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
+- Unreleased: the purchased mark (`src/purchased.ts`) reaching a second device. Versions up to 1.3.61 carry it along but don't obey it.
+- Unreleased: the shop links on a TV (the user's onn has the Downloader app for a browser).
 - Unreleased: books from the device on a real phone, an SD card or the Flatpak (whose dialog hands out paths of its own), a very large folder on Android, and the desktop's real dialogs.
 - 1.3.61: the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).
 - 1.3.60: its parts one by one on a real phone (the user tried test builds with their own account: "it works", without saying which parts), another service than TorBox, Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check

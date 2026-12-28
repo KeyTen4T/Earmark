@@ -18,7 +18,7 @@ import { HistoryItem, KnownBook, isKnownBook, noKeyPick, recommend } from '../re
 import { loadHcLinks } from '../hardcover';
 import { usePlayerActions } from '../player/PlayerContext';
 import { hasAccount } from '../debrid';
-import { whereToBuy } from '../where-to-buy';
+import { SHOPS, whereToBuy } from '../where-to-buy';
 import { useLayout, isTV } from '../layout';
 import { MarkReadSheet } from '../components/MarkReadSheet';
 import { markedRead, type ReadElsewhere } from '../reading-history';
@@ -297,6 +297,14 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
           <Button icon="dice-outline" label={surpriseLabel} onPress={surprise} loading={surprising} />
         </View>
       ) : null}
+      {browsing ? (
+        <>
+          <Text style={[T.label, { paddingHorizontal: 20, marginTop: 20 }]}>Get audiobooks to keep</Text>
+          <ChipRow style={{ paddingTop: 10 }}>
+            {SHOPS.map((s) => <Chip key={s.name} icon={s.icon} label={s.name} onPress={() => openShop(s.url)} />)}
+          </ChipRow>
+        </>
+      ) : null}
       {showingChart && chart.length ? (
         <>
           <Text style={[T.label, { paddingHorizontal: 20, marginTop: 20, marginBottom: 10 }]}>
@@ -461,7 +469,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
               return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
                 disabled={already} onPress={() => setMarkOpen(true)} />;
             })() : null}
-            {account ? null : <WhereToBuy book={detail} />}
+            <WhereToBuy book={detail} />
             {detail.description ? <Text style={[T.body, { lineHeight: 21 }]}>{detail.description}</Text> : null}
             {info?.reviews?.length ? (
               <>
@@ -475,7 +483,6 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 ) : null}
               </>
             ) : null}
-            {account && detail.url ? <Button kind="ghost" icon="open-outline" label="Apple Books" onPress={() => Linking.openURL(detail.url!)} /> : null}
           </ScrollView>
         )}
       </Sheet>
@@ -487,13 +494,16 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   );
 }
 
+/** In the browser. Many a TV has none: then it says where to look. */
+const openShop = (url: string) => void Linking.openURL(url).catch(() => toast(`This device has no browser. Go to ${new URL(url).hostname.replace(/^www\./, '')} on your phone or computer`, 'err'));
+
 /** Shops and free collections that hand over files, each opened in the browser. */
 function WhereToBuy({ book }: { book: CatalogBook }) {
   return (
     <View style={{ gap: 8 }}>
       <Text style={T.label}>Where to get it</Text>
       {whereToBuy(book).map((s) => (
-        <Tap key={s.name} onPress={() => void Linking.openURL(s.url)} scaleTo={0.98} accessibilityRole="link" accessibilityLabel={`${s.name}. ${s.note}`} hoverStyle={{ backgroundColor: C.hover }}
+        <Tap key={s.name} onPress={() => openShop(s.url)} scaleTo={0.98} accessibilityRole="link" accessibilityLabel={`${s.name}. ${s.note}`} hoverStyle={{ backgroundColor: C.hover }}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8, borderRadius: R.md, backgroundColor: C.elevated }}>
           <Ionicons name={s.icon} size={18} color={C.accent} />
           <View style={{ flex: 1 }}>

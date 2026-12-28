@@ -50,6 +50,7 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
 - **Shops** in Discover (`src/where-to-buy.ts`): only places that hand over files Earmark can play.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with
   `debridName()`, read while rendering.
+- **Purchased books** (`src/purchased.ts`): whatever deletes a listed book from the account asks `mayRemove` right before; a mark that can't be read means no.
 - **Web downloads** (EPUBs TorBox fetched from a link) have negative ids (`listWebDownloads`). Look an EPUB up with `findInAccount`, never in `listTorrents` alone, and always
   tell the user when something is a direct download.
 - **EPUB servers** (`src/readalong/ebook-servers.ts`): a list that syncs per address. The old single address (`ebookSearch`) stays its first entry for versions up to 1.3.54,

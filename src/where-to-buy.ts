@@ -4,6 +4,13 @@ import type { CatalogBook } from './catalog';
 
 export type Shop = { name: string; note: string; url: string; icon: 'cart-outline' | 'gift-outline' };
 
+/** Their front pages, for the Discover page itself. */
+export const SHOPS = [
+  { name: 'Libro.fm', url: 'https://libro.fm', icon: 'cart-outline' },
+  { name: 'Downpour', url: 'https://www.downpour.com', icon: 'cart-outline' },
+  { name: 'LibriVox · free', url: 'https://librivox.org', icon: 'gift-outline' },
+] as const;
+
 export function whereToBuy(book: Pick<CatalogBook, 'title' | 'author'>): Shop[] {
   const q = encodeURIComponent([book.title, book.author].filter(Boolean).join(' '));
   return [
