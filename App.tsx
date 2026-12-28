@@ -11,7 +11,7 @@ import { C, T, isDarkTheme, isFestive } from './src/theme';
 import { Snowfall, TreeLine, TREES_H } from './src/components/Festive';
 import { initTheme, useThemeVersion } from './src/use-theme';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
-import { TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
+import { appPage, TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, PLAYER_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { setHomePermits } from './src/scrapers/home-network';
 import { ToastHost, toast, saveFailed, confirmAction, Sheet, Button } from './src/components/ui';
 import { CrashGuard, ProblemPage } from './src/components/CrashScreen';
@@ -535,7 +535,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }, []);
 
   return (
-    <View key={themeKey} style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>
+    <View key={themeKey} ref={appPage} collapsable={false} style={{ flex: 1, backgroundColor: C.bg }} onTouchStart={player.touch}>
      <View style={{ flex: 1, flexDirection: 'row' }}>
       {wide ? <Sidebar tab={tab} onChange={setTab} onAdd={() => { setTab('library'); setAddRequest((n) => n + 1); }} /> : null}
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>

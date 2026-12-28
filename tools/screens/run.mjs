@@ -122,12 +122,16 @@ const checks = {
     await p.tap(/^The Test Book, Jane Tester/);
     await p.offers(/^Pause$/);
     await wait(700);
-    await p.pull(200, 300, 60);
+    await p.pull(200, 300, 180);
     await wait(600);
     no(await isOpen(), 'a short pull closed it');
-    await p.pull(200, 300, 260, () => p.picture('player-pulled'));
+    await p.pull(200, 300, 290, () => p.picture('player-pulled'));
     await wait(120);
     await p.picture('player-landing');
+    // The flying cover comes to rest on the mini player's own: both are square and centred on the same spot.
+    await wait(230);
+    const covers = await p.run(`[...document.querySelectorAll('div')].map(e=>e.getBoundingClientRect()).filter(r=>r.top>700&&r.bottom<=innerHeight&&Math.abs(r.width-r.height)<1&&r.width>40&&r.width<56&&r.left<30).map(r=>Math.round(r.top+r.height/2))`);
+    no(covers.length > 1 && Math.max(...covers) - Math.min(...covers) <= 6, `the cover landed beside the mini player's (${covers})`);
     await wait(900);
     no(!(await isOpen()), 'a long pull did not close it');
     no((await p.names()).includes('Pause'), 'the mini player is not there, or the book stopped');
@@ -436,7 +440,9 @@ try {
   }));
   await Promise.all(Array.from({ length: 4 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
 } finally {
+  const gone = new Promise((r) => { browser.once('exit', r); setTimeout(r, 5000); }); // it writes to its folder until then
   browser.kill();
+  await gone;
   site.stop();
   await wait(500);
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });

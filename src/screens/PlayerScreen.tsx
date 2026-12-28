@@ -60,13 +60,16 @@ import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
 import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
 import { CarMode } from './CarMode';
-import { MINI_COVER, miniCover, type PlayerBarSheet } from '../components/Chrome';
-import { closesPlayer, flight, isPullDown, type Spot } from '../player/dismiss';
+import { appPage, MINI_COVER, miniCover, type PlayerBarSheet } from '../components/Chrome';
+import { closesPlayer, flight, isPullDown, spotAt, type Spot } from '../player/dismiss';
 
-/** Where a square view is on the screen, or null when it can't be told. */
-function spotOf(view: View | null, done: (s: Spot | null) => void) {
-  if (!view) return done(null);
-  view.measureInWindow((x, y, w, h) => done(w > 0 ? { x: x + w / 2, y: y + h / 2, size: w } : null));
+/**
+ * Where a square view is laid out on its full-screen page, or null when it can't be told. Laid out, not drawn: a pull
+ * under way makes no difference, nor does the player being in a window of its own.
+ */
+function spotOf(view: View | null, page: View | null, done: (s: Spot | null) => void) {
+  if (!view || !page) return done(null);
+  view.measureLayout(page, (x, y, w) => done(spotAt(x, y, w)), () => done(null));
 }
 
 /**
@@ -81,7 +84,10 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
   const fly = useRef(new Animated.Value(0)).current; // 0 to 1 as the cover goes to the mini player
   const to = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), shrink: new Animated.Value(0) }).current;
   const art = useRef<View>(null);
-  const rest = useRef<Spot | null>(null); // the cover's place before the pull: a moving view can't be measured reliably
+  const page = useRef<View>(null);
+  // Both covers' places, taken as a pull begins, so that letting go need not wait.
+  const rest = useRef<Spot | null>(null);
+  const mini = useRef<Spot | null>(null);
   const leaving = useRef(false);
   const pulledAt = useRef(0);
   const now = useRef({ height, coverScale, onClose, calm });
@@ -95,17 +101,22 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
     leaving.current = false;
   }, [visible, drawn]);
 
+  const measure = (done?: () => void) => {
+    rest.current = mini.current = null;
+    spotOf(miniCover.current, appPage.current, (s) => { mini.current = s; });
+    spotOf(art.current, page.current, (s) => { rest.current = s; done?.(); });
+  };
   const leave = useRef((pulled: number) => {
     if (leaving.current) return;
     leaving.current = true;
     if (now.current.calm) return now.current.onClose();
     const end = () => now.current.onClose();
     let begun = false;
-    const go = (mini: Spot | null) => {
+    const go = () => {
       if (begun) return;
       begun = true;
       const from = art.current && rest.current;
-      const way = flight(from && { x: from.x, y: from.y + pulled, size: from.size * now.current.coverScale }, mini && { ...mini, size: MINI_COVER });
+      const way = flight(from && { x: from.x, y: from.y + pulled, size: from.size * now.current.coverScale }, mini.current && { ...mini.current, size: MINI_COVER });
       if (!way) {
         Animated.timing(drag, { toValue: now.current.height, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(end);
         return;
@@ -113,18 +124,18 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
       to.x.setValue(way.x);
       to.y.setValue(way.y);
       to.shrink.setValue(way.scale - 1);
-      Animated.timing(fly, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(end);
+      Animated.timing(fly, { toValue: 1, duration: 380, easing: Easing.bezier(0.25, 0.1, 0.1, 1), useNativeDriver: true }).start(end);
     };
-    setTimeout(() => go(null), 150); // it closes even if the measuring never answers
-    const toMini = () => spotOf(miniCover.current, go);
-    if (pulled > 0) toMini();
-    else spotOf(art.current, (s) => { rest.current = s; toMini(); });
+    if (pulled > 0 && mini.current && (rest.current || !art.current)) return go();
+    setTimeout(go, 150); // it closes even if the measuring never answers
+    if (pulled > 0) spotOf(miniCover.current, appPage.current, (s) => { mini.current = s; go(); });
+    else measure(go);
   }).current;
 
   const back = () => Animated.spring(drag, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => !leaving.current && isPullDown(g.dx, g.dy),
-    onPanResponderGrant: () => spotOf(art.current, (s) => { rest.current = s; }),
+    onPanResponderGrant: () => measure(),
     onPanResponderMove: (_e, g) => { if (!leaving.current) drag.setValue(Math.max(0, g.dy)); },
     onPanResponderRelease: (_e, g) => {
       pulledAt.current = Date.now();
@@ -143,7 +154,7 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
   }).current;
   /** In a browser, letting go of the mouse after a pull is also a click on what is under it; that one is ignored. */
   const unlessPulled = (press: () => void) => () => { if (Date.now() - pulledAt.current > 100) press(); };
-  return { drag, art, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
+  return { drag, art, page, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
 }
 
 /** Its own tag, so leaving car mode does not end it, nor the other way round. */
@@ -834,7 +845,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           onTouchStart never takes the responder, so scrolling the text and pressing buttons work as
           usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
           that keeps the chrome hidden. */}
-      <Animated.View
+      <Animated.View ref={pull.page} collapsable={false}
         style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg, opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }), transform: [
           { translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }), pull.drag) },
           { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
@@ -842,15 +853,18 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         onTouchStart={onRootTouchStart}
       >
         {/* Darker behind the chapter list, and darkest behind the read-along text. */}
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.fade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
+        {/* Kept as one finished picture on Android, so moving it costs nothing. */}
+        <Animated.View pointerEvents="none" renderToHardwareTextureAndroid={pulls} style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.fade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
           fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         </Animated.View>
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
-        <SafeAreaView edges={['top']} style={twoPane
+        {/* A page that can be pulled down keeps a fixed gap for the status bar instead: SafeAreaView drops its own as soon
+            as the page has left the bar, and everything on it would jump up in the middle of the pull. */}
+        <SafeAreaView edges={pulls ? [] : ['top']} style={twoPane
           ? { flex: 1, paddingTop: 6, paddingBottom: bottomPad, width: '100%' }
-          : { flex: 1, paddingTop: 6, paddingBottom: bottomPad, paddingHorizontal: 24, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
+          : { flex: 1, paddingTop: 6 + (pulls ? appInsets.top : 0), paddingBottom: bottomPad, paddingHorizontal: 24, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
           {twoPane ? splitBody : singleBody}
         </SafeAreaView>
 

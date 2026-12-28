@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closesPlayer, flight, isPullDown } from '../src/player/dismiss';
+import { closesPlayer, flight, isPullDown, spotAt } from '../src/player/dismiss';
 import { smallCover } from '../src/cover-size';
 
 test('pull down: only a clearly downward move takes over from a tap or a sideways stroke', () => {
@@ -10,13 +10,16 @@ test('pull down: only a clearly downward move takes over from a tap or a sideway
   assert.equal(isPullDown(0, -40), false);
 });
 
-test('pull down: far or flicked closes, short or thrown back up does not', () => {
-  assert.equal(closesPlayer(200, 0, 900), true);
-  assert.equal(closesPlayer(60, 0, 900), false);
-  assert.equal(closesPlayer(60, 1.2, 900), true);
-  assert.equal(closesPlayer(10, 1.2, 900), false);
-  assert.equal(closesPlayer(300, -0.8, 900), false);
-  assert.equal(closesPlayer(120, 0, 500), true); // a short screen needs less
+test('pull down: it takes 1/3.5 of the screen, slow or fast', () => {
+  assert.equal(closesPlayer(250, 0, 910), false);
+  assert.equal(closesPlayer(260, 0, 910), true);
+  assert.equal(closesPlayer(120, 5, 910), false); // a fast short flick
+  assert.equal(closesPlayer(400, -0.8, 910), false); // thrown back up
+});
+
+test('a view with no size has no spot', () => {
+  assert.deepEqual(spotAt(32, 126, 348), { x: 206, y: 300, size: 348 });
+  assert.equal(spotAt(0, 0, 0), null);
 });
 
 test('the cover flies centre to centre and shrinks to the small one', () => {

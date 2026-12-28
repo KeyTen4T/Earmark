@@ -60,6 +60,8 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void
 
 /** The mini player's cover, for the big one to land on as the player closes. */
 export const miniCover = React.createRef<View>();
+/** The app's whole page, under the player's. */
+export const appPage = React.createRef<View>();
 export const MINI_COVER = 46;
 
 /** The mini player's progress line, by itself: it is all that has to be drawn again as the book plays. */
