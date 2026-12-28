@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { C, T, THEMES, resolveTheme, themeAvailable, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint, accentOnWashColor, badgeColor, readalongDim, setupBackdrop } from '../src/theme';
+import { C, T, THEMES, resolveTheme, storedTheme, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint, accentOnWashColor, badgeColor, readalongDim, setupBackdrop } from '../src/theme';
 import { bestInk, composite, contrastRatio, mixColor, rgba } from '../src/contrast';
 
 test('theme: Ember is the default and matches the original palette', () => {
@@ -47,20 +47,13 @@ test("theme: matching the phone's dark mode", () => {
   assert.equal(resolveTheme('paper', true, 'light'), 'paper');
   assert.equal(resolveTheme('forest', true, null), 'forest');
   assert.equal(resolveTheme('forest', true, 'unspecified'), 'forest');
-  const dec = new Date(2026, 11, 24);
-  assert.equal(resolveTheme('christmas', true, 'light', dec), 'christmas');
-  assert.equal(resolveTheme('christmas', true, 'dark', dec), 'ember');
 });
 
-test('theme: Christmas only in December', () => {
-  assert.equal(themeAvailable('christmas', new Date(2026, 11, 1)), true);
-  assert.equal(themeAvailable('christmas', new Date(2026, 11, 31, 23, 59)), true);
-  assert.equal(themeAvailable('christmas', new Date(2027, 0, 1)), false);
-  assert.equal(themeAvailable('christmas', new Date(2026, 10, 30)), false);
-  assert.equal(themeAvailable('ember', new Date(2027, 5, 1)), true);
-  assert.equal(resolveTheme('christmas', false, null, new Date(2027, 0, 1)), 'paper');
-  assert.equal(resolveTheme('christmas', true, 'dark', new Date(2027, 0, 1)), 'ember');
-  assert.equal(resolveTheme('christmas', false, null, new Date(2027, 11, 1)), 'christmas');
+test('theme: a stored choice of the removed Christmas theme is Paper, anything unknown Ember', () => {
+  assert.equal(storedTheme('christmas'), 'paper');
+  assert.equal(storedTheme('forest'), 'forest');
+  assert.equal(storedTheme('neon'), 'ember');
+  assert.equal(storedTheme(null), 'ember');
 });
 
 test('theme: faint reads on surface and elevated in every theme', () => {

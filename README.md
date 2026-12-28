@@ -29,7 +29,7 @@ Earmark checks for a new version once a day and offers it.
 - **Keeps your shelves.** In progress, Want to listen and Finished, with dates and your own ratings.
 - **Saves moments.** Clip what you're hearing, with a note, and find it again later.
 - **Counts, if you like that.** Listening time, streaks, a weekly goal and a year in review.
-- **Looks good.** Five themes, colours from the cover, and a Christmas theme in December.
+- **Looks good.** Five themes, and colours from the cover.
 
 ![Earmark on a Linux desktop, with the chapters beside the player](docs/pictures/desktop.png)
 

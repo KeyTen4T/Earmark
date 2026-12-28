@@ -2,7 +2,7 @@ import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, THEMES, THEME_ORDER, themeAvailable, badgeColor } from '../theme';
+import { C, R, T, THEMES, THEME_ORDER, badgeColor } from '../theme';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
 import { Tap, Sheet, Lingering, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
@@ -1191,8 +1191,7 @@ function ThemePicker() {
   const [prefs, setPrefs] = useState(themePrefs());
   const device = isTV ? 'TV' : Platform.OS === 'web' ? 'computer' : 'phone';
   const matchTitle = `Match the ${device}'s dark mode`;
-  // A seasonal theme out of season is neither listed nor shown; a choice of it counts as Paper until it comes back.
-  const chosen = themeAvailable(prefs.chosen) ? prefs.chosen : 'paper';
+  const { chosen } = prefs;
   const light = !THEMES[chosen].dark;
   const dayPick = light ? chosen : 'paper';
   const nightPick = light ? 'ember' : chosen;
@@ -1200,7 +1199,7 @@ function ThemePicker() {
     <View>
       <View style={{ padding: 14, gap: 10 }}>
         <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          {THEME_ORDER.filter((n) => themeAvailable(n)).map((n) => {
+          {THEME_ORDER.map((n) => {
             const t = THEMES[n];
             const active = n === chosen;
             return (

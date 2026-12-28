@@ -4,10 +4,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, accentOnWash, hcWash, tint, isDarkTheme, isFestive } from '../theme';
+import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, accentOnWash, hcWash, tint, isDarkTheme } from '../theme';
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Ring, RiseNote, SlideText, useCalm } from '../components/motion';
-import { SnowCap, SnowDome, SnowDrift, Snowfall } from '../components/Festive';
 import { Tap, Cover, Sheet, Lingering, haptic, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayback, usePlayer, usePlayerTick } from '../player/PlayerContext';
@@ -784,7 +783,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           {skipRise(-1)}
         </View>
         <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <SnowDome size={compact ? 60 : 84} />
         <Ring trigger={playPress} size={compact ? 60 : 84} color={C.accent} />
         <Tap onPress={() => { setPlayPress((n) => n + 1); p.toggle(); }} haptic scaleTo={0.9} accessibilityLabel={t.playing ? 'Pause' : 'Play'} style={{ width: compact ? 60 : 84, height: compact ? 60 : 84, borderRadius: compact ? 30 : 42, overflow: 'hidden' }}>
           <LinearGradient colors={[C.accent, C.accentDeep]} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -856,7 +854,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
               <Tap onPress={pull.unlessPulled(() => setSheet('menu'))} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} onReady={() => pull.ready('cover')} />
-                <SnowCap inset={R.lg} h={12} seed={2} />
               </Tap>
             </Animated.View>
             </Animated.View>
@@ -883,7 +880,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
               <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={paneArt} radius={R.lg} />
-                <SnowCap inset={R.lg} h={12} seed={4} />
               </Tap>
             </Animated.View>
           </View>
@@ -1021,7 +1017,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
         {carMode ? null : ending}
         {carDrawn && <CarMode visible={carMode} onClose={() => setCarMode(false)} />}
-        {isFestive() && !carMode ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: pull.fade }]}><SnowDrift /><Snowfall /></Animated.View> : null}
         {/* The app's own toast host is drawn under this Modal. */}
         <ToastHost />
       </Animated.View>
@@ -1134,7 +1129,6 @@ function Pill({ icon, label, onPress, active, accessibilityLabel }: { icon: any;
     }}>
       <Ionicons name={icon} size={15} color={active ? on : C.sub} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: active ? on : C.text, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
-      <SnowCap inset={14} h={6} seed={label.length} />
     </Tap>
   );
 }

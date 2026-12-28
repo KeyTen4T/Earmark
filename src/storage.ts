@@ -23,7 +23,7 @@ import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
 import { dropServer, listServers, parseEbookServers, putServer, serverId, type EbookServer, type EbookServerMap, type EbookServerState } from './readalong/ebook-servers';
 import { mergeStamped } from './sync/merge';
-import { isThemeName, type ThemeName } from './theme';
+import { storedTheme, type ThemeName } from './theme';
 import { currentTask, serial } from './write-queue';
 import { forgetDebrid, rememberService, setDebridStore } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
@@ -1014,10 +1014,7 @@ export const takePersonalSources = (): Promise<void> => serial(async () => {
 });
 
 // ---- The look (device-local: a phone and a TV in different rooms may want different ones) ----
-export const loadThemeName = async (): Promise<ThemeName> => {
-  const v = await getJSON<unknown>('theme', 'ember');
-  return isThemeName(v) ? v : 'ember';
-};
+export const loadThemeName = async (): Promise<ThemeName> => storedTheme(await getJSON<unknown>('theme', 'ember'));
 export const saveThemeName = (name: ThemeName) => setJSON('theme', name);
 /** "Match the phone's dark mode", off unless turned on. */
 export const loadThemeFollow = async () => (await getJSON<unknown>('theme_follow', false)) === true;
