@@ -31,7 +31,7 @@ import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, removeDownload } from '../downloads';
 import { epubToSend, sendToKindle } from '../kindle/send';
 import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
-import { type DownloadBook, type Downloads } from '../downloads/state';
+import { isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { DownloadControls, downloadStatus } from '../components/DownloadControls';
 import { DownloadsSheet } from '../components/DownloadsSheet';
 import { matchesLibrarySearch } from '../library-search';
@@ -1232,28 +1232,39 @@ const bookMarks = (local?: boolean, purchased?: boolean): string[] => [local && 
 const spokenMarks = (local?: boolean, purchased?: boolean) => bookMarks(local, purchased).map((x) => x.toLowerCase());
 
 /**
- * The badges on a cover, stacked in its bottom right corner: Local, Purchased, and the download below them. One corner for all,
- * as "Purchased" and "Downloaded" don't fit side by side on a phone. The cover under them gets `marked`.
+ * The badges on a cover, all in its bottom right corner. A finished download is only its green icon, left of the others; one under
+ * way says how far it is on a line below them, as two words don't fit side by side on a phone. The cover gets `marked`.
  */
 function CoverMarks({ local, purchased, download, style }: { local?: boolean; purchased?: boolean; download?: DownloadBook; style?: ViewStyle }) {
   const marks = bookMarks(local, purchased);
   const rec = Platform.OS !== 'web' ? download : undefined;
   if (!marks.length && !rec) return null;
+  const done = !!rec && isComplete(rec);
   return (
     <View pointerEvents="none" style={[{ position: 'absolute', bottom: 8, left: 8, right: 8, alignItems: 'flex-end', gap: 4 }, style]}>
-      {marks.map((mark) => (
-        <View key={mark} style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
-          <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
+      {marks.map((mark, i) => (
+        <View key={mark} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {done && i === marks.length - 1 ? <DownloadMark rec={rec} /> : null}
+          <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
+            <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
+          </View>
         </View>
       ))}
-      {rec ? <DownloadMark rec={rec} /> : null}
+      {rec && !(done && marks.length) ? <DownloadMark rec={rec} /> : null}
     </View>
   );
 }
 
-/** Progress while downloading, a tick when done. */
+/** Progress while downloading, only a green icon when done. */
 function DownloadMark({ rec }: { rec: DownloadBook }) {
   const { text, icon, color } = downloadStatus(rec);
+  if (isComplete(rec)) {
+    return (
+      <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, padding: 4 }}>
+        <Ionicons name={icon} size={15} color={color} />
+      </View>
+    );
+  }
   return (
     <View style={{ maxWidth: '100%', backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
       <Ionicons name={icon} size={12} color={color} />
