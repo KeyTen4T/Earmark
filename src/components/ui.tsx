@@ -131,11 +131,12 @@ export function StickyBar({ y, title }: { y: Animated.Value; title: string }) {
 export type TapProps = Omit<PressableProps, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; scaleTo?: number; haptic?: boolean; onMenu?: () => void; hoverStyle?: StyleProp<ViewStyle>; children?: React.ReactNode };
 
 /**
- * Pressable that gently scales down while held. `haptic` adds a tick when pressed.
+ * Pressable that gently scales down while held, with a tick when pressed. `haptic={false}` leaves the tick out,
+ * for a press that gives its own.
  * `onMenu` opens the item's options: a long press on a phone, a right-click on desktop.
  * `ref` reaches the focusable native view, so a TV screen can link controls with nextFocus*.
  */
-export const Tap = React.forwardRef<View, TapProps>(function Tap({ style, children, scaleTo = 0.96, haptic: buzz, onMenu, hoverStyle, accessibilityLabel, accessibilityRole = 'button', accessibilityState, ...rest }, ref) {
+export const Tap = React.forwardRef<View, TapProps>(function Tap({ style, children, scaleTo = 0.96, haptic: buzz = true, onMenu, hoverStyle, accessibilityLabel, accessibilityRole = 'button', accessibilityState, ...rest }, ref) {
   const v = useRef(new Animated.Value(1)).current;
   // Hover is a desktop nicety only: on a touch screen these never fire, so the mobile look is untouched.
   const [hovered, setHovered] = React.useState(false);
@@ -608,13 +609,13 @@ export function ToastHost() {
   );
 }
 
-/** A Switch wrapped so a TV remote's focus shows the accent ring; a phone never sees it. */
+/** A Switch with a tick when flipped, wrapped so a TV remote's focus shows the accent ring; a phone never sees that. */
 export function FocusSwitch(props: React.ComponentProps<typeof Switch>) {
   const [focused, setFocused] = useState(false);
   return (
     // In a browser the click would go on to a row around it, which opens something.
     <View style={isTV && focused ? tvFocusRing() : null} {...(Platform.OS === 'web' ? { onClick: (e: any) => e.stopPropagation() } : {}) as object}>
-      <Switch {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
+      <Switch {...props} onValueChange={(v) => { haptic(); return props.onValueChange?.(v); }} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }} />
     </View>
   );
 }

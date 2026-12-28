@@ -67,7 +67,7 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
   waiting (`hold`), never a failure. The JS loop downloads; Android's job (`EarmarkJob.kt`) only keeps it alive, or starts it again without a screen (`runDownloads`), so nothing there may need the UI.
 - **Notifications** go through `src/background.ts`, and only while the app is closed; open, it is a toast. Permission is asked once, at the first download or added book.
 - **Download buttons** in any menu are `DownloadControls`, and what to say after starting one is `sayStarted`.
-- **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths.
+- **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths. `Tap` and `FocusSwitch` tick by themselves; a press with its own vibration passes `haptic={false}`.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a

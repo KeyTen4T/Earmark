@@ -17,7 +17,7 @@ import { CoverBackdrop } from './CoverBackdrop';
 import { ClipsSheet } from './ClipsSheet';
 import { Stars } from './Stars';
 import { Lift } from './motion';
-import { Button, Cover, FadeIn, IconButton, Tap, ToastHost, toast } from './ui';
+import { Button, Cover, FadeIn, IconButton, Tap, ToastHost, haptic, toast } from './ui';
 import { notInLibrary } from '../debrid';
 
 export function useEnding(): Ending | null {
@@ -187,7 +187,7 @@ export function FinishBar() {
   if (!why) return null;
   return (
     <View style={[boxed, { flexDirection: 'row', alignItems: 'center' }]}>
-      <Tap onPress={p.finishBook} accessibilityLabel={`Mark ${entry?.title ?? p.displayTitle} as finished`} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
+      <Tap haptic={false} onPress={() => { haptic('bump'); p.finishBook(); }} accessibilityLabel={`Mark ${entry?.title ?? p.displayTitle} as finished`} style={{ flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', padding: 10 }}>
         <Ionicons name="checkmark-circle-outline" size={18} color={accentOnWash()} />
         <Text numberOfLines={2} style={{ color: C.text, flex: 1, fontSize: 13 }}>{why === 'extras' ? 'The story is over; only extras are left.' : 'Done with this book?'} <Text style={{ color: accentOnWash(), fontWeight: '700' }}>Mark as finished</Text></Text>
       </Tap>

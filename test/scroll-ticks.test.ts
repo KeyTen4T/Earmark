@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scrollTicks } from '../src/scroll-ticks';
+import { scrollTicks, scrubTicks } from '../src/scroll-ticks';
 
 const STEP = 100;
 /** Moves from one place to another, `by` at a time, and counts the ticks. */
@@ -50,4 +50,35 @@ test('a shelf not measured yet gives none', () => {
   const t = scrollTicks();
   t.hold(0, 0);
   assert.equal(t.move(50, 0), false);
+});
+
+const scrub = (t: ReturnType<typeof scrubTicks>, from: number, to: number, mark?: number) => {
+  const felt = { tick: 0, brush: 0 };
+  for (let i = 1; i <= 200; i++) { const k = t.move(from + ((to - from) * i) / 200, mark); if (k) felt[k]++; }
+  return felt;
+};
+
+test('the seek bar has faint notches', () => {
+  const t = scrubTicks();
+  t.hold(0.2);
+  assert.deepEqual(scrub(t, 0.2, 0.7), { tick: 0, brush: 10 });
+});
+
+test('the ends of the seek bar tick once, however long the finger pushes on', () => {
+  const t = scrubTicks();
+  t.hold(0.93);
+  assert.equal(t.move(1), 'tick');
+  assert.equal(t.move(1), null);
+  assert.equal(t.move(0.98), null);
+  assert.equal(t.move(0), 'tick');
+  assert.equal(t.move(0), null);
+});
+
+test('the spot a jump came from ticks when passed, both ways, and not when the drag starts on it', () => {
+  const t = scrubTicks();
+  t.hold(0.2);
+  assert.equal(scrub(t, 0.2, 0.7, 0.512).tick, 1);
+  assert.equal(scrub(t, 0.7, 0.2, 0.512).tick, 1);
+  t.hold(0.512);
+  assert.equal(scrub(t, 0.512, 0.7, 0.512).tick, 0);
 });

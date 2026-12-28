@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
-import { Tap, Sheet, Button, Empty, Bar, confirmAction } from './ui';
+import { Tap, Sheet, Button, Empty, Bar, confirmAction, haptic } from './ui';
 import { TBTorrent } from '../torbox';
 import { BookMeta } from '../storage';
 import { loadQuizTargets, loadShelfTargets, createQuiz, type ShelfBook, useEbook as takeEbook, type FinishedTarget } from '../quiz-source';
@@ -119,6 +119,7 @@ export function QuizSheet(props: { onClose: () => void } & (
     if (!q || answers[index] != null) return;
     setAnswers((prev) => prev.map((a, i) => (i === index ? choice : a)));
     setShowRecap(choice !== q.answer);
+    haptic(choice === q.answer ? 'bump' : 'tick'); // a right answer feels a little firmer
   };
 
   const next = () => {
@@ -244,7 +245,7 @@ export function QuizSheet(props: { onClose: () => void } & (
               const isRight = answered && i === q.answer;
               const isWrongPick = answered && i === picked && i !== q.answer;
               return (
-                <Tap key={i} disabled={answered} onPress={() => answer(i)}
+                <Tap key={i} haptic={false} disabled={answered} onPress={() => answer(i)}
                   accessibilityLabel={answered ? `${o}${isRight ? ', right answer' : isWrongPick ? ', your answer, wrong' : ''}` : o}
                   accessibilityState={{ disabled: answered, selected: picked === i }}
                   style={{

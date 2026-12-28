@@ -23,6 +23,11 @@ in the private `KeyTen4T/Earmark-private`.
   - Three fixes from the same review: behind the read-along text the stand-in for a missing cover is as dark as a real cover (the accent was hard to read on it), "Surprise me" fills a phone's width,
     and the Top 10 number sits top left, where it can't cover the title of a book without a cover (`Cover`'s `ranked`). Checked in headless Chrome only.
   - The user doesn't want to release yet. The GitHub description still says "TorBox audiobook player", to change with the release.
+- **Unreleased: more of the subtle vibrations** (28 Dec), asked for by the user ("expand on the subtle vibrations"). Only the three strengths they had picked, no new ones.
+  - Every tap and switch now ticks, where about 70 controls (the mini player's skip, speeds, sleep times, chapters, stars) had none: `Tap` ticks unless told `haptic={false}`, for a press that gives its own.
+  - The seek bar has 20 faint notches while dragged, a tick at either end and at the ring a jump came from, and one on letting go (`scrubTicks`, `src/scroll-ticks.ts`).
+  - Pulling the Library down to refresh ticks; a right quiz answer and "Mark as finished" on the card in the player are the firmer bump.
+  - Not chosen: anything that vibrates by itself (the sleep timer, a book's end, a finished download), as the listener may be asleep. The user tried a test build on their Pixel 7: "it works", without saying which parts.
 - **Unreleased: the Christmas theme is gone** (28 Dec), asked for by the user, with all it drew (`Festive.tsx`) and the code for themes of one month. A device that had it chosen shows Paper (`storedTheme`).
 - **1.3.61: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
   - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,

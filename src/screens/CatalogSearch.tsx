@@ -412,7 +412,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 <Text numberOfLines={1} style={[T.small, { flex: 1 }]}>{[b.genre, b.year].filter(Boolean).join('  ·  ')}</Text>
               </View>
             </View>
-            <Tap onPress={() => toggleWanted(b)} hitSlop={8} scaleTo={0.85} accessibilityLabel={wanted(b) ? 'Remove from Want to listen' : 'Save to Want to listen'} style={{
+            <Tap haptic={false} onPress={() => toggleWanted(b)} hitSlop={8} scaleTo={0.85} accessibilityLabel={wanted(b) ? 'Remove from Want to listen' : 'Save to Want to listen'} style={{
               width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
               backgroundColor: wanted(b) ? accentWash(0.15) : C.elevated, borderWidth: 1, borderColor: wanted(b) ? C.accent : C.line,
             }}>

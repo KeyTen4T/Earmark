@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, View, PanResponder, Text, LayoutChangeEvent, findNodeHandle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, accentWash, accentOnWash, fmtTime, pct, tint } from '../theme';
-import { Tap } from './ui';
+import { Tap, haptic } from './ui';
 import { isTV } from '../layout';
 import { SlideText, useGlide } from './motion';
 import { scrubStep } from '../player/scrub';
+import { scrubTicks } from '../scroll-ticks';
+import { brush } from '../touch';
 
 type Props = {
   position: number; duration: number; onSeek: (s: number) => void;
@@ -17,7 +19,7 @@ type Props = {
   back?: { text: string; mark: number | null; onPress: () => void } | null;
 };
 
-/** Draggable seek bar. Shows a live preview time while dragging and seeks on release. */
+/** Draggable seek bar. Shows a live preview time while dragging, with faint notches under the finger, and seeks on release. */
 export function Scrubber(props: Props) {
   return isTV ? <TVScrubber {...props} /> : <TouchScrubber {...props} />;
 }
@@ -142,6 +144,9 @@ function TouchScrubber({ position, duration, onSeek, step = 15, start = 0, label
   const d = useRef({ start, duration });
   const held = useRef({ start, duration }); // the stretch the drag began in: playback may cross into the next chapter
   const startX = useRef(0);
+  const ticks = useRef(scrubTicks()).current;
+  const mark = useRef<number | null>(null);
+  mark.current = back?.mark ?? null;
   w.current = width;
   d.current = { start, duration };
 
@@ -149,9 +154,14 @@ function TouchScrubber({ position, duration, onSeek, step = 15, start = 0, label
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => d.current.duration > 0,
     onMoveShouldSetPanResponder: () => d.current.duration > 0,
-    onPanResponderGrant: (e) => { held.current = d.current; startX.current = e.nativeEvent.locationX; setDrag(frac(startX.current)); },
-    onPanResponderMove: (_e, g) => setDrag(frac(startX.current + g.dx)),
-    onPanResponderRelease: (_e, g) => { const f = frac(startX.current + g.dx); setDrag(null); onSeekRef.current(held.current.start + f * held.current.duration); },
+    onPanResponderGrant: (e) => { held.current = d.current; startX.current = e.nativeEvent.locationX; const f = frac(startX.current); ticks.hold(f); setDrag(f); },
+    onPanResponderMove: (_e, g) => {
+      const f = frac(startX.current + g.dx);
+      const felt = ticks.move(f, mark.current === null ? null : mark.current / held.current.duration);
+      if (felt === 'tick') haptic(); else if (felt) void brush();
+      setDrag(f);
+    },
+    onPanResponderRelease: (_e, g) => { const f = frac(startX.current + g.dx); setDrag(null); haptic(); onSeekRef.current(held.current.start + f * held.current.duration); },
     onPanResponderTerminate: () => setDrag(null),
   })).current;
   const onSeekRef = useRef(onSeek);

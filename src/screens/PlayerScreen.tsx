@@ -852,7 +852,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <View ref={pull.art} nativeID="pull-cover" collapsable={false}>
             <Animated.View style={{ transform: pull.cover }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={pull.unlessPulled(() => setSheet('menu'))} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+              <Tap haptic={false} onPress={pull.unlessPulled(() => { haptic(); setSheet('menu'); })} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} onReady={() => pull.ready('cover')} />
               </Tap>
             </Animated.View>

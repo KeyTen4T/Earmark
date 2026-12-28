@@ -6,7 +6,7 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
 
 - **Unreleased** (branch `on-device-books`): books from the device itself, no account needed, shops in Discover, and AudioBookBay no longer comes with the app
   (`src/local-books.ts`, `src/local-books-source.ts`, `desktop/local-files.js`, `src/where-to-buy.ts`, `src/scrapers/personal.ts`, `tools/build/personal.sh`).
-  The Christmas theme (1.3.44) is removed.
+  The Christmas theme (1.3.44) is removed. Every tap and switch ticks, and the seek bar has faint notches (`src/scroll-ticks.ts`).
 - **Current release: 1.3.61** (versionCode 70): a Kindle with KOReader gets books sent from Earmark (`src/kindle/send.ts`, `tools/readalong/server/pickup.py`, `earmark_books.lua`, `earmark_watch.lua`), underlines along with the audio
   (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) and accepts another copy of the same edition; on the desktop the player opens and closes in one spot.
   1.3.60: downloads resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
@@ -42,6 +42,12 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
 
+## Known bugs
+
+- **Large drags on the seek bar aren't smooth** (the user, 28 Dec 2026, on their Pixel 7), like pulling the player down before 1.3.59. To be fixed later, not looked into yet.
+  Likely the same cause: the bar follows the finger in JavaScript (`TouchScrubber`, `src/components/Scrubber.tsx`: a `PanResponder` and a `setDrag` that redraws it on every move), and JavaScript is busy for seconds after a book opens.
+  The pull was fixed by letting Android move the page (`PullPage.kt`; "1.3.59: smoother" in the history). Check first whether it also happens long after opening, and without the notches' vibrations, which are newer (`scrubTicks`).
+
 ## Ideas
 
 **Ideas**: every earlier one is built. Offered on 24 Dec and not yet picked: a note on a clip shown on the ending
@@ -57,6 +63,7 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 Take a line off once the user or a real device has shown it to work.
 
 - Unreleased: the purchased mark (`src/purchased.ts`) reaching a second device. Versions up to 1.3.61 carry it along but don't obey it.
+- Unreleased: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").
 - Unreleased: the shop links on a TV (the user's onn has the Downloader app for a browser).
 - Unreleased: books from the device on a real phone, an SD card or the Flatpak (whose dialog hands out paths of its own), a very large folder on Android, and the desktop's real dialogs.
 - 1.3.61: the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).

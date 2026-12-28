@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { ShelfScroll } from '../components/ShelfScroll';
-import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, haptic } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside, loadPurchased, setPurchased, mayRemove, loadKindleGist } from '../storage';
@@ -867,7 +867,7 @@ function LibraryScreenView(props: {
         onLayout={(e) => setGridW(e.nativeEvent.layout.width)}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingTop: insets.top + (wide ? 28 : 12), paddingBottom: props.bottomPad + 24 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} colors={[C.accent]} progressBackgroundColor={C.elevated} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { haptic(); void refresh(); }} tintColor={C.accent} colors={[C.accent]} progressBackgroundColor={C.elevated} />}
       />
       <StickyBar y={y} title={open === 'hidden' ? 'Hidden books' : open ? SHELF_NAMES[open] : 'Library'} />
 
