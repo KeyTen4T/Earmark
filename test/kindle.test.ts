@@ -6,7 +6,7 @@ import { strToU8, zipSync } from 'fflate';
 import { atOnce } from '../src/slices';
 import { parseEpub } from '../src/readalong/epub';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
-import { checkOf, parseFromReader, parseToReader, withBook, type BookForReader } from '../src/kindle/format';
+import { checkOf, parseFromReader, parseToReader, withBook, withWaiting, type BookForReader } from '../src/kindle/format';
 import { liveFrom, middle, movedLive, narrowAhead, mustTell, type Ahead, type Live, type Playing } from '../src/kindle/live';
 import { audioAt, firstWord, paragraphAt, paragraphHeard, paragraphNear, placeSteps, probesOf } from '../src/kindle/places';
 
@@ -163,4 +163,14 @@ test('a page from another copy of the book is found by its text', () => {
   const wrote = (check: unknown) => parseFromReader(JSON.stringify({ v: 1, books: { ab: { xp: '/x', epub: 's', at: 5, check } } }), 100).ab;
   assert.equal(wrote(7).check, 7);
   for (const bad of ['7', 0, null, undefined]) assert.ok(!('check' in wrote(bad)));
+});
+
+test('books waiting for the reader: sent again replaces, expired ones go, junk is no trouble', () => {
+  const book = (id: string, expires: number) => ({ id, title: 'T', url: 'https://h/x', code: 'c', size: 1, expires });
+  const ids = (text: string) => Object.entries(JSON.parse(text).books).map(([k, b]) => `${k}:${(b as { id: string }).id}`);
+  let text = withWaiting(undefined, 'a', book('1', 100), 0);
+  text = withWaiting(text, 'b', book('2', 300), 50);
+  assert.deepEqual(ids(text), ['a:1', 'b:2']);
+  assert.deepEqual(ids(withWaiting(text, 'b', book('3', 400), 150)), ['b:3']);
+  assert.deepEqual(ids(withWaiting('nonsense', 'a', book('4', 9), 0)), ['a:4']);
 });

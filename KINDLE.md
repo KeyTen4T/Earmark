@@ -25,6 +25,16 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 - If you both listened and read since the last sync, the Kindle asks which place to keep.
 - Tools → Earmark → **Sync this book now** does it at once, and says what is wrong if something is.
 
+## Getting the book onto the Kindle
+
+With your own read-along server (`tools/readalong/server`, version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
+
+1. In Earmark, hold a book and choose **Send to Kindle**. The server fetches the EPUB its read-along was made from out of TorBox. A book without a read-along has its EPUB picked by name, and Earmark asks first whether it is the right one.
+2. Open KOReader with Wi-Fi on. It offers the book: **Download and open**. It is saved in a folder named Earmark, inside KOReader's home folder.
+3. When the Kindle has all of it, the server deletes its copy. A book nobody collects is deleted after a week.
+
+"Not now" is asked once; Tools → Earmark → **Get books from Earmark** offers it again. The Kindle never gets your TorBox key or the server's token, only a code for that one book.
+
 ## Underlining along with the audio
 
 While a book plays in Earmark, on a phone or a computer, the Kindle can underline the paragraph being read out and turn the pages. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
@@ -38,4 +48,4 @@ While a book plays in Earmark, on a phone or a computer, the Kindle can underlin
 
 ## What is stored where
 
-Earmark and the Kindle share one secret gist with three small files. It holds titles, places in the book and when each paragraph is read out, and no text of the book. Anyone with the gist's link can read it.
+Earmark and the Kindle share one secret gist with four small files. It holds titles, places in the book, when each paragraph is read out, and for a book on its way to the Kindle its address on your server and the code for it, and no text of the book. Anyone with the gist's link can read it, and could download a book that is still waiting.

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   chooseBuildPath, normalizeServerUrl, insecureServerUrl, sameServer, serverEndpoint, errorForStatus, networkErrorMessage,
-  validateJob, validateJobSummary, isJobStatus, jobRunning, getJobPartial, ServerError,
+  validateJob, validateJobSummary, isJobStatus, jobRunning, getJobPartial, createPickup, dropPickup, ServerError,
   type ServerJob,
 } from '../src/readalong/server';
 import {
@@ -270,4 +270,31 @@ test('a waiting book finds the one being built among those this device sent', as
   status.b = null;
   assert.equal(await buildingNow(all, 'w', ask), null);
   for (const s of ['running', 'downloading']) { status.b = s; assert.equal(await buildingNow(all, 'w', ask), 'busy'); }
+});
+
+// --------------------------------------------------------------------------------------
+// An EPUB held for an e-reader
+// --------------------------------------------------------------------------------------
+
+const epubFile = { hash: 'b'.repeat(40), fileId: 3 };
+const answering = (status: number, body: unknown, seen: { url: string; init?: RequestInit }[] = []) =>
+  async (url: string, init?: RequestInit) => { seen.push({ url, init }); return new Response(JSON.stringify(body), { status }); };
+
+test('createPickup asks for one file and gives its address and code', async () => {
+  const seen: { url: string; init?: RequestInit }[] = [], id = 'c'.repeat(32);
+  const config = { url: 'https://h', token: 'tok' };
+  const p = await createPickup(epubFile, { config, fetchImpl: answering(200, { id, code: 'c0de', size: 9, expires: 5 }, seen) });
+  assert.deepEqual(p, { id, code: 'c0de', size: 9, expires: 5, url: `https://h/readalong/v1/pickups/${id}` });
+  assert.deepEqual(JSON.parse(String(seen[0].init?.body)), epubFile);
+  await dropPickup(p, answering(200, {}, seen));
+  assert.equal(seen[1].url, p.url);
+  assert.equal((seen[1].init?.headers as Record<string, string>).Authorization, 'Bearer c0de');
+});
+
+test('createPickup says what is wrong, and never uses plain http', async () => {
+  const config = { url: 'https://h', token: 'tok' };
+  await assert.rejects(createPickup(epubFile, { config, fetchImpl: answering(404, { error: 'not found' }) }), /Update your read-along server/);
+  await assert.rejects(createPickup(epubFile, { config, fetchImpl: answering(409, { error: 'That file isn’t an EPUB.' }) }), /isn’t an EPUB/);
+  await assert.rejects(createPickup(epubFile, { config, fetchImpl: answering(200, { id: '../x', code: 'c', size: 1, expires: 1 }) }), /unexpected/);
+  await assert.rejects(createPickup(epubFile, { config: { url: 'http://192.168.1.2', token: 'tok' }, fetchImpl: async () => { throw new Error('asked'); } }), /https/);
 });

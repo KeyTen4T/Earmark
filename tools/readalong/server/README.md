@@ -8,8 +8,9 @@ See `../SERVER-DESIGN.md` for why it exists and `../README.md` for the tool itse
 
 - `server.py` — the HTTP API + single worker (Python 3.11 standard library only).
 - `gist.py` — reads/writes `readalong[<audioHash>]` in `earmark-sync.json`, with the re-checks.
+- `pickup.py` — EPUBs waiting for an e-reader (`Send to Kindle`), in `/data/pickups`.
 - `Dockerfile`, `docker-compose.yml` — the container and its caps.
-- `test_server.py` — offline tests (fake tool, fake GitHub API; no network).
+- `test_pickup.py`, `test_server.py` — offline tests (fake tool, fake GitHub API; no network).
 
 ## Deploy (on the Oracle server, from the repo)
 
@@ -79,7 +80,7 @@ An Uptime Kuma monitor can poll `https://readalong.example.org/readalong/v1/heal
 
 ## API
 
-All paths are under `/readalong`. Every endpoint except health needs
+All paths are under `/readalong`. Every endpoint except health and those for one pickup needs
 `Authorization: Bearer <API_TOKEN>`; a wrong or missing token is a plain `401`.
 
 | Method & path | Purpose |
@@ -89,6 +90,9 @@ All paths are under `/readalong`. Every endpoint except health needs
 | `GET /readalong/v1/jobs/{id}/partial` | The partial record (`{"partial": true, files: [{..., "covered": [[start, end], ...]}]}`) while the job is still running and a partial has been stored; `404` otherwise (including once `done`). |
 | `GET /readalong/v1/jobs?hash=<40 hex>` | The latest job for a book. `404` if there is none. |
 | `DELETE /readalong/v1/jobs/{id}` | Cancel a queued/running job (terminates the child). |
+| `POST /readalong/v1/pickups` | `{hash, fileId}`: fetches that EPUB (at most 50 MB) from TorBox and answers `{id, code, size, expires}` once it is here. Sent again, the earlier one goes. `409`/`502` say why not. |
+| `GET /readalong/v1/pickups/{id}` | The EPUB, with `Authorization: Bearer <code>` instead of the token. `404` for a wrong code too. |
+| `DELETE /readalong/v1/pickups/{id}` | Same code: the reader has all of it, so it is deleted. Uncollected ones go after 7 days. |
 | `GET /readalong/v1/health` | `{status, version, queue, running}` (no auth, for Uptime Kuma). Version is `1.1.0` or newer when partials/`--start-*` are supported. |
 
 `POST` body:

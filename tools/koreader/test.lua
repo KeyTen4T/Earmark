@@ -83,6 +83,10 @@ fakes["ui/size"] = { line = { thick = 2 } }
 fakes["ui/geometry"] = { boundingBox = function(b) return b[1] end }
 fakes["ui/network/manager"].isConnected = function() return online end
 fakes["ui/uimanager"].setDirty = function() end
+fakes["ui/uimanager"].forceRePaint = function() end
+local TMP = os.getenv("TMPDIR") or "/tmp"
+fakes["util"] = { makePath = function(dir) local r = os.execute_real("mkdir -p '" .. dir .. "'"); return r == 0 or r == true end }
+os.execute_real = os.execute
 fakes["ui/uimanager"].unschedule = function(_, f) for i = #later, 1, -1 do if later[i].f == f then table.remove(later, i) end end end
 os.execute = function(c) slept = c:match("preventScreenSaver (%d)") == "1" end
 do
@@ -103,10 +107,16 @@ G_reader_settings = { isTrue = function(_, k) return settings[k] == true end, re
 -- ---- GitHub ----
 local core = dofile("earmark.koplugin/earmark_core.lua")
 local files, calls, answer = {}, {}, nil
+local server = {}
 local NOW = os.time() + 7200 -- this Kindle's clock is two hours slow
 package.preload["earmark_request"] = function()
     return function(method, url, headers, body)
         calls[#calls + 1] = method
+        if url:find("^https://home.example/") then
+            assert(method == "DELETE" and headers.Authorization == "Bearer c0de", "the server gets the book's code, never the GitHub token")
+            server.told = (server.told or 0) + 1
+            return 200, "{}"
+        end
         assert(headers.Authorization == "Bearer tok" and not url:find("tok"), "the token goes in the header only")
         if answer then return answer, "" end
         local date = os.date("!%a, %d %b %Y %H:%M:%S GMT", NOW)
@@ -122,6 +132,17 @@ package.preload["earmark_request"] = function()
         if headers["If-None-Match"] == tag then return 304, "", { date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) } end
         if clock > 0 then date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) end
         return 200, json.encode({ files = files }), { date = date, etag = tag }
+    end
+end
+
+-- ---- The read-along server, holding a book ----
+package.preload["earmark_fetch"] = function()
+    return function(url, headers, path)
+        assert(url == "https://home.example/readalong/v1/pickups/p1" and headers.Authorization == "Bearer c0de")
+        server.asked = (server.asked or 0) + 1
+        if server.status then return server.status end
+        local out = io.open(path, "wb"); out:write(server.sends); out:close()
+        return 200
     end
 end
 
@@ -434,5 +455,83 @@ test("follows along in another copy", function()
     clock = 1; playing(2, 8, 5)
     other_copy(2, function() local b = follow(P(2, 1)); pass(4); assert(b.lit() == P(3, 10)); pass(30); assert(b.lit() == P(3, 13)) end)
 end)
+
+-- ---- Books sent from Earmark ----
+clock, settings.earmark_follow = 0, nil
+fakes["ui/uimanager"].scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end
+local home = TMP .. "/earmark-test-home"
+os.execute_real("rm -rf '" .. home .. "'")
+settings.home_dir = home
+local opened
+local function waiting(over)
+    local book = { id = "p1", title = "A/B: The Book?", author = "Jane", url = "https://home.example/readalong/v1/pickups/p1", code = "c0de", size = 5, expires = (NOW + 1000) * 1000 }
+    for k, v in pairs(over or {}) do book[k] = v end
+    files["earmark-books.json"] = { content = json.encode({ v = 1, books = { hash = book } }) }
+end
+local function among_files()
+    shown, opened, scheduled = {}, nil, {}
+    local real = os.time
+    os.time = function(...) return ... and real(...) or real() + 100 * #calls end -- longer than a minute since the last look
+    local plugin = Earmark:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    while #scheduled > 0 do table.remove(scheduled, 1)() end
+    os.time = real
+    return plugin
+end
+package.preload["apps/reader/readerui"] = function() return { showReader = function(_, path) opened = path end } end
+local function content(path) local f = io.open(path, "rb"); if not f then return nil end; local s = f:read("*a"); f:close(); return s end
+local PATH = home .. "/Earmark/A B The Book - Jane.epub"
+
+test("names a file so that a Kindle's disk takes it", function()
+    assert(core.file_name("A/B: C?", nil) == "A B C" and core.file_name("...", "") == "Book" and core.file_name("../x", nil) == "x")
+    local long = core.file_name(("é"):rep(100), nil)
+    assert(#long == 120 and long == ("é"):rep(60))
+    assert(#core.file_name("a" .. ("é"):rep(100), nil) == 119)
+end)
+test("a book that breaks off is thrown away, and stays on the server to be tried again", function()
+    waiting(); server.sends = "12"
+    local p = among_files()
+    assert(last().kind == "ask" and last().text:find("The Book"))
+    last().ok_callback()
+    assert(last().kind == "say" and not opened and not server.told and not content(PATH) and not content(PATH .. ".part"))
+    among_files(); assert(#shown == 0, "offered once by itself")
+    server.sends = "12345"
+    p:lookForBooks(true); last().ok_callback()
+    assert(opened == PATH and content(PATH) == "12345" and server.told == 1, tostring(opened))
+end)
+test("a book that was collected is not offered again, and the token stays with GitHub", function()
+    local n = server.asked
+    local p = among_files(); assert(#shown == 0)
+    p:lookForBooks(true); assert(last().kind == "say" and server.asked == n)
+end)
+test("the same book sent again is not downloaded twice, another version gets a name of its own", function()
+    local n = server.asked
+    settings.earmark_got = nil
+    among_files():lookForBooks(true); last().ok_callback()
+    assert(opened == PATH and server.asked == n and server.told == 2)
+    settings.earmark_got = nil; waiting({ size = 6 }); server.sends = "123456"
+    among_files():lookForBooks(true); last().ok_callback()
+    assert(opened == home .. "/Earmark/A B The Book - Jane (2).epub" and content(PATH) == "12345")
+end)
+test("a book the server no longer has is said once", function()
+    settings.earmark_got = nil; waiting({ size = 7 }); server.status = 404
+    local p = among_files(); p:lookForBooks(true); last().ok_callback()
+    assert(last().kind == "say" and last().text:find("no longer") and not opened)
+    p:lookForBooks(true); assert(last().kind == "say")
+    server.status = nil
+end)
+test("ignores one that has expired or isn't on https", function()
+    for _, over in ipairs({ { expires = (NOW - 10) * 1000 }, { url = "http://home.example/readalong/v1/pickups/p1" }, { size = "x" } }) do
+        settings.earmark_got = nil; waiting(over)
+        among_files():lookForBooks(true); assert(last().kind == "say")
+    end
+end)
+test("opening another book offers it too, but never while leaving", function()
+    settings.earmark_got = nil; kept = {}; told(1, 1, 1000); waiting({ id = "p2" })
+    local b = open(P(2, 1)); assert(last().kind == "ask" and last().ok_text == "Download and open")
+    waiting({ id = "p3" }); shown = {}
+    b.turn(P(3, 3)); b.plugin:onCloseDocument(); assert(#shown == 0)
+end)
+files["earmark-books.json"] = nil
+os.execute_real("rm -rf '" .. home .. "'")
 os.remove(token_file)
 print(("%d plugin tests passed"):format(count))

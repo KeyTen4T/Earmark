@@ -16,9 +16,13 @@ Endpoints (all under ``/readalong``; Nginx Proxy Manager forwards the path uncha
     GET    /readalong/v1/jobs/{id}/partial  the partial record while a build is still running
     GET    /readalong/v1/jobs?hash=...   the latest job for a book
     DELETE /readalong/v1/jobs/{id}       cancel a queued/running job
+    POST   /readalong/v1/pickups         fetch an EPUB from TorBox for an e-reader (see ``pickup.py``)
+    GET    /readalong/v1/pickups/{id}    the EPUB, with its own code instead of the API token
+    DELETE /readalong/v1/pickups/{id}    the e-reader has it all: delete it (same code)
     GET    /readalong/v1/health          up + version + queue length (no auth)
 
-Everything else 404s.  Every endpoint except ``health`` needs ``Authorization: Bearer <API_TOKEN>``.
+Everything else 404s.  Every endpoint except ``health`` and those for one pickup needs
+``Authorization: Bearer <API_TOKEN>``.
 
 Run from the command line; configuration comes from the environment (see ``Config.from_env``).
 """
@@ -44,14 +48,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from gist import GistClient
+from pickup import PickupError, Pickups
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PREFIX = "/readalong"
 MAX_BODY = 5 * 1024 * 1024          # 5 MB; a long book's paragraphs are about 1 MB
 MAX_FILE_IDS = 200
 MAX_PARAGRAPHS = 50000
 MAX_TITLE = 300
 MAX_QUEUED = 10
+SWEEP_SECONDS = 600                 # how often uncollected EPUBs are looked through
 MAX_START_SECONDS = 200000          # --start-seconds upper bound (~55 h; a 23 h book is ~83 ks)
 FAIL_RETRY_SECONDS = 2.0            # retry delay when a crashed job cannot be marked failed
 HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -101,6 +107,7 @@ class Config:
     port: int = 8080
     readalong_script: str = field(default_factory=_default_script)
     github_api: str = "https://api.github.com"
+    torbox_api: str = "https://api.torbox.app/v1/api"
     gist_recheck_delays: tuple = (60.0, 300.0)
     gist_retries: int = 3
     gist_retry_delay: float = 1.0
@@ -506,6 +513,7 @@ class ReadalongServer:
                 retries=config.gist_retries, retry_delay=config.gist_retry_delay)
         else:
             self.gist = None
+        self.pickups = Pickups(config.data_dir, config.torbox_api_key, config.torbox_api)
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -521,7 +529,9 @@ class ReadalongServer:
         if recovered:
             log.info("recovered %d in-progress job(s) back to queued", recovered)
         self.store.remove_stale_files()
+        self.pickups.clear_unfinished()
         self._stop.clear()
+        threading.Thread(target=self._sweep_loop, name="pickup-sweeper", daemon=True).start()
         self._worker = threading.Thread(target=self._work_loop, name="readalong-worker", daemon=True)
         self._worker.start()
 
@@ -595,6 +605,14 @@ class ReadalongServer:
     def _cleanup_job(self, job_id: str) -> None:
         jd = self.store.job_dir(job_id)
         self._cleanup(job_id, os.path.join(jd, "config.json"), os.path.join(jd, "audio"), jd)
+
+    def _sweep_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.pickups.sweep()
+            except Exception:  # noqa: BLE001 - it has to go on
+                log.exception("could not look through the uncollected EPUBs")
+            self._stop.wait(timeout=SWEEP_SECONDS)
 
     # -- worker ---------------------------------------------------------------------
 
@@ -949,8 +967,12 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         close = False
         try:
+            if path.startswith(PREFIX + "/v1/pickups/") and method in ("GET", "DELETE"):
+                status = self._pickup(method, path[len(PREFIX) + len("/v1/pickups/"):])
+                log.info("%s %s -> %d", method, path, status)
+                return
             status, payload, close = self._dispatch(method, path, query)
-        except HttpError as e:
+        except (HttpError, PickupError) as e:
             status, payload, close = e.status, {"error": e.message}, True
         except Exception:  # noqa: BLE001
             log.exception("unhandled error for %s %s", method, path)
@@ -968,6 +990,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "POST" and path == PREFIX + "/v1/jobs":
             return self._post_job()
+
+        if method == "POST" and path == PREFIX + "/v1/pickups":
+            return 200, self.app.pickups.add(self._read_json_body()), False
 
         if method == "GET" and path == PREFIX + "/v1/jobs":
             hashes = query.get("hash")
@@ -1006,6 +1031,32 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(404, "not found")
 
         raise HttpError(404, "not found")
+
+    def _pickup(self, method: str, pickup_id: str) -> int:
+        """One EPUB for an e-reader. It knows only this book's code; a wrong one and a book that is gone look the same."""
+        scheme, _, code = (self.headers.get("Authorization") or "").partition(" ")
+        if scheme.lower() != "bearer":
+            code = ""
+        if method == "DELETE":
+            if not self.app.pickups.collected(pickup_id, code):
+                raise HttpError(404, "not found")
+            self._send_json(200, {"id": pickup_id})
+            return 200
+        found = self.app.pickups.open(pickup_id, code)
+        if not found:
+            raise HttpError(404, "not found")
+        book, size = found
+        with book:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/epub+zip")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                shutil.copyfileobj(book, self.wfile)
+            except OSError:  # the e-reader went away; it can ask again
+                self.close_connection = True
+        return 200
 
     def _post_job(self):
         body = self._read_json_body()

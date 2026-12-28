@@ -23,6 +23,7 @@ WORKDIR /app
 COPY readalong.py /app/readalong.py
 COPY server/server.py /app/server.py
 COPY server/gist.py /app/gist.py
+COPY server/pickup.py /app/pickup.py
 
 # Run as a non-root user; /data is the state volume.
 RUN useradd --create-home --uid 10001 readalong \

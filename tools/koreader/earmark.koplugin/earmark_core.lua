@@ -17,6 +17,19 @@ function core.check(text)
     return n < 12 and 0 or hash
 end
 
+--- A name for a book's file, without what a Kindle's disk (FAT) refuses, and never cut inside a letter.
+function core.file_name(title, author)
+    local name = type(author) == "string" and author ~= "" and title .. " - " .. author or title
+    name = name:gsub('[%c/\\:*?"<>|]', " "):gsub("%s+", " ")
+    if #name > 120 then
+        local to = 120
+        while to > 0 and name:byte(to + 1) >= 128 and name:byte(to + 1) < 192 do to = to - 1 end
+        name = name:sub(1, to)
+    end
+    name = name:gsub("^[%s.]+", ""):gsub("[%s.]+$", "")
+    return name ~= "" and name or "Book"
+end
+
 --- The path with the number of its file moved: KOReader may count the files of a book differently.
 function core.shifted(xp, by)
     local head, n, rest = xp:match("^(/body/DocFragment)%[(%d+)%](.*)$")

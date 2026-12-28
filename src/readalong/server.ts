@@ -157,6 +157,9 @@ export function errorForStatus(status: number, detail?: string | null): string {
       return 'The read-along server rejected the token. Check it in Settings.';
     case 404:
       return 'The read-along server has no job for that book.';
+    case 409:
+    case 502:
+      return detail || `The read-along server returned HTTP ${status}.`;
     case 411:
       return 'The read-along server rejected the request (no body size).';
     case 413:
@@ -277,7 +280,7 @@ async function configOrThrow(opts: RequestOptions): Promise<{ cfg: ServerConfig;
   return { cfg, fetchImpl: opts.fetchImpl ?? fetch };
 }
 
-async function send(cfg: ServerConfig, path: string, init: RequestInit, fetchImpl: Fetcher): Promise<unknown> {
+async function send(cfg: ServerConfig, path: string, init: RequestInit, fetchImpl: Fetcher, timeout = REQUEST_TIMEOUT_MS): Promise<unknown> {
   const insecure = insecureServerUrl(cfg.url);
   if (insecure) throw new ServerError(0, insecure);
   let res: Response;
@@ -285,7 +288,7 @@ async function send(cfg: ServerConfig, path: string, init: RequestInit, fetchImp
     res = await fetchWithTimeout(serverEndpoint(cfg.url, path), {
       ...init,
       headers: { Authorization: `Bearer ${cfg.token}`, ...(init.headers ?? {}) },
-    }, REQUEST_TIMEOUT_MS, fetchImpl);
+    }, timeout, fetchImpl);
   } catch (e) {
     throw new ServerError(0, networkErrorMessage(e));
   }
@@ -314,6 +317,39 @@ export async function getJob(id: string, opts: RequestOptions = {}): Promise<Ser
   const { cfg, fetchImpl } = await configOrThrow(opts);
   const body = await send(cfg, `/v1/jobs/${encodeURIComponent(id)}`, { method: 'GET' }, fetchImpl);
   return validateJob(body);
+}
+
+/** An EPUB the server holds for an e-reader: where, and the code that opens it (tools/readalong/server/pickup.py). */
+export type Pickup = { id: string; url: string; code: string; size: number; expires: number };
+
+/** The server fetches the EPUB from TorBox while this waits, so it may take longer than other requests. */
+const PICKUP_TIMEOUT_MS = 150_000;
+
+/** Has the server fetch an EPUB from TorBox and hold it until an e-reader has collected it. */
+export async function createPickup(epub: { hash: string; fileId: number }, opts: RequestOptions = {}): Promise<Pickup> {
+  const { cfg, fetchImpl } = await configOrThrow(opts);
+  if (!/^https:/i.test(cfg.url)) throw new ServerError(0, 'Sending to a Kindle needs a read-along server with an https:// address.');
+  let raw: Record<string, unknown>;
+  try {
+    raw = asObject(await send(cfg, '/v1/pickups', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: epub.hash, fileId: epub.fileId }),
+    }, fetchImpl, PICKUP_TIMEOUT_MS));
+  } catch (e) {
+    if (e instanceof ServerError && e.status === 404) throw new ServerError(404, 'Update your read-along server first: this one can’t send books to a Kindle yet.');
+    throw e;
+  }
+  const { id, code, size, expires } = raw;
+  if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id) || typeof code !== 'string' || !code || typeof size !== 'number' || typeof expires !== 'number') {
+    throw new ServerError(0, 'The read-along server sent an unexpected response.');
+  }
+  return { id, code, size, expires, url: serverEndpoint(cfg.url, `/v1/pickups/${id}`) };
+}
+
+/** Has the server delete one nobody will collect. It goes by itself later, so trouble doesn't matter. */
+export async function dropPickup(pickup: Pickup, fetchImpl: Fetcher = fetch): Promise<void> {
+  try {
+    await fetchWithTimeout(pickup.url, { method: 'DELETE', headers: { Authorization: `Bearer ${pickup.code}` } }, REQUEST_TIMEOUT_MS, fetchImpl);
+  } catch { /* it expires */ }
 }
 
 /** Cancel a queued or running job. */

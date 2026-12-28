@@ -5,6 +5,8 @@
 
 export const TO_READER = 'earmark-to-reader.json';
 export const FROM_READER = 'earmark-from-reader.json';
+/** Books waiting on the read-along server for the reader to download (src/kindle/send.ts). Only Earmark writes it. */
+export const BOOKS = 'earmark-books.json';
 const KEEP_BOOKS = 10;
 
 /** A paragraph's path and the number `checkOf` gives for its text. */
@@ -44,6 +46,15 @@ export function checkOf(text: string): number {
     n++;
   }
   return n < 12 ? 0 : hash;
+}
+
+/** Where one book waits. `code` opens that book and nothing else, until the reader has it or `expires` (ms). */
+export type Waiting = { id: string; title: string; author?: string; url: string; code: string; size: number; expires: number };
+
+/** The file of waiting books with this one in it, by the audiobook's hash. Those that have expired go. */
+export function withWaiting(text: string | undefined, key: string, book: Waiting, now: number): string {
+  const books = Object.entries(parse(text)).filter(([k, b]) => k !== key && isObj(b) && typeof b.expires === 'number' && b.expires > now);
+  return JSON.stringify({ v: 1, books: Object.fromEntries([...books, [key, book]]) });
 }
 
 export function parseToReader(text: string | undefined): ToReader {

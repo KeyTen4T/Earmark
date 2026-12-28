@@ -394,6 +394,19 @@ const checks = {
     await p.offers(/^Turn off on this device$/);
     await p.picture('kindle');
   },
+  'sending a book to a Kindle': async (p) => {
+    await p.go('?kindle');
+    await p.sees(/Test Book/);
+    await p.run(`[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await p.offers(/^Send to Kindle$/);
+    await p.picture('send-to-kindle');
+    await p.tap(/^Send to Kindle$/);
+    await p.sees(/Open KOReader/);
+    const asked = await p.run('__pickup'), text = await p.run(`__gists.kindle['earmark-books.json'].content`), book = JSON.parse(text).books['a'.repeat(40)];
+    no(asked.hash === 'b'.repeat(40) && asked.fileId === 1, `the server was asked for ${JSON.stringify(asked)}`);
+    no(book.url === `https://readalong.example/readalong/v1/pickups/${'e'.repeat(32)}` && book.code === 'c0de' && /Test Book/.test(book.title), `the Kindle is told ${text}`);
+    no(!text.includes('made-up'), 'a key went into the gist');
+  },
   'discover without a connection': async (p) => {
     await p.go('');
     await p.tap(/^Discover$/);

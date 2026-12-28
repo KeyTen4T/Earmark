@@ -25,17 +25,18 @@ export function canSaveFiles(hash: string | undefined): boolean {
   return Platform.OS === 'android' && !!rec && isComplete(rec);
 }
 
-type Epub = { name: string; hash: string; fileId: number };
+/** `sure`: the one its read-along was made from. The others were found by where they are or by name. */
+export type Epub = { name: string; hash: string; fileId: number; sure: boolean };
 
 /**
  * The book's EPUBs: the one its read-along was built from, any inside the audiobook's own download, and one in TorBox
  * by the same name. Without a connection only the first can be told.
  */
-async function findEpubs(book: TBTorrent, title: string, author: string | undefined): Promise<Epub[]> {
+export async function findEpubs(book: TBTorrent, title: string, author: string | undefined): Promise<Epub[]> {
   const out = new Map<string, Epub>();
-  const add = (hash: string, fileId: number, name?: string) => {
+  const add = (hash: string, fileId: number, name?: string, sure = false) => {
     const key = `${hash.toLowerCase()}:${fileId}`;
-    if (!out.has(key)) out.set(key, { hash: hash.toLowerCase(), fileId, name: name ? fileName(name, title) : `${safeName(title)}.epub` });
+    if (!out.has(key)) out.set(key, { hash: hash.toLowerCase(), fileId, sure, name: name ? fileName(name, title) : `${safeName(title)}.epub` });
   };
   const token = await getApiKey();
   const [torrents, web] = token
@@ -45,7 +46,7 @@ async function findEpubs(book: TBTorrent, title: string, author: string | undefi
     all.find((t) => t.hash?.toLowerCase() === hash.toLowerCase())?.files?.find((f) => f.id === id)?.name;
 
   const record = await loadReadalongEffective(book.hash);
-  if (record?.epub.hash) add(record.epub.hash, record.epub.fileId, nameOf(record.epub.hash, record.epub.fileId));
+  if (record?.epub.hash) add(record.epub.hash, record.epub.fileId, nameOf(record.epub.hash, record.epub.fileId), true);
   const own = all.find((t) => t.hash?.toLowerCase() === book.hash.toLowerCase()) ?? book;
   for (const f of own.files ?? []) if (/\.epub$/i.test(f.name)) add(book.hash, f.id, f.name);
   for (const [key, e] of Object.entries(await loadQuizEbooks())) {

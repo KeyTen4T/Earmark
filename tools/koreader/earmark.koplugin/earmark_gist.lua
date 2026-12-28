@@ -1,6 +1,6 @@
 -- The gist the plugin shares with Earmark. It reads Earmark's file and writes only its own.
 local json = require("json")
-local gist = { TO_READER = "earmark-to-reader.json", FROM_READER = "earmark-from-reader.json", LIVE = "earmark-live.json" }
+local gist = { TO_READER = "earmark-to-reader.json", FROM_READER = "earmark-from-reader.json", LIVE = "earmark-live.json", BOOKS = "earmark-books.json" }
 local API = "https://api.github.com"
 
 --- request(method, url, headers, body) gives status, body and response headers; status nil when there is no connection.
@@ -38,11 +38,11 @@ local function books(files, name)
     return ok and type(value) == "table" and type(value.books) == "table" and value.books or {}
 end
 
---- Earmark's books, the plugin's own, and the Date header.
+--- Earmark's books, the plugin's own, those waiting to be downloaded, and the Date header.
 function gist.read(request, token, id)
     local g, err, headers = call(request, token, "GET", "/gists/" .. id)
     if not g then return nil, err end
-    return { to = books(g.files, gist.TO_READER), from = books(g.files, gist.FROM_READER), date = headers.date }
+    return { to = books(g.files, gist.TO_READER), from = books(g.files, gist.FROM_READER), waiting = books(g.files, gist.BOOKS), date = headers.date }
 end
 
 --- What is being played: the status, and for 200 the file and the tag to ask with next time, so that nothing is sent (304) while it

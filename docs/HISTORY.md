@@ -11,6 +11,13 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released yet: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
+  - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,
+    not when the download starts: Wi-Fi may break off. After 7 days it goes anyway. The code travels in a header, as proxies log addresses.
+  - The app (`src/kindle/send.ts`) sends hash and file id and puts address, code and size in `earmark-books.json` of the Kindle's gist. The EPUB is the read-along's; any other is confirmed by name first.
+  - Plugin (`earmark_books.lua`): offers it once by itself, among the files or as a book opens, downloads to `.part`, compares the size, then renames, confirms and opens it.
+  - Not chosen: a TorBox link in the gist (it expires, and may hold more than it should), or the EPUB in the gist (copyrighted books on GitHub).
+  - Checked: `test_pickup.py` against a made-up TorBox, the plugin in LuaJIT, the app in headless Chrome. Nothing on real devices or the live server.
 - **Not released yet: a Kindle highlights along with the audio** (28 Dec, branch `kindle-live-highlight`), asked for by the user: whole paragraphs, no words or sentences.
   - No constant link: `src/kindle/live.ts` puts the start of each paragraph for the next half hour in `earmark-live.json` (same gist, only Earmark writes it), with where the player was at one moment.
     The Kindle keeps the time from there. It is told again only for a pause, a skip, another speed or file, or when under 5 minutes of lines are left; at most every 4 s (`src/kindle/follow.ts`).

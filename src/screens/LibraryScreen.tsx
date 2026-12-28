@@ -10,7 +10,7 @@ import { ShelfScroll } from '../components/ShelfScroll';
 import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
-import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
+import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside, loadKindleGist } from '../storage';
 import { remainingBookSeconds } from '../book-math';
 import { onSyncApplied, syncAfterProgress } from '../sync';
 import { onLocalChange } from '../sync/events';
@@ -30,6 +30,7 @@ import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayNam
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, removeDownload } from '../downloads';
+import { epubToSend, sendToKindle } from '../kindle/send';
 import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
 import { isComplete, type DownloadBook, type Downloads } from '../downloads/state';
 import { DownloadControls, downloadStatus } from '../components/DownloadControls';
@@ -145,6 +146,8 @@ function LibraryScreenView(props: {
     props.onAddRequestHandled?.(props.addRequest);
   }, [props.addRequest]);
   const [menu, setMenu] = useState<TBTorrent | null>(null);
+  const [kindleOn, setKindleOn] = useState(false);
+  useEffect(() => { if (menu) void loadKindleGist().then((id) => setKindleOn(!!id)).catch(() => {}); }, [menu]);
   const [elsewhereMenu, setElsewhereMenu] = useState<ReadElsewhere | null>(null);
   // The finished book outside TorBox whose cover is being changed: a synced meta record or a shelf entry.
   const [shelfCoverFor, setShelfCoverFor] = useState<{ hash: string; meta: BookMeta } | ReadElsewhere | null>(null);
@@ -234,6 +237,16 @@ function LibraryScreenView(props: {
       await removeDownload(b.hash);
       toast(`Earmark’s copy removed, ${formatBytes(bytes)} freed`);
     } catch (e: any) { toast(e?.message ?? 'Could not save the files', 'err'); }
+  };
+
+  const toKindle = async (b: TBTorrent) => {
+    try {
+      const epub = await epubToSend(b, m(b));
+      if (!epub.sure && !(await confirmAction('Is this the right EPUB?', `This book has no read-along, so the EPUB was picked by its name:\n\n${epub.name}`, 'Send to Kindle'))) return;
+      toast(`Sending “${titleOf(b)}”…`);
+      await sendToKindle(b, m(b), epub);
+      toast('Ready. Open KOReader with Wi-Fi on, and the Kindle offers to download it');
+    } catch (e: any) { toast(e?.message ?? 'Could not send the book', 'err'); }
   };
 
   // Progress needs the same explicit sync nudge the player uses when it pauses or finishes, since saving
@@ -889,6 +902,9 @@ function LibraryScreenView(props: {
                   onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
               )}
             </DownloadControls>
+            {kindleOn && isReady(menu) && !!menu.hash && (
+              <Button kind="ghost" icon="tablet-portrait-outline" label="Send to Kindle" onPress={() => { const b = menu; setMenu(null); void toKindle(b); }} />
+            )}
             <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
             {isHidden(menu) ? (
               <Button kind="ghost" icon="eye-outline" label="Move back to library"

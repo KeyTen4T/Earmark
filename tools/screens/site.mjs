@@ -70,8 +70,8 @@ function setUp(torrent, record) {
       }),
     });
   }
-  put('readalong_server_url', q.has('queue'), '"https://readalong.example"');
-  put('secret:readalong_server_token', q.has('queue'), 'made-up');
+  put('readalong_server_url', q.has('queue') || q.has('kindle'), '"https://readalong.example"');
+  put('secret:readalong_server_token', q.has('queue') || q.has('kindle'), 'made-up');
   put('readalong_pending', q.has('queue'), JSON.stringify({ ['9'.repeat(40)]: { jobId: 'old', submittedAt: 1, title: 'The Harbour Book' } }));
   if (q.has('queue')) window.earmarkDesktop.readalong.status = async () => ({ available: false, python: '', script: '' });
   let web = [], sent = [];
@@ -128,6 +128,10 @@ function setUp(torrent, record) {
         return json({ success: true, data: { webdownload_id: 7, hash: 'd'.repeat(32) } });
       }
       if (u.includes('/webdl/requestdl')) return json({ success: true, data: `https://cdn.example/${/web_id=\d+/.exec(u)[0]}` });
+    }
+    if (q.has('kindle') && u === 'https://readalong.example/readalong/v1/pickups') {
+      window.__pickup = JSON.parse(init.body);
+      return json({ id: 'e'.repeat(32), code: 'c0de', size: 9, expires: Date.now() + 9e6 });
     }
     const gist = /^https:\/\/api\.github\.com\/gists\/(\w+)$/.exec(u);
     if (gist && q.has('kindle')) {

@@ -13,6 +13,7 @@ local _ = require("gettext")
 local core = require("earmark_core")
 local Follow = require("earmark_follow")
 local gist = require("earmark_gist")
+local books = require("earmark_books")
 local request = require("earmark_request")
 
 local TOKEN_FILE = DataStorage:getSettingsDir() .. "/earmark-token.txt"
@@ -39,6 +40,45 @@ local function say(text) UIManager:show(InfoMessage:new{ text = text }) end
 
 function Earmark:init()
     self.ui.menu:registerToMainMenu(self)
+    -- Among the files; with a book open its sync looks too.
+    if not self.ui.document then UIManager:scheduleIn(2, function() self:lookForBooks() end) end
+end
+
+-- ---- Books sent from Earmark ----
+
+function Earmark:onCloseWidget() self.gone = true end
+
+local looked = 0
+--- by_hand: says what it found. Otherwise at most once a minute, as KOReader starts its file list anew after every book.
+function Earmark:lookForBooks(by_hand)
+    if self.gone then return end -- a book was opened meanwhile
+    local token = readToken()
+    if not token then
+        if by_hand then say(_("Add your GitHub token first.")) end
+        return
+    end
+    if not NetworkMgr:isOnline() then
+        if by_hand then NetworkMgr:runWhenOnline(function() self:lookForBooks(true) end) end
+        return
+    end
+    if not by_hand and math.abs(os.time() - looked) < 60 then return end
+    looked = os.time()
+    local ok, files, err = pcall(self.fetch, self, token)
+    if not ok then
+        logger.warn("Earmark: looking for books failed:", files)
+        files, err = nil, _("That failed. Try again.")
+    end
+    if not files then
+        if by_hand then say(err) end
+    elseif not self:offer(files, by_hand) and by_hand then
+        say(_("No books are waiting. In Earmark, hold a book and choose “Send to Kindle”."))
+    end
+end
+
+function Earmark:offer(files, again)
+    return books.offer(files.waiting, os.time() + files.offset, function(path)
+        if self.ui.document then self.ui:switchDocument(path) else require("apps/reader/readerui"):showReader(path) end
+    end, again)
 end
 
 -- ---- The open book ----
@@ -91,13 +131,16 @@ function Earmark:hasRead()
     return self.state.read_at ~= nil and self:here() ~= self.state.place
 end
 
-function Earmark:onNetworkConnected() self:sync("open") end
+function Earmark:onNetworkConnected()
+    if self.state then self:sync("open") elseif not self.ui.document then self:lookForBooks() end
+end
 function Earmark:onSuspend()
     if self.follow then self.follow:stop() end
     self:sync("leave")
 end
 function Earmark:onResume()
     if self.state and self.follow and G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
+    if not self.ui.document then self:lookForBooks() end
 end
 function Earmark:onCloseDocument()
     if self.follow then self.follow:stop() end
@@ -215,6 +258,9 @@ function Earmark:sync(why)
         logger.warn("Earmark: sync failed:", err)
         if by_hand then say(_("The sync failed. Try again.")) end
     end
+    local files = self.files
+    self.files = nil
+    if files and why == "open" and not self.asking then self:offer(files) end -- one question at a time
 end
 
 function Earmark:exchange(token, why)
@@ -224,6 +270,7 @@ function Earmark:exchange(token, why)
         if by_hand then say(err) end
         return
     end
+    self.files = files
     local state = self.state
     local book = state.key and files.to[state.key]
     -- Not linked yet, or its read-along was made again from another EPUB.
@@ -327,6 +374,7 @@ function Earmark:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table = {
             { text = _("Sync this book now"), enabled_func = function() return self.state ~= nil end, callback = function() self:sync("menu") end },
+            { text = _("Get books from Earmark"), callback = function() self:lookForBooks(true) end },
             {
                 text = _("Follow the audiobook"),
                 help_text = _("While a book plays in Earmark on another device, the paragraph being read out is underlined here and the pages turn by themselves. Wi-Fi and the screen stay on meanwhile."),

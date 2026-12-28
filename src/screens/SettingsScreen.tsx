@@ -896,6 +896,7 @@ function KindleSheet({ visible, onClose, on, syncing, onChanged }: { visible: bo
       <View style={{ paddingHorizontal: 20, gap: 12 }}>
         <Text style={T.body}>Stop listening, open the book on a jailbroken Kindle, and it is at the same paragraph. Read on, and the audiobook continues from there.</Text>
         <Text style={T.small}>It works for books with a finished read-along, and the Kindle needs the same EPUB. Install Earmark’s plugin in KOReader first: the steps are in KINDLE.md on Earmark’s GitHub page. Turn this on on every device you listen on.</Text>
+        <Text style={T.small}>With a read-along server set up, “Send to Kindle” in a book’s menu puts the right EPUB on it.</Text>
         {!on && !syncing ? <Text style={[T.body, { color: C.danger }]}>Connect Sync first, under Connections.</Text> : null}
         <Button kind={on ? 'danger' : undefined} icon={on ? 'unlink-outline' : 'link'} label={on ? 'Turn off on this device' : 'Turn on'} loading={busy} disabled={!on && !syncing} onPress={turn} />
       </View>
