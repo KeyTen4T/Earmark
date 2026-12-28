@@ -2068,8 +2068,11 @@ def cmd_anchors(args) -> int:
         doc = _anchors_doc(torrent.get("hash", args.hash), book, file_entries, all_anchors, kept)
 
         # ----- write anchors.json (no book text) -----
-        with open(args.out, "w") as fh:
+        # Beside it first, then swapped in: stopped halfway, an earlier good one is still there.
+        tmp_out = args.out + ".tmp"
+        with open(tmp_out, "w") as fh:
             json.dump(doc, fh, indent=2)
+        os.replace(tmp_out, args.out)
         log(f"\nWrote {args.out}")
 
         # The final output supersedes any partial file; drop it once written successfully.

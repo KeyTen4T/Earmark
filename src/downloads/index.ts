@@ -64,7 +64,7 @@ function setBytes(next: Downloads) {
 
 function persistNow() {
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
-  if (mayPersist) void saveDownloads(state);
+  if (mayPersist) saveDownloads(state).catch((e) => console.warn('Could not save the list of downloads', e)); // the next change saves all of it again
 }
 // Several changes in a row are one write.
 function persistSoon() {

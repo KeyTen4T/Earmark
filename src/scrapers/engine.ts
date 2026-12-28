@@ -290,6 +290,8 @@ export async function resolveMagnet(def: ScraperDef | undefined, item: SearchRes
   if (!torrentUrl) throw new Error('This result has no magnet or torrent link');
 
   const res = await request(def, fetcher, torrentUrl);
+  // Looked at before the body is read into memory: the address is a stranger's and may answer with anything.
+  if (Number(res.headers?.get('content-length')) > MAX_TORRENT_BYTES) throw new Error('That link is too large to be a torrent file. Try another result.');
   const t = torrentToMagnet(new Uint8Array(await res.arrayBuffer()));
   // e.g. archive.org's LibriVox M4B collections: one item, 1000+ books, 600+ GB.
   if (t.totalSize > MAX_BOOK_BYTES) {
@@ -299,3 +301,4 @@ export async function resolveMagnet(def: ScraperDef | undefined, item: SearchRes
 }
 
 const MAX_BOOK_BYTES = 40 * 1024 ** 3;
+const MAX_TORRENT_BYTES = 64 * 1024 ** 2;

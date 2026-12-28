@@ -95,3 +95,10 @@ test('only a plainly written server can be allowed', () => {
     assert.equal(homeServer({ search: { url } }), null, url);
   assert.equal(homeServer({ search: { url: 'https://archive.org/?q={query}' } }), null);
 });
+
+test('an answer far too large to be a torrent file is refused before it is read', async () => {
+  let read = false;
+  const huge = async () => ({ ok: true, status: 200, url: 'https://a.example/a.torrent', headers: new Headers({ 'content-length': String(5 * 1024 ** 3) }), arrayBuffer: async () => { read = true; return new ArrayBuffer(0); } }) as unknown as Response;
+  await assert.rejects(resolveMagnet(undefined, { id: '1', scraperId: 'x', scraperName: 'X', title: 't', vars: {}, torrentUrl: 'https://a.example/a.torrent' }, huge), /too large/);
+  assert.equal(read, false);
+});
