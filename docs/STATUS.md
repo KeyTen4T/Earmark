@@ -60,7 +60,7 @@ Take a line off once the user or a real device has shown it to work.
 - 1.3.55: several EPUB servers syncing between two real devices, one of them on an older version.
 - 1.3.55: the direct EPUB sources (`scrapers/ebooks-*.json`) on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
 - 1.3.55: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
-- Not released: highlighting along on a Kindle (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) with a real phone and Kindle together, and with the phone locked. Kindle sync itself works on the user's Kindle (28 Dec).
+- Not released: highlighting along on a Kindle (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) with the phone locked for long, from the desktop app, and on any devices but the user's Pixel 7 and Kindle (there, 28 Dec: "it's in step"). Kindle sync itself works there too.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
 - A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.

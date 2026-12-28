@@ -22,7 +22,7 @@ in the private `KeyTen4T/Earmark-private`.
   - Underlined, not shaded: the user's wish (KOReader's own `underscore`).
   - Pages turned while following are not reading. After a pause, `seen` is put 10 s later, so reading on isn't answered with "which place?".
   - Also fixed: KOReader saves a book's settings after `CloseDocument`, when the plugin had dropped its state, so pages read before the first successful sync were forgotten.
-  - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. The whole of it together was not yet seen.
+  - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. Then by the user on their Pixel 7 and Kindle: "it's in step", after the clock fix. Not tried: the phone locked for long, the desktop app.
 - **The EPUB must be the very file** (28 Dec, first use on the user's Kindle): another copy of the same edition had all five probe texts, 2 paragraphs further on (7 elsewhere), and was refused.
   To do, wanted by the user: an easier way to get the matching EPUB onto the Kindle, or matching that allows for this.
 - **Not released yet: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
