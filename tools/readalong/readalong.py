@@ -1931,7 +1931,7 @@ def cmd_anchors(args) -> int:
                     prev_book = None
                 for start, length in chunks:
                     ckey = (f"{fid}|dense|{start:.3f}|"
-                            f"{args.dense_chunk:.1f}|{args.dense_overlap:.1f}")
+                            f"{args.dense_chunk:.1f}|{args.dense_overlap:.1f}|{args.model}")
                     transcript = cache_get(cache, ckey)   # cached transcripts count as done
                     if transcript is None:
                         try:
@@ -1995,7 +1995,7 @@ def cmd_anchors(args) -> int:
                     chunks_since_partial = 0
             else:
                 for t in _parse_time_range(duration, args.every, args.clip):
-                    ckey = f"{fid}|{t:.3f}|{args.clip}"
+                    ckey = f"{fid}|{t:.3f}|{args.clip}|{args.model}"
                     transcript = cache_get(cache, ckey)   # cached transcripts count as done
                     if transcript is None:
                         try:

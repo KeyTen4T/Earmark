@@ -41,19 +41,24 @@ async function openLibrary(q: string): Promise<DetailsCandidate[]> {
   }));
 }
 
-/** Empty unless the user has connected Hardcover. */
-async function hardcover(q: string): Promise<DetailsCandidate[]> {
-  if (!(await getHcToken())) return [];
+/** Null unless the user has connected Hardcover: not asked, rather than an empty answer. */
+async function hardcover(q: string): Promise<DetailsCandidate[] | null> {
+  if (!(await getHcToken())) return null;
   return (await searchBooks(q)).map((b) => ({ title: b.title, author: b.authors?.[0], cover: b.image, source: 'Hardcover' }));
 }
 
-const SOURCES = [apple, openLibrary, hardcover];
+const SOURCES: ((q: string) => Promise<DetailsCandidate[] | null>)[] = [apple, openLibrary, hardcover];
 
-/** Every source's results for the Edit details sheet, one row per book. Throws only when nothing answered. */
+/** Every source's results for the Edit details sheet, one row per book. Throws only when every source asked failed. */
 export async function searchCandidates(query: string): Promise<DetailsCandidate[]> {
   const settled = await Promise.allSettled(SOURCES.map((s) => s(query)));
-  const results = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-  if (!results.length && settled.some((r) => r.status === 'rejected')) throw new Error('Could not reach the book catalogues');
+  const results: DetailsCandidate[] = [];
+  let asked = 0, failed = 0;
+  for (const r of settled) {
+    if (r.status === 'rejected') { asked++; failed++; }
+    else if (r.value !== null) { asked++; results.push(...r.value); }
+  }
+  if (asked > 0 && failed === asked) throw new Error('Could not reach the book catalogues');
   return dedupeCandidates(results);
 }
 
@@ -66,7 +71,10 @@ export async function lookupDetails(name: string): Promise<BookMeta | null> {
   let failed = false;
   for (const source of SOURCES) {
     let match: DetailsCandidate | undefined;
-    try { match = matchTitle(name, await source(parsed.query)); } catch { failed = true; }
+    try {
+      const found = await source(parsed.query);
+      match = found ? matchTitle(name, found) : undefined;
+    } catch { failed = true; }
     if (!match) continue;
     const out: BookMeta = { title: match.title, detailsSource: 'auto', detailsChecked: Date.now() };
     const author = match.author ?? parsed.author;

@@ -6,6 +6,7 @@ import { daysListened, pickNext, type Ending } from './ending';
 import { getHcToken, setUserBookRating } from './hardcover';
 import { sortShelves } from './library-shelves';
 import { savedNotStarted } from './saved-books';
+import { queueRating } from './rating-queue';
 import { rateSeriesBook } from './series-shelf';
 import { findNextInSeries } from './next-in-series-source';
 import { loadClips, loadEnding, loadHiddenBooks, loadListeningLog, loadMeta, loadProgress, loadReadElsewhere, loadSetAside, loadWishlist, saveEnding, saveMeta, type BookMeta } from './storage';
@@ -37,14 +38,29 @@ export type NextUp = { title: string; author?: string; cover?: string; sameAutho
 export type EndingDetails = { rating?: number; days: number | null; nth: number; clips: Clip[]; next: NextUp | null };
 
 export async function endingDetails(e: Ending, library: TBTorrent[]): Promise<EndingDetails> {
-  const [log, meta, progress, clips, elsewhere, aside, hidden, wishlist, review] = await Promise.all([
-    loadListeningLog(), loadMeta(), loadProgress(), loadClips(), loadReadElsewhere(), loadSetAside(), loadHiddenBooks(), loadWishlist(),
+  const [log, meta, clips, elsewhere, review] = await Promise.all([
+    loadListeningLog(), loadMeta(), loadClips(), loadReadElsewhere(),
     loadYearReview(library, new Date(e.at).getFullYear()),
   ]);
   const own = meta[e.hash] ?? {};
-  const metaOf = (b: TBTorrent): BookMeta => meta[b.hash?.toLowerCase() ?? ''] ?? {};
   // The finish may still be on its way to storage, so the book counts itself when it is not there yet.
   const nth = review.finished.length + (review.finished.some((b) => sameBook(b, e)) ? 0 : 1);
+  return {
+    rating: e.entryId ? elsewhere.find((x) => x.id === e.entryId)?.rating : own.rating,
+    // The log is kept per download, so it can't say how long one book of a series took.
+    days: e.entryId ? null : daysListened(log, [...new Set([...(own.torrentIds ?? []), e.bookId])], e.length),
+    nth,
+    clips: clips.filter((c) => c.hash === e.hash && (!e.entryId || c.fileId === e.fileId)).sort((a, b) => a.fileIndex - b.fileIndex || a.position - b.position),
+    next: null,
+  };
+}
+
+/** The next book to offer for an ending; the online series lookup can take a while. */
+export async function endingNext(e: Ending, library: TBTorrent[]): Promise<NextUp | null> {
+  const [meta, progress, elsewhere, aside, hidden, wishlist] = await Promise.all([
+    loadMeta(), loadProgress(), loadReadElsewhere(), loadSetAside(), loadHiddenBooks(), loadWishlist(),
+  ]);
+  const metaOf = (b: TBTorrent): BookMeta => meta[b.hash?.toLowerCase() ?? ''] ?? {};
   const hiddenSet = new Set(hidden.map((h) => h.toLowerCase()));
   const shown = library.filter((b) => b.id !== e.bookId && isReady(b) && !hiddenSet.has(b.hash?.toLowerCase() ?? ''));
   const waiting: Omit<NextUp, 'sameAuthor'>[] = [
@@ -57,14 +73,7 @@ export async function endingDetails(e: Ending, library: TBTorrent[]): Promise<En
   const series = current ? await findNextInSeries(current, library).catch(() => null) : null;
   const inSeries = series && waiting.find((w) => w.book?.id === series.id);
   const next = inSeries ? { pick: inSeries, sameAuthor: true } : pickNext(e.author, waiting);
-  return {
-    rating: e.entryId ? elsewhere.find((x) => x.id === e.entryId)?.rating : own.rating,
-    // The log is kept per download, so it can't say how long one book of a series took.
-    days: e.entryId ? null : daysListened(log, [...new Set([...(own.torrentIds ?? []), e.bookId])], e.length),
-    nth,
-    clips: clips.filter((c) => c.hash === e.hash && (!e.entryId || c.fileId === e.fileId)).sort((a, b) => a.fileIndex - b.fileIndex || a.position - b.position),
-    next: next && { ...next.pick, sameAuthor: next.sameAuthor, ...(inSeries ? { inSeries: true } : {}) },
-  };
+  return next && { ...next.pick, sameAuthor: next.sameAuthor, ...(inSeries ? { inSeries: true } : {}) };
 }
 
 export async function loadEndingRating(e: Ending): Promise<number | undefined> {
@@ -76,7 +85,10 @@ export async function rateEnding(e: Ending, rating: number | undefined): Promise
   const all = e.entryId ? (await rateSeriesBook(e.entryId, rating), null) : await saveMeta(e.hash, { rating });
   if (e.hardcoverId !== undefined) {
     const id = e.hardcoverId;
-    void getHcToken().then((t) => (t ? setUserBookRating(id, rating ?? null) : undefined)).catch((err) => console.warn('Hardcover rating failed', err));
+    void queueRating(id, rating ?? null, async (bookId, value) => {
+      if (!(await getHcToken())) return;
+      await setUserBookRating(bookId, value);
+    }).catch((err) => console.warn('Hardcover rating failed', err));
   }
   return all;
 }

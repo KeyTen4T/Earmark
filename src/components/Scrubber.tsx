@@ -14,6 +14,8 @@ type Props = {
   step?: number; // seconds per remote press (TV)
   /** Where the bar's stretch begins in the file; `position` and `duration` are within it, `onSeek` gets file time. */
   start?: number;
+  /** Which book and file this bar is showing, so a waiting nudge is never sent to another. */
+  bookId?: number; fileId?: number;
   label?: string; // shown between the two times
   /** After a jump: the way back, shown in place of the label. `mark` is the old spot when it is on this bar. */
   back?: { text: string; mark: number | null; onPress: () => void } | null;
@@ -33,7 +35,7 @@ const TV_COMMIT_MS = 800; // the seek happens once the remote has been still thi
  * nextFocusLeft/nextFocusRight: Right moves the focus to the next one, Left to the previous one, and
  * which way it went is the key that was pressed. Up and Down leave the bar as from any other control.
  */
-function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label, back }: Props) {
+function TVScrubber({ position, duration, onSeek, step = 5, start = 0, bookId, fileId, label, back }: Props) {
   const refs = [useRef<View>(null), useRef<View>(null), useRef<View>(null)];
   const [tags, setTags] = useState<(number | null)[]>([null, null, null]);
   const [focused, setFocused] = useState(false);
@@ -42,26 +44,40 @@ function TVScrubber({ position, duration, onSeek, step = 5, start = 0, label, ba
   const at = useRef<number | null>(null); // which of the three has the focus; null when the bar has none
   const commit = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const live = useRef({ position, duration, onSeek, step, start });
-  live.current = { position, duration, onSeek, step, start };
+  const live = useRef({ position, duration, onSeek, step, start, bookId, fileId });
+  live.current = { position, duration, onSeek, step, start, bookId, fileId };
   // The stretch being nudged in. Playback may cross into the next chapter before the seek happens.
-  const held = useRef<{ start: number; duration: number } | null>(null);
+  const held = useRef<{ start: number; duration: number; bookId?: number; fileId?: number } | null>(null);
 
   useEffect(() => { setTags(refs.map((r) => findNodeHandle(r.current))); }, []);
-  useEffect(() => () => { if (commit.current) clearTimeout(commit.current); if (leave.current) clearTimeout(leave.current); }, []);
 
-  const flush = () => {
+  // Sends a nudge still waiting for the timer, unless the bar has moved to another book or file.
+  const sendPending = () => {
     if (commit.current) clearTimeout(commit.current);
     commit.current = null;
-    if (target.current !== null) live.current.onSeek((held.current?.start ?? live.current.start) + target.current);
-    target.current = null;
+    const h = held.current, to = target.current;
     held.current = null;
+    target.current = null;
+    if (to === null || !h || h.bookId !== live.current.bookId || h.fileId !== live.current.fileId) return;
+    live.current.onSeek(h.start + to);
+  };
+
+  const flush = () => {
+    sendPending();
     setPreview(null);
   };
 
+  useEffect(() => () => {
+    if (leave.current) clearTimeout(leave.current);
+    sendPending(); // a nudge waiting for TV_COMMIT_MS is sent before the bar goes
+  }, []);
+  useEffect(() => {
+    if (held.current && target.current !== null && (held.current.bookId !== bookId || held.current.fileId !== fileId)) flush();
+  }, [bookId, fileId]);
+
   const nudge = (dir: -1 | 1) => {
     const { position: pos, step: seconds } = live.current;
-    held.current ??= { start: live.current.start, duration: live.current.duration };
+    held.current ??= { start: live.current.start, duration: live.current.duration, bookId: live.current.bookId, fileId: live.current.fileId };
     const dur = held.current.duration;
     if (!(dur > 0)) { held.current = null; return; }
     target.current = Math.max(0, Math.min(dur - 1, (target.current ?? pos) + dir * seconds));

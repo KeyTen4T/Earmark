@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { sha1Hex } from '../src/scrapers/sha1';
 import { torrentToMagnet, hashFromMagnet, utf8 } from '../src/scrapers/bencode';
-import { render } from '../src/scrapers/template';
+import { render, resolveUrl } from '../src/scrapers/template';
 import { runSearch, resolveMagnet, validateScraper, fetchDetail } from '../src/scrapers/engine';
 import { LIBRIVOX, BUILTIN_SCRAPERS } from '../src/scrapers/builtin';
 import { POST_SITE } from './post-site';
@@ -101,6 +101,8 @@ import './settings.test.ts';
 // Bedtime mode: the sleep timer's fade and the spots offered to someone who fell asleep.
 import './bedtime.test.ts';
 import './turns.test.ts';
+// Ratings to Hardcover: one after another per book, skipping a waiting one that a newer tap replaced.
+import './rating-queue.test.ts';
 import './save-names.test.ts';
 // How far to rewind when playback resumes, by how long it was paused.
 import './rewind.test.ts';
@@ -157,6 +159,15 @@ test('hashFromMagnet handles hex and base32', () => {
 test('utf8 decoder', () => {
   const s = 'héllo – 日本 🎧';
   assert.equal(utf8(new Uint8Array(Buffer.from(s))), s);
+});
+
+test('template abs filter resolves query and hash against the base', () => {
+  assert.equal(resolveUrl('?x=1', 'https://ex.com/a/b?old=0#frag'), 'https://ex.com/a/b?x=1');
+  assert.equal(resolveUrl('#x', 'https://ex.com/a/b?old=0#frag'), 'https://ex.com/a/b?old=0#x');
+  assert.equal(resolveUrl('/c?y=2', 'https://ex.com/a/b?old=0'), 'https://ex.com/c?y=2');
+  assert.equal(resolveUrl('d', 'https://ex.com/a/b?old=0'), 'https://ex.com/a/d');
+  assert.equal(resolveUrl('https://other.com/z?q=1', 'https://ex.com/a/b'), 'https://other.com/z?q=1');
+  assert.equal(resolveUrl('//cdn.ex.com/x', 'https://ex.com/a'), 'https://cdn.ex.com/x');
 });
 
 test('template filters and fallbacks', () => {

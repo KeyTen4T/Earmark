@@ -36,6 +36,18 @@ test('catalog: fullCastShelf merges the searches and skips one that fails', asyn
   assert.deepEqual(books.map((b) => b.id), ['1', '2', '4']);
 });
 
+test('catalog: fullCastShelf does not keep an incomplete shelf', async () => {
+  const row = (id: string, name: string) => ({ collectionId: id, collectionName: name });
+  const all = ['dramatized adaptation', 'full cast', 'graphicaudio', 'audio drama', 'bbc radio drama'];
+  const partial = async (id: string) => fullCastShelf(fakeCatalog({ 'full cast': [row(id, 'Dune (Full Cast)')] }, all.filter((q) => q !== 'full cast')));
+  assert.deepEqual((await partial('a')).map((b) => b.id), ['a']);
+  assert.deepEqual((await partial('b')).map((b) => b.id), ['b']); // the incomplete answer was not cached
+
+  const complete = (id: string) => fullCastShelf(fakeCatalog({ 'full cast': [row(id, 'Dune (Full Cast)')] }));
+  assert.deepEqual((await complete('c')).map((b) => b.id), ['c']);
+  assert.deepEqual((await complete('d')).map((b) => b.id), ['c']); // a complete one is cached for half an hour
+});
+
 // A catalogue search that answers by `term`, or fails for the terms it is told to.
 function fakeCatalog(rowsByTerm: Record<string, any[]>, fail: string[] = []) {
   return (async (url: string) => {

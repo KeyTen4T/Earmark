@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCheck, checkPrompt, fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
+import { applyCheck, around, checkPrompt, fileTitle, heardRange, makeQuiz, pickEpub, pickedEpub, pickPassages, plain, severalBooks, storyRange, quizPrompt, quizTargets, readQuiz, TEXT_BUDGET, type QuizTarget } from '../src/quiz';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { askJson, pickModel, recommend } from '../src/recommend';
 
@@ -187,6 +187,25 @@ test('a finished book with its ebook is quizzed from the text, never from the ne
   const ask = async (prompt: string, check: boolean) => { if (check) return null; sent = prompt; const first = prompt.split('PASSAGE 1\n')[1].split(' ').slice(0, 8).join(' '); return { questions: [1, 2, 3].map((n) => good(n, first)) }; };
   const quiz = await makeQuiz({ kind: 'memory', key: 'm', label: '', title: 'Dune' }, null, ask, zero, { title: 'Dune', paragraphs: p });
   assert.ok(quiz.fromText && !/SPOILER/.test(sent) && /which the listener has finished/.test(sent));
+});
+
+test('around finds the shortest run of paragraphs holding the quote, and keeps the quote under the cut', () => {
+  const passage = ['First para.', 'The old man', 'told Stilgar about the desert', 'Last para.'].join('\n');
+  const got = around(passage, 'old man told stilgar about the desert');
+  assert.ok(got.includes('First para.') && got.includes('Last para.'));
+  assert.ok(got.includes('The old man') && got.includes('told Stilgar'));
+
+  // Prefer the shorter of two runs that hold it.
+  const shorter = around(['a', 'b', 'c d', 'mid', 'a b', 'c d'].join('\n'), 'a b c d');
+  assert.ok(shorter.includes('mid') && !shorter.includes('\na\n'));
+
+  // Long neighbours cannot push the quote past the 1200-character cut.
+  const long = 'filler '.repeat(300);
+  const quote = 'the quote words are right here';
+  const cut = around([long, quote, 'end'].join('\n'), quote);
+  assert.ok(cut.length <= 1200 && plain(cut).includes(quote));
+
+  assert.equal(around('one\ntwo', 'not here at all'), 'one\ntwo');
 });
 
 test('the second look drops questions it answers differently', async () => {

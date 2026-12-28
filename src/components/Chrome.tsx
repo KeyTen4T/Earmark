@@ -172,7 +172,7 @@ export function Sidebar({ tab, onChange, onAdd }: { tab: Tab; onChange: (t: Tab)
 function BarScrubber() {
   const p = usePlayer();
   const span = useChapterSpan();
-  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />;
+  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} bookId={p.book?.id} fileId={p.chapters[p.index]?.id} />;
 }
 
 /** Desktop now-playing bar across the bottom of the window. On a TV it is one slim row. */

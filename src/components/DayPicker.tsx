@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AppState, View, Text } from 'react-native';
 import { C, R, T } from '../theme';
 import { dayTime, monthOf, monthWeeks, shiftMonth } from '../calendar';
 import { IconButton, Tap } from './ui';
@@ -8,7 +8,19 @@ const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /** A month to pick a past day from. With `clearable`, tapping the picked day takes it off again. */
 export function DayPicker({ value, onChange, clearable }: { value: number | null; onChange: (at: number | null) => void; clearable?: boolean }) {
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const d = new Date();
+      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      timer = setTimeout(() => { setNow(Date.now()); schedule(); }, Math.max(1_000, next - Date.now()));
+    };
+    const refresh = () => { setNow(Date.now()); clearTimeout(timer); schedule(); };
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
+    schedule();
+    return () => { sub.remove(); clearTimeout(timer); };
+  }, []);
   const [shown, setShown] = useState(() => monthOf(value ?? now));
   const last = monthOf(now);
   const atEnd = shown.year === last.year && shown.month === last.month;

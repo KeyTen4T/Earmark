@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, accentOnWash, bookFont } from '../theme';
 import { Tap, Sheet, Button, Empty } from './ui';
 import { usePlayer } from '../player/PlayerContext';
-import { useReturnSpot } from './ClipsSheet';
+import { useReturnSpotNow } from './ClipsSheet';
 import { fillStory, loadStory, personTime, type StoryBook } from '../story-source';
 import { storyPlace, type ChapterStory, type StoryChapter } from '../story';
 
@@ -25,7 +25,7 @@ function Stop({ dim, children }: { dim?: boolean; children: React.ReactNode }) {
 export function StorySheet({ onClose, onJump }: { onClose: () => void; onJump: () => void }) {
   const p = usePlayer();
   const { height } = useWindowDimensions();
-  const clipReturn = useReturnSpot();
+  const clipReturn = useReturnSpotNow();
   const place = useRef((() => {
     const { index, position } = storyPlace({ index: p.index, position: p.positionNow() }, p.jump?.offer ? p.jump : null, clipReturn);
     return { fileId: p.chapters[index]?.id ?? -1, position };

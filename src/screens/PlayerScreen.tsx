@@ -18,6 +18,7 @@ import { getHcToken, getLink, linkBook, unlink, updateLinkRange, deleteHardcover
 import { effectiveRange, hasRange, rangeSummary, type HcRange } from '../hardcover-math';
 import { Stars } from '../components/Stars';
 import { ratingAfterTap } from '../shelf';
+import { queueRating } from '../rating-queue';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
@@ -350,6 +351,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [hcError, setHcError] = useState<HcSyncError | null>(null);
   const [hcOn, setHcOn] = useState(false);
   const [nextBook, setNextBook] = useState<{ title: string; userBookId: number; fromIndex: number; toIndex: number; rating?: number } | null>(null);
+  const nextBookRef = useRef(nextBook); nextBookRef.current = nextBook;
+  const nextBookRate = useRef(0);
   const [startNewRange, setStartNewRange] = useState<HcRange | null>(null);
   const [readalongRecord, setReadalongRecord] = useState<ReadalongRecord | null>(null);
   // Every finished sync re-reads the record. Keep the object we already have when nothing in it
@@ -427,21 +430,31 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   }, [visible, p.book?.id]);
 
   const markFinished = async () => {
-    const near = t.duration > 0 && p.positionNow() / t.duration >= NEAR_END;
+    const file = p.chapters[p.index];
+    const closing = !!(p.book && bookSeries(p.book, p.meta)?.books.find((b) => b.fileId === file?.id)) || p.index === p.chapters.length - 1;
+    const near = closing && t.duration > 0 && p.positionNow() / t.duration >= NEAR_END;
     if (!near && !(await confirmAction('Mark as finished?', `${p.fileName || p.displayTitle} goes on the Finished shelf.`, 'Mark as finished'))) return;
     setSheet(null);
     p.finishBook();
   };
 
   const rateFinishedBook = async (star: number) => {
-    const cur = nextBook;
+    const cur = nextBookRef.current;
     if (!cur) return;
-    const next = ratingAfterTap(cur.rating, star);
+    const before = cur.rating;
+    const next = ratingAfterTap(before, star);
+    const mine = ++nextBookRate.current;
+    const updated = { ...cur, rating: next };
+    nextBookRef.current = updated;
+    setNextBook((n) => (n && n.userBookId === cur.userBookId ? updated : n));
     try {
-      await setUserBookRating(cur.userBookId, next ?? null);
-      setNextBook((n) => (n && n.userBookId === cur.userBookId ? { ...n, rating: next } : n));
-      toast(next != null ? `Rated ${next} on Hardcover` : 'Rating cleared on Hardcover');
+      const sent = await queueRating(cur.userBookId, next ?? null, setUserBookRating);
+      if (sent && mine === nextBookRate.current) toast(next != null ? `Rated ${next} on Hardcover` : 'Rating cleared on Hardcover');
     } catch (e: any) {
+      if (mine === nextBookRate.current && nextBookRef.current?.userBookId === cur.userBookId) {
+        nextBookRef.current = { ...updated, rating: before };
+        setNextBook((n) => (n && n.userBookId === cur.userBookId ? { ...n, rating: before } : n));
+      }
       toast(e?.message ?? 'Could not save rating on Hardcover', 'err');
     }
   };
@@ -1045,7 +1058,7 @@ function PlayerScrubber({ label }: { label?: string }) {
     const place = here ? fmtTime(into) : jump.index === p.index && p.embedded ? p.chapterNames[chapterAt(p.embedded, jump.position)] : p.fileNames[jump.index];
     return { text: `Back to ${place || fmtTime(jump.position)}`, mark: here ? into : null, onPress: p.undoJump };
   }, [jump, p.index, p.embedded, span.start, span.length]);
-  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} back={back} label={label} />;
+  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} bookId={p.book?.id} fileId={p.chapters[p.index]?.id} back={back} label={label} />;
 }
 
 /** The quiz, told how far the book was really heard: it must not tell what a jump ahead passed over. */
@@ -1350,6 +1363,7 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
   const [q, setQ] = useState(defaultQuery);
   const [results, setResults] = useState<HcBook[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const searchRun = useRef(0);
   const [linking, setLinking] = useState<number | null>(null);
   const [unlinking, setUnlinking] = useState<'only' | 'remove' | null>(null);
   const [whole, setWhole] = useState(true);
@@ -1371,10 +1385,13 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
 
   const search = async (query = q) => {
     if (!query.trim()) return;
+    const my = ++searchRun.current;
     setBusy(true);
-    try { setResults(await searchBooks(query.trim())); }
-    catch (e: any) { toast(e.message, 'err'); }
-    finally { setBusy(false); }
+    try {
+      const found = await searchBooks(query.trim());
+      if (my === searchRun.current) setResults(found);
+    } catch (e: any) { if (my === searchRun.current) toast(e.message, 'err'); }
+    finally { if (my === searchRun.current) setBusy(false); }
   };
 
   const queryFor = (isWhole: boolean, f: number, t: number) =>
@@ -1400,6 +1417,8 @@ function HardcoverLinkSheet({ visible, onClose, link, error, torrentId, hash, de
   };
 
   useEffect(() => {
+    searchRun.current++; // a reply from before the sheet closed, changed or opened for another book is dropped
+    setBusy(false);
     if (!visible) return;
     setEditingRange(false);
     setLinking(null);

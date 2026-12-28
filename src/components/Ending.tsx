@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +7,7 @@ import { useLayout } from '../layout';
 import { useEscape } from '../escape';
 import { usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { offerFinish, ordinal, type Ending } from '../ending';
-import { endingDetails, getEnding, loadEndingRating, onEnding, rateEnding, setEnding, type EndingDetails, type NextUp } from '../ending-source';
+import { endingDetails, endingNext, getEnding, loadEndingRating, onEnding, rateEnding, setEnding, type EndingDetails, type NextUp } from '../ending-source';
 import { bookSeries } from '../series-shelf';
 import { ratingAfterTap } from '../shelf';
 import { formatListening } from '../listening-log';
@@ -29,11 +29,21 @@ export function useEnding(): Ending | null {
 /** The rating shown at once and saved behind it. */
 function useRating(e: Ending, stored: number | undefined, onMeta?: (m: Record<string, BookMeta>) => void) {
   const [own, setOwn] = useState<{ value?: number } | null>(null);
+  const ownRef = useRef(own); ownRef.current = own;
+  const storedRef = useRef(stored); storedRef.current = stored;
+  const seq = useRef(0);
   const rating = own ? own.value : stored;
   const rate = (star: number) => {
-    const value = ratingAfterTap(rating, star);
-    setOwn({ value });
-    rateEnding(e, value).then((all) => { if (all) onMeta?.(all); }, () => { setOwn(null); toast('Couldn’t save your rating', 'err'); });
+    const before = ownRef.current;
+    const value = ratingAfterTap(before ? before.value : storedRef.current, star);
+    const mine = ++seq.current;
+    const next = { value };
+    ownRef.current = next;
+    setOwn(next);
+    rateEnding(e, value).then((all) => { if (all) onMeta?.(all); }, () => {
+      if (mine === seq.current) { ownRef.current = before; setOwn(before); }
+      toast('Couldn’t save your rating', 'err');
+    });
   };
   return { rating, rate };
 }
@@ -60,7 +70,14 @@ export function EndingPage({ ending, library, metaOf, onPlaying, onMeta, onLibra
   useEscape(close, true);
   useEffect(() => {
     let live = true;
-    endingDetails(ending, library).then((x) => { if (live) setD(x); }, () => { if (live) setD({ days: null, nth: 0, clips: [], next: null }); });
+    const empty = { days: null, nth: 0, clips: [], next: null };
+    (async () => {
+      try { const x = await endingDetails(ending, library); if (live) setD(x); }
+      catch { if (live) setD(empty); }
+      if (!live) return;
+      const next = await endingNext(ending, library).catch(() => null);
+      if (live && next) setD((x) => ({ ...(x ?? empty), next }));
+    })();
     return () => { live = false; };
   }, [ending]);
 
@@ -180,7 +197,8 @@ export function FinishBar() {
   // A pause to think is not leaving: ask only once it has lasted a moment.
   const [still, setStill] = useState(false);
   useEffect(() => { setStill(false); if (t.playing) return; const id = setTimeout(() => setStill(true), 2500); return () => clearTimeout(id); }, [t.playing, key]);
-  if (!p.book || !file || t.loading || t.recovering || no === key || (entry && shelf.includes(entry.id)) || (e && e.bookId === p.book.id)) return null;
+  const ended = !!e && e.bookId === p.book?.id && (e.kind === 'book' || e.fileId === file?.id);
+  if (!p.book || !file || t.loading || t.recovering || no === key || (entry && shelf.includes(entry.id)) || ended) return null;
   const closing = !!entry || p.index === p.chapters.length - 1;
   if (p.embedded && !closing) return null;
   const why = offerFinish({ names: p.chapterNames, current: p.chapterIndex, position: t.position, duration: t.duration, closing, playing: t.playing || !still });

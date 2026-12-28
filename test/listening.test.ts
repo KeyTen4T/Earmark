@@ -217,6 +217,45 @@ test('statsBookInfo: a meta entry names its torrent even after it leaves the lib
   assert.equal(info['42'].finishedAt, 12345);
 });
 
+test('statsBookInfo: torrent ids of one book share its meta hash', () => {
+  const info = statsBookInfo(
+    [{ id: 2, hash: 'H', name: 'Dune' }],
+    { h: { title: 'Dune', finishedAt: 5, torrentIds: [1, 2] } },
+    (name) => `pretty:${name}`,
+  );
+  assert.equal(info['1'].hash, 'h');
+  assert.equal(info['2'].hash, 'h');
+  assert.equal(statsBookInfo([{ id: 3, name: 'Dune' }], {}, (name) => name)['3'].hash, undefined);
+});
+
+test('listening: a book with several torrent ids counts and sums once', () => {
+  const meta = { h: { title: 'Dune', finishedAt: new Date(2026, 2, 1).getTime(), torrentIds: [1, 2] } };
+  const info = statsBookInfo([], meta, (name) => name);
+  const data: ListeningLog = {
+    dev: {
+      '2026-06-15': { '1': { book: 100, wall: 100 }, '2': { book: 50, wall: 50 }, '9': { book: 30, wall: 30 } },
+    },
+  };
+  const estimate: ListeningEstimate = { createdAt: 1, books: { '2': { seconds: 25, at: new Date(2026, 5, 15).getTime() } } };
+  const s = listeningStats(data, { ...info, '9': { title: 'No hash', finishedAt: new Date(2026, 3, 1).getTime() } }, NOW, estimate);
+  assert.equal(s.booksFinishedThisYear, 2);
+  assert.equal(s.topBooks.length, 2);
+  assert.equal(s.topBooks.find((b) => b.title === 'Dune')?.book, 175);
+  assert.equal(s.topBooks.find((b) => b.title === 'Dune')?.estimated, true);
+  assert.equal(s.topBooks.find((b) => b.title === 'No hash')?.book, 30);
+});
+
+test('listening: books without a hash stay separate in the stats', () => {
+  const books = {
+    '1': { title: 'One', finishedAt: new Date(2026, 0, 1).getTime() },
+    '2': { title: 'Two', finishedAt: new Date(2026, 1, 1).getTime() },
+  };
+  const data: ListeningLog = { dev: { '2026-06-15': { '1': { book: 10, wall: 10 }, '2': { book: 20, wall: 20 } } } };
+  const s = listeningStats(data, books, NOW);
+  assert.equal(s.booksFinishedThisYear, 2);
+  assert.equal(s.topBooks.length, 2);
+});
+
 test('statsBookInfo: a library book without meta gets its pretty torrent name', () => {
   const info = statsBookInfo(
     [{ id: 7, hash: 'no-meta', name: 'Dune - Frank Herbert - MP3 64kbps' }],

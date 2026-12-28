@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clipAge, clipMemory, parseClipMemory, type ClipMemory } from '../src/clip-memory';
 import type { Clip } from '../src/clips';
+import { localDayIndex } from '../src/listening-log';
 
 const day = (n: number, hour = 12) => new Date(2026, 0, 1 + n, hour).getTime();
 const clip = (id: string, created: number, extra: Partial<Clip> = {}): Clip =>
@@ -46,6 +47,18 @@ test('clip memory: stored junk is dropped, and a clock set back does not block i
   const { state } = clipMemory([clip('a', day(0))], fresh, none, day(40));
   assert.deepEqual(parseClipMemory(JSON.parse(JSON.stringify(state))), state);
   assert.equal(clipMemory([clip('a', day(0))], state, none, day(35)).clip?.id, 'a');
+});
+
+test('clip memory: a clock set back brings the stored day to today', () => {
+  const clips = [clip('a', day(0))];
+  const { state } = clipMemory(clips, fresh, none, day(40));
+  const back = clipMemory(clips, state, none, day(35));
+  assert.equal(back.clip?.id, 'a');
+  assert.equal(back.state.day, localDayIndex(day(35)));
+  assert.equal(clipMemory(clips, back.state, none, day(36)).clip, null);
+  const dismissed = clipMemory(clips, { ...state, dismissed: true }, none, day(35));
+  assert.equal(dismissed.clip, null);
+  assert.equal(dismissed.state.day, localDayIndex(day(35)));
 });
 
 test('clip memory: how long ago', () => {

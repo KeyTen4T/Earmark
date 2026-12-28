@@ -94,6 +94,7 @@ async function loadEbook(ebook: QuizEbook): Promise<{ title: string; paragraphs:
     bytes = await fetchEpubBytes(torrent, file, id);
   }
   const out = parseEpub(bytes);
+  parsed.clear(); // keep only the EPUB used last
   parsed.set(id, out);
   return out;
 }

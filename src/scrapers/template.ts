@@ -34,12 +34,14 @@ export function formatBytes(n: number) {
   return `${(n / Math.pow(1024, i)).toFixed(i >= 3 ? 2 : i === 0 ? 0 : 1)} ${u[i]}`;
 }
 
-function resolveUrl(url: string, base: string) {
+export function resolveUrl(url: string, base: string) {
   if (!url || /^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
   const m = /^([a-z]+:\/\/[^/]+)(\/[^?#]*)?/i.exec(base);
   if (!m) return url;
   if (url.startsWith('//')) return base.split(':')[0] + ':' + url;
+  if (url.startsWith('#')) return base.split('#')[0] + url;
   if (url.startsWith('/')) return m[1] + url;
+  if (url.startsWith('?')) return m[1] + (m[2] || '/') + url;
   const dir = (m[2] || '/').replace(/[^/]*$/, '');
   return m[1] + dir + url;
 }

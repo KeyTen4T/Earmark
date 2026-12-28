@@ -492,7 +492,7 @@ export function parseListeningEstimate(raw: unknown): ListeningEstimate | null {
 // ---- Stats ----
 
 /** What the stats need to know about a book, keyed by torrent id. */
-export type StatsBook = { title?: string; cover?: string; finishedAt?: number };
+export type StatsBook = { title?: string; cover?: string; finishedAt?: number; hash?: string };
 
 /** Synced book metadata as the stats see it: its display fields plus the torrent ids it answers to. */
 export type StatsBookMeta = StatsBook & { torrentIds?: number[]; torrentName?: string };
@@ -508,16 +508,17 @@ export function statsBookInfo(
   pretty: (name: string) => string,
 ): Record<string, StatsBook> {
   const out: Record<string, StatsBook> = {};
-  for (const m of Object.values(meta ?? {})) {
+  for (const [hash, m] of Object.entries(meta ?? {})) {
     const title = m?.title ?? (m?.torrentName ? pretty(m.torrentName) : undefined);
     if (!title) continue;
     for (const id of m.torrentIds ?? []) {
-      out[String(id)] = { title, cover: m.cover, finishedAt: m.finishedAt };
+      out[String(id)] = { title, cover: m.cover, finishedAt: m.finishedAt, hash: hash.toLowerCase() };
     }
   }
   for (const b of books ?? []) {
-    const m = meta?.[b.hash?.toLowerCase() ?? ''] ?? {};
-    out[String(b.id)] = { title: m.title ?? pretty(b.name), cover: m.cover, finishedAt: m.finishedAt };
+    const hash = b.hash?.toLowerCase();
+    const m = meta?.[hash ?? ''] ?? {};
+    out[String(b.id)] = { title: m.title ?? pretty(b.name), cover: m.cover, finishedAt: m.finishedAt, ...(hash ? { hash } : {}) };
   }
   return out;
 }
@@ -679,18 +680,32 @@ export function listeningStats(
     addEstimate(torrentId, b.seconds, localDay(b.at));
   }
 
-  const topBooks: ListeningTopBook[] = [...yearByTorrent.entries()]
-    .filter(([, book]) => book > 0)
-    .sort((a, b) => b[1] - a[1])
+  const keyOf = (torrentId: string, hash?: string) => (hash ? `hash:${hash.toLowerCase()}` : `id:${torrentId}`);
+  const byBook = new Map<string, { torrentId: string; book: number; estimated: boolean }>();
+  for (const [torrentId, book] of yearByTorrent) {
+    const key = keyOf(torrentId, books[torrentId]?.hash);
+    const cur = byBook.get(key);
+    const estimated = (estByTorrentYear.get(torrentId) ?? 0) > 0;
+    if (cur) { cur.book += book; cur.estimated ||= estimated; }
+    else byBook.set(key, { torrentId, book, estimated });
+  }
+  const topBooks: ListeningTopBook[] = [...byBook.values()]
+    .filter((b) => b.book > 0)
+    .sort((a, b) => b.book - a.book)
     .slice(0, 5)
-    .map(([torrentId, book]) => {
+    .map(({ torrentId, book, estimated }) => {
       const info = books[torrentId];
-      return { torrentId, title: info?.title, cover: info?.cover, book, estimated: (estByTorrentYear.get(torrentId) ?? 0) > 0 };
+      return { torrentId, title: info?.title, cover: info?.cover, book, estimated };
     });
 
   let booksFinishedThisYear = 0;
-  for (const b of Object.values(books ?? {})) {
-    if (b && isRealAt(b.finishedAt) && new Date(b.finishedAt).getFullYear() === yearNum) booksFinishedThisYear++;
+  const finished = new Set<string>();
+  for (const [torrentId, b] of Object.entries(books ?? {})) {
+    if (!b || !isRealAt(b.finishedAt) || new Date(b.finishedAt).getFullYear() !== yearNum) continue;
+    const key = keyOf(torrentId, b.hash);
+    if (finished.has(key)) continue;
+    finished.add(key);
+    booksFinishedThisYear++;
   }
 
   const active = streakDays(byDay);

@@ -8,10 +8,12 @@ export type ShelfBook = { finishedAt?: number };
 export type FinishedMeta = {
   title?: string;
   author?: string;
+  narrator?: string;
   cover?: string;
   finishedAt?: number;
   rating?: number;
   finished?: boolean;
+  torrentName?: string;
 };
 
 export type GoneFinishedBook = { hash: string; meta: FinishedMeta };

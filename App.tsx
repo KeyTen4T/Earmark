@@ -288,15 +288,21 @@ function Shell({ token, onConnect, onSignOut }: { token: string; onConnect: () =
   // The book on the Continue card is the likeliest tap, then the others in progress: their links are made ready, so
   // they start sooner. Only the first with other services, which may count or list every link that is made.
   const nothingOpen = !player.book;
-  useEffect(() => {
-    if (!nothingOpen || !token) return;
-    for (const b of likelyBooks(books.filter(isReady), progress, lastBookId, isTorbox(token) ? 4 : 1)) {
+  const warmTargets = useMemo(() => {
+    if (!token) return [];
+    return likelyBooks(books.filter(isReady), progress, lastBookId, isTorbox(token) ? 4 : 1).flatMap((b) => {
       const files = chapterList(b), p = progress[b.id];
       const at = p && !p.finished ? placeIndex(files.map((f) => f.id), p) : 0;
       const file = files[Math.max(0, at)];
-      if (file && !localUriFor(b.hash, file.id)) streamLinks.warm(token, b.id, file.id);
-    }
-  }, [books, lastBookId, nothingOpen, token]);
+      return file ? [{ hash: b.hash, bookId: b.id, fileId: file.id }] : [];
+    });
+  }, [books, progress, lastBookId, token]);
+  // Progress changes often; only another book or file to warm should make links again.
+  const warmKey = warmTargets.map((t) => `${t.bookId}:${t.fileId}`).sort().join('|');
+  useEffect(() => {
+    if (!nothingOpen || !token) return;
+    for (const t of warmTargets) if (!localUriFor(t.hash, t.fileId)) streamLinks.warm(token, t.bookId, t.fileId);
+  }, [warmKey, nothingOpen, token]);
 
   // Offline downloads are device-local; load the queue once the token is known.
   useEffect(() => { void initDownloads(token); }, [token]);

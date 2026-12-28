@@ -137,6 +137,12 @@ export async function exportBackupFile(file: ImportFile): Promise<'saved' | 'can
   const dir = await LegacyFS.StorageAccessFramework.requestDirectoryPermissionsAsync();
   if (!dir.granted) return 'canceled';
   const uri = await LegacyFS.StorageAccessFramework.createFileAsync(dir.directoryUri, name, 'application/json');
-  await LegacyFS.StorageAccessFramework.writeAsStringAsync(uri, json);
+  try {
+    await LegacyFS.StorageAccessFramework.writeAsStringAsync(uri, json);
+    if ((await LegacyFS.StorageAccessFramework.readAsStringAsync(uri)) !== json) throw new Error('The backup file came out incomplete');
+  } catch (e) {
+    await LegacyFS.StorageAccessFramework.deleteAsync(uri).catch(() => {}); // half a file is no backup
+    throw e;
+  }
   return 'saved';
 }

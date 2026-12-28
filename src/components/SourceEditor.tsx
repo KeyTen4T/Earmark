@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, Modal, Platform, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,7 +35,8 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, homeAllowed, o
   const [query, setQuery] = useState('');
   const [test, setTest] = useState<TestRun | null>(null);
   const [showRaw, setShowRaw] = useState(false);
-  useEffect(() => { setText(original); setTest(null); }, [original]);
+  const testRun = useRef(0);
+  useEffect(() => { testRun.current++; setText(original); setTest(null); }, [original]);
 
   // Re-validated on every keystroke so mistakes show up before saving or testing.
   const parsed = useMemo((): { def?: ScraperDef; error?: string } => {
@@ -54,13 +55,14 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, homeAllowed, o
 
   const runTest = async () => {
     if (!parsed.def || !query.trim()) return;
+    const my = ++testRun.current;
     const trace: SearchTrace = {};
     setTest({ busy: true });
     try {
       const results = await runSearch(parsed.def, query.trim(), fetch, 1, trace);
-      setTest({ busy: false, trace, results });
+      if (my === testRun.current) setTest({ busy: false, trace, results });
     } catch (e: any) {
-      setTest({ busy: false, trace, error: e.message ?? 'Search failed' });
+      if (my === testRun.current) setTest({ busy: false, trace, error: e.message ?? 'Search failed' });
     }
   };
 

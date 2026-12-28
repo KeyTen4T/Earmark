@@ -263,11 +263,50 @@ export function quizPrompt(t: QuizTarget, passages: string[]): string {
 export const plain = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const str = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim() : '');
 
-/** The paragraph a quote is in, with its neighbours: enough to check an answer against. */
+/** Where each character of `plain(s)` came from in the raw text. */
+function plainAt(s: string): { text: string; at: number[] } {
+  let norm = '';
+  const raw: number[] = [];
+  for (let i = 0; i < s.length;) {
+    const ch = String.fromCodePoint(s.codePointAt(i)!);
+    for (const c of ch.normalize('NFKD').toLowerCase()) { norm += c; raw.push(i); }
+    i += ch.length;
+  }
+  let text = '';
+  const at: number[] = [];
+  for (const m of norm.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (text) { text += ' '; at.push(raw[m.index!]); }
+    for (let k = 0; k < m[0].length; k++) { text += m[0][k]; at.push(raw[m.index! + k]); }
+  }
+  return { text, at };
+}
+
+/** The shortest run of paragraphs holding a quote, with its neighbours: enough to check an answer against. */
 export function around(passage: string, quote: string): string {
   const paras = passage.split('\n');
-  const i = paras.findIndex((p) => ` ${plain(p)} `.includes(` ${quote} `));
-  return (i < 0 ? passage : paras.slice(Math.max(0, i - 1), i + 2).join('\n')).slice(0, 1200);
+  if (!quote) return passage.slice(0, 1200);
+  const plains = paras.map(plain);
+  let best: { from: number; to: number } | null = null;
+  for (let a = 0; a < paras.length; a++) {
+    let joined = '';
+    for (let b = a; b < paras.length; b++) {
+      if (best && b - a + 1 >= best.to - best.from + 1) break;
+      joined = b === a ? plains[b] : `${joined} ${plains[b]}`;
+      if (` ${joined} `.includes(` ${quote} `)) { best = { from: a, to: b }; break; }
+    }
+  }
+  if (!best) return passage.slice(0, 1200);
+  const raw = paras.slice(Math.max(0, best.from - 1), Math.min(paras.length, best.to + 2)).join('\n');
+  if (raw.length <= 1200) return raw;
+  // Keep the quote inside the cut, even when the paragraphs around it are long.
+  const { text, at } = plainAt(raw);
+  const idx = ` ${text} `.indexOf(` ${quote} `);
+  if (idx < 0) return raw.slice(0, 1200);
+  const qStart = at[idx] ?? 0;
+  const qEnd = (at[idx + quote.length - 1] ?? qStart) + 1;
+  let start = qEnd <= 1200 ? 0 : Math.max(0, qStart - 80);
+  if (start + 1200 < qEnd) start = Math.max(0, qEnd - 1200);
+  return raw.slice(start, start + 1200);
 }
 
 /**

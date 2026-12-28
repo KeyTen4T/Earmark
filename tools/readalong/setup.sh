@@ -9,8 +9,10 @@ mkdir -p "$HOME_DIR" "$CONF_DIR"
 command -v ffmpeg >/dev/null || { echo "ffmpeg is missing: sudo apt-get install -y ffmpeg"; exit 1; }
 [ -x "$HOME_DIR/venv/bin/python" ] || python3 -m venv "$HOME_DIR/venv"
 "$HOME_DIR/venv/bin/pip" install -q --upgrade pip
-"$HOME_DIR/venv/bin/pip" install -q faster-whisper nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10" \
-  rapidfuzz beautifulsoup4 lxml requests
+"$HOME_DIR/venv/bin/pip" install -q faster-whisper rapidfuzz beautifulsoup4 lxml requests
+if command -v nvidia-smi >/dev/null 2>&1 || [ -e /proc/driver/nvidia ]; then
+  "$HOME_DIR/venv/bin/pip" install -q nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"
+fi
 if [ ! -f "$CONF_DIR/config.json" ]; then
   printf '{\n  "torbox_api_key": "PASTE-YOUR-TORBOX-KEY-HERE",\n  "ebook_search_url": ""\n}\n' > "$CONF_DIR/config.json"
   chmod 600 "$CONF_DIR/config.json"

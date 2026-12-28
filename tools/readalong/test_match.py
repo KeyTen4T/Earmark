@@ -462,7 +462,7 @@ class TestAnchorsCmd(unittest.TestCase):
 
     def _run(self, book_dir, out_path, calls, *, duration=60.0, clip_error=False,
              progress=False, download=False, via_main=False, file_ids=None, extra_files=None,
-             seek_map=None, transcribe=None):
+             seek_map=None, transcribe=None, model=None):
         calls.setdefault("cut", 0)
         calls.setdefault("requestdl", 0)
         paras_path = os.path.join(book_dir, "book.json")
@@ -491,6 +491,8 @@ class TestAnchorsCmd(unittest.TestCase):
             argv += ["--download", "--audio-dir", os.path.join(book_dir, "audio")]
         if file_ids is not None:
             argv += ["--file-ids", file_ids]
+        if model is not None:
+            argv += ["--model", model]
 
         patches = [
             mock.patch.object(readalong, "load_api_key", lambda *a, **k: "K"),
@@ -708,7 +710,7 @@ class TestAnchorsCmd(unittest.TestCase):
             transcript = self._transcript()
             cache = {}
             for t in readalong._parse_time_range(60.0, 10.0, 5.0):
-                readalong.cache_put(cache, f"2|{t:.3f}|5.0", transcript)
+                readalong.cache_put(cache, f"2|{t:.3f}|5.0|small.en", transcript)
             with open(out + ".cache.json", "w", encoding="utf-8") as fh:
                 json.dump(cache, fh)
 
@@ -727,6 +729,23 @@ class TestAnchorsCmd(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(transcribe_calls["n"], 0)
             self.assertEqual(saves, [])
+
+    def test_transcript_cache_is_per_model(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "anchors.json")
+            calls = {}
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = self._run(d, out, calls, duration=60.0, model="small.en")
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls["cut"], 6)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = self._run(d, out, calls, duration=60.0, model="base.en")
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls["cut"], 12)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = self._run(d, out, calls, duration=60.0, model="base.en")
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls["cut"], 12)
 
 
 class TestWordAnchors(unittest.TestCase):
@@ -1048,7 +1067,7 @@ class TestDenseSelection(unittest.TestCase):
 class TestDenseAnchorsCmd(unittest.TestCase):
     """cmd_anchors dense mode end to end with TorBox, ffmpeg and whisper mocked out."""
 
-    def _run(self, out_dir, *, duration=60.0, paragraphs, transcribe, chunks=None, progress=False):
+    def _run(self, out_dir, *, duration=60.0, paragraphs, transcribe, chunks=None, progress=False, model=None):
         paras_path = os.path.join(out_dir, "book.json")
         with open(paras_path, "w", encoding="utf-8") as fh:
             json.dump({"title": "T", "paragraphs": paragraphs}, fh)
@@ -1062,6 +1081,8 @@ class TestDenseAnchorsCmd(unittest.TestCase):
         argv = ["anchors", "--hash", "h", "--paragraphs", paras_path, "--out", out, "--mode", "dense"]
         if progress:
             argv.append("--progress-json")
+        if model is not None:
+            argv += ["--model", model]
         patches = [
             mock.patch.object(readalong, "load_api_key", lambda *a, **k: "K"),
             mock.patch.object(readalong, "torbox_mylist", lambda k: [torrent]),
@@ -1127,6 +1148,22 @@ class TestDenseAnchorsCmd(unittest.TestCase):
         self.assertEqual(len(anchor_words), len(set(anchor_words)), "no word anchored twice")
         # The overlap words 6..9 come from the first chunk and are not repeated.
         self.assertEqual(anchor_words, [0, 9, 10, 15])
+
+    def test_dense_transcript_cache_is_per_model(self):
+        words = [f"w{i}" for i in range(16)]
+        paragraphs = [" ".join(words[:8]), " ".join(words[8:])]
+        calls = {"n": 0}
+
+        def transcribe(m, w):
+            calls["n"] += 1
+            return self._transcript(words)
+
+        with tempfile.TemporaryDirectory() as d:
+            self._run(d, paragraphs=paragraphs, transcribe=transcribe, model="small.en")
+            self._run(d, paragraphs=paragraphs, transcribe=transcribe, model="small.en")
+            self.assertEqual(calls["n"], 1)
+            self._run(d, paragraphs=paragraphs, transcribe=transcribe, model="base.en")
+            self.assertEqual(calls["n"], 2)
 
     def test_unlocatable_chunk_emits_nothing(self):
         words = [f"w{i}" for i in range(16)]

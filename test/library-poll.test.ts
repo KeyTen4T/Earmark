@@ -22,6 +22,21 @@ test('library poll: an add with no hash re-reads for a short while', () => {
   assert.equal(stillWaiting(settleAwaited(a, ['x'], ADD_BLIND_MS), ADD_BLIND_MS), false);
 });
 
+test('library poll: a blind add keeps its own wait even after a known book arrives first', () => {
+  let a = awaitAdded(NOT_WAITING, undefined, 0);
+  a = awaitAdded(a, 'abc', 10_000);
+  a = settleAwaited(a, ['abc'], 20_000);
+  assert.ok(stillWaiting(a, 20_000));
+  assert.equal(stillWaiting(a, ADD_BLIND_MS), false);
+
+  // A blind add after a known one ends at its own shorter deadline, not the known book's.
+  let b = awaitAdded(NOT_WAITING, 'abc', 0);
+  b = awaitAdded(b, undefined, 100_000);
+  b = settleAwaited(b, ['abc'], 110_000);
+  assert.ok(stillWaiting(b, 110_000));
+  assert.equal(stillWaiting(b, 100_000 + ADD_BLIND_MS), false);
+});
+
 test('library poll: two adds are both waited for, and the same hash is not doubled', () => {
   let a = awaitAdded(awaitAdded(NOT_WAITING, 'a', 0), 'b', 10);
   a = awaitAdded(a, 'A', 20);

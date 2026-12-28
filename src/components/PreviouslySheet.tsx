@@ -8,7 +8,7 @@ import { awayText, getAway, onAway, setAway, OFFER_MS } from '../away';
 import { createPreviously, recapTarget } from '../previously-source';
 import type { Previously } from '../previously';
 import { storyPlace } from '../story';
-import { useReturnSpot } from './ClipsSheet';
+import { useReturnSpotNow } from './ClipsSheet';
 
 /** The offer in the player after days away. Shown only when a recap can really be made. */
 export function PreviouslyBar({ onOpen }: { onOpen: () => void }) {
@@ -57,7 +57,7 @@ export function PreviouslySheet({ onClose }: { onClose: () => void }) {
   const [missing, setMissing] = useState<'' | 'key' | 'text'>('');
   const paused = useRef(false);
   const run = useRef(0);
-  const clipReturn = useReturnSpot();
+  const clipReturn = useReturnSpotNow();
   // After a jump ahead or while a clip plays, the recap ends where the listener came from, as the story does.
   const spot = useRef((() => {
     const { index, position } = storyPlace({ index: p.index, position: p.positionNow() }, p.jump?.offer ? p.jump : null, clipReturn);

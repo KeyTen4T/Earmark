@@ -480,12 +480,11 @@ function LibraryScreenView(props: {
     const bookItems: FinishedItem[] = shelves.done.filter((b) => !series.get(b.id)?.books.every((x) => onShelf.has(x.id))).map((book) => ({
       kind: 'book', book, finishedAt: bookFinishedAt(meta[book.hash?.toLowerCase() ?? ''], progress[book.id]),
     }));
-    const ql = q.toLowerCase();
     const goneItems: FinishedItem[] = goneFinished
-      .filter(({ meta: gm }) => !q || `${gm.title ?? ''} ${gm.author ?? ''}`.toLowerCase().includes(ql))
+      .filter(({ meta: gm }) => matchesLibrarySearch(gm.torrentName ?? '', gm, q))
       .map(({ hash, meta: gm }) => ({ kind: 'gone', hash, meta: gm, finishedAt: bookFinishedAt(gm) }));
     const entryItems: FinishedItem[] = props.readElsewhere
-      .filter((e) => !q || `${e.title} ${e.author ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+      .filter((e) => matchesLibrarySearch('', { title: e.title, author: e.author }, q))
       .map((entry) => ({ kind: 'elsewhere', entry, finishedAt: entryFinishedAt(entry) }));
     return shelfGroups([...bookItems, ...goneItems, ...entryItems]);
   }, [shelves, meta, progress, props.readElsewhere, q, goneFinished, series]);

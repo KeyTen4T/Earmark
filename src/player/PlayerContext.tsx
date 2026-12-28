@@ -1283,6 +1283,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
   const seek = (sec: number) => {
     const c = st.current;
+    if (!c.book) return; // a TV bar sends its last nudge as it goes, also when the book was closed
     const t = Math.max(0, Math.min(c.duration || sec, sec));
     cancelRecovery(); // a user seek wins over any pending recovery position
     pausedAt.current = null; // the user chose this spot; do not rewind on the next resume

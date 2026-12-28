@@ -181,7 +181,7 @@ export async function makeScene(t: Pick<TextTarget, 'title' | 'author'>, h: Hear
   if (near.speaker.kind !== 'unclear' || whole) return near;
   try {
     const { whole: _, ...wide } = await look(WIDE);
-    return wide.people.length ? wide : { ...near, usedTo: wide.usedTo };
+    return wide.people.length || wide.speaker.kind !== 'unclear' ? wide : { ...near, usedTo: wide.usedTo };
   } catch { return near; } // a usage limit, say: the people are still worth showing
 }
 

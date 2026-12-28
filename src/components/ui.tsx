@@ -32,12 +32,19 @@ export const haptic = (kind: 'tick' | 'bump' = 'tick') => { if (Platform.OS === 
 /** Scale that springs back from a squeeze every time `trigger` changes (not on first render). */
 export function usePop(trigger: unknown, from = 0.8) {
   const v = useRef(new Animated.Value(1)).current;
-  const first = useRef(true);
+  const calm = useCalm();
+  const prev = useRef(trigger);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    const changed = prev.current !== trigger;
+    prev.current = trigger;
+    if (!changed) {
+      if (calm) { v.stopAnimation(); v.setValue(1); }
+      return;
+    }
+    if (calm) { v.stopAnimation(); v.setValue(1); return; }
     v.setValue(from);
     Animated.spring(v, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }).start();
-  }, [trigger]);
+  }, [trigger, calm]);
   return v;
 }
 

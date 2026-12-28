@@ -335,20 +335,26 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     finally { setBackupBusy(null); }
   };
 
+  // A changed address stays switched off; a removed one leaves nothing behind.
+  const serverDisabled = (ids: string[], was: string | null, now: string | null) =>
+    was && was !== now && ids.includes(serverId(was)) ? ids.flatMap((d) => (d !== serverId(was) ? [d] : now ? [serverId(now)] : [])) : ids;
   const ebookServersChanged = (list: EbookServer[], was: string | null, now: string | null) => {
     setEbookServers(list);
-    // A changed address stays switched off; a removed one leaves nothing behind.
-    if (was && was !== now && disabled.includes(serverId(was))) onDisabled(disabled.flatMap((d) => (d !== serverId(was) ? [d] : now ? [serverId(now)] : [])));
+    const next = serverDisabled(disabled, was, now);
+    if (next !== disabled) onDisabled(next);
   };
   const importEbookServers = async () => {
     try {
       const picked = await pickEbookServerFiles();
       if (!picked) return;
       let list = ebookServers;
+      let off = disabled;
       for (const s of picked.servers) {
         const was = replacedBy(list, s)?.url ?? null;
         list = await putEbookServer(s, was);
-        ebookServersChanged(list, was, s.url);
+        const next = serverDisabled(off, was, s.url);
+        setEbookServers(list);
+        if (next !== off) { off = next; onDisabled(off); }
       }
       const n = picked.servers.length;
       if (picked.errors.length) toast(picked.errors.join('\n'), 'err');

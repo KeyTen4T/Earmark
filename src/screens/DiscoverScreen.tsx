@@ -130,8 +130,10 @@ function SourceSearch({ token, inLibrary, scrapers, bottomPad, active, onAdded, 
         setResults((prev) => dedupeResults([...prev, ...r]));
         const hashes = r.map((x) => x.infoHash).filter(Boolean) as string[];
         if (hashes.length) {
-          const c = await checkCached(token, hashes);
-          if (my === run.current && c.size) setCached((prev) => new Set([...prev, ...c]));
+          try {
+            const c = await checkCached(token, hashes);
+            if (my === run.current && c.size) setCached((prev) => new Set([...prev, ...c]));
+          } catch { /* the search answered; what is cached is only a bonus */ }
         }
       } catch (e: any) {
         if (my === run.current) setErrors((prev) => ({ ...prev, [s.id]: e.message ?? 'failed' }));

@@ -93,6 +93,18 @@ test('when the looks differ more text is tried once, then it is unclear', async 
   assert.equal(start.sent.length, 2);
 });
 
+test('a wider look that settles the speaker is kept even without people', async () => {
+  const f = fake(
+    { speaker: 'unclear', quote: '', people: [people[0]] },
+    { speaker: 'none', quote: '', people: [] },
+  );
+  const got = await makeScene(t, heard(104), f.ask);
+  assert.deepEqual(got.speaker, { kind: 'none' });
+  assert.deepEqual(got.people, []);
+  assert.equal(got.checked, true);
+  assert.equal(f.sent.length, 2);
+});
+
 test('names the AI knows but the text does not hold are never shown', () => {
   const text = talk.join('\n');
   const got = readScene(answer({ speaker: 'Zeno', people: [...people, { name: 'Zeno', note: 'the hooded man' }, { name: 'the hooded man', also: ['Zeno', 'he'], note: '' }, { name: 'he' }] }), text)!;

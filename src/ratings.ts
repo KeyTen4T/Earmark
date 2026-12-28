@@ -15,8 +15,8 @@ export type RatingSource = 'Open Library' | 'Hardcover';
 export type Rating = { average: number; count: number; source: RatingSource; url?: string };
 export type BookInfo = { rating?: Rating; reviews?: Review[]; slug?: string };
 
-// Per-session cache keyed by the catalogue id, so reopening a book doesn't look it up again. A book
-// with nothing found is cached too, as an empty result.
+// Per-session cache keyed by the catalogue id and whether Hardcover is connected, so reopening a
+// book doesn't look it up again. A book with nothing found is cached too, as an empty result.
 const cache = new Map<string, BookInfo>();
 
 async function getJSON(url: string, fetcher: typeof fetch) {
@@ -87,7 +87,9 @@ export async function hardcoverInfo(book: BookKey): Promise<BookInfo | null> {
 /** Everything the detail page shows for a book, looked up once and cached for the session. */
 export async function loadBookInfo(book: BookKey & { id: string | number }, fetcher: typeof fetch = fetch): Promise<BookInfo> {
   const id = String(book.id);
-  const hit = cache.get(id);
+  const connected = await getHcToken().then((t) => !!t, () => false);
+  const key = `${id}|${connected ? 'hc' : 'ol'}`;
+  const hit = cache.get(key);
   if (hit) return hit;
   const [ol, hc] = await Promise.all([
     openLibraryRating(book, fetcher).catch(() => null),
@@ -97,6 +99,6 @@ export async function loadBookInfo(book: BookKey & { id: string | number }, fetc
   // Attribute a Hardcover average to its book page so the row's source is still a link.
   if (rating?.source === 'Hardcover' && hc?.slug) rating = { ...rating, url: `https://hardcover.app/books/${hc.slug}` };
   const info: BookInfo = { rating, reviews: hc?.reviews, slug: hc?.slug };
-  cache.set(id, info);
+  cache.set(key, info);
   return info;
 }

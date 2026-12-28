@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash } from '../theme';
 import { Tap, Sheet, Button, Empty, Input, type IconName } from './ui';
 import { usePlayer } from '../player/PlayerContext';
-import { useReturnSpot } from './ClipsSheet';
+import { useReturnSpotNow } from './ClipsSheet';
 import { answerPlace, askBook, loadAsk, type AskBook } from '../ask-book-source';
 import { MAX_QUESTION, type Answer } from '../ask-book';
 import { storyPlace } from '../story';
@@ -25,7 +25,7 @@ type Asked = { question: string; answer?: Answer; error?: string };
 export function AskSheet({ onClose, onMore }: { onClose: () => void; onMore: (to: AskMore) => void }) {
   const p = usePlayer();
   const { height } = useWindowDimensions();
-  const clipReturn = useReturnSpot();
+  const clipReturn = useReturnSpotNow();
   // Where the listener really is: after a jump ahead or while a clip plays, the place they came from.
   const place = useRef((() => {
     const { index, position } = storyPlace({ index: p.index, position: p.positionNow() }, p.jump?.offer ? p.jump : null, clipReturn);

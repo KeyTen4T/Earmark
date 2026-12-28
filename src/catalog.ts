@@ -134,6 +134,6 @@ export async function fullCastShelf(fetcher: typeof fetch = fetch): Promise<Cata
   const lists = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
   if (!lists.length) throw new Error('Couldn’t load the full-cast catalogue');
   const books = mergeFullCast(lists);
-  chartCache.set(FULL_CAST, { at: Date.now(), books });
+  if (settled.every((s) => s.status === 'fulfilled')) chartCache.set(FULL_CAST, { at: Date.now(), books });
   return books;
 }

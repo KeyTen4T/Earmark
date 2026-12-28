@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Platform, Share, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, fmtTime, accentWash } from '../theme';
@@ -16,29 +16,43 @@ import { debridName, hasAccount } from '../debrid';
 const NOTE_OFFER_MS = 8000;
 
 /** The clip button's state: a press saves; for a few seconds after that `saved` is the new clip. */
+let clipButton: { saved: Clip | null; failed: boolean } = { saved: null, failed: false };
+let clipButtonBook: number | undefined;
+let clipButtonBusy = false;
+let clipButtonTimer: ReturnType<typeof setTimeout> | null = null;
+const clipButtonWatchers = new Set<() => void>();
+const setClipButton = (s: { saved: Clip | null; failed: boolean }) => { clipButton = s; clipButtonWatchers.forEach((f) => f()); };
+
 export function useClipButton() {
   const p = usePlayer();
-  const [saved, setSaved] = useState<Clip | null>(null);
-  const [failed, setFailed] = useState(false);
-  const busy = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reset = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    setSaved(null);
-    setFailed(false);
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    const f = () => setVersion((n) => n + 1);
+    clipButtonWatchers.add(f);
+    return () => { clipButtonWatchers.delete(f); };
   }, []);
-  useEffect(() => reset, [reset, p.book?.id]);
+  const reset = useCallback(() => {
+    if (clipButtonTimer) clearTimeout(clipButtonTimer);
+    clipButtonTimer = null;
+    setClipButton({ saved: null, failed: false });
+  }, []);
+  // Player and car mode share the state; only a change of book resets it.
+  useEffect(() => {
+    if (clipButtonBook === p.book?.id) return;
+    clipButtonBook = p.book?.id;
+    reset();
+  }, [p.book?.id, reset]);
   const save = async () => {
-    if (busy.current) return;
-    busy.current = true;
+    if (clipButtonBusy) return;
+    clipButtonBusy = true;
     reset();
     const clip = await clipNow(p, p.positionNow()).catch(() => null);
-    busy.current = false;
-    setSaved(clip);
-    setFailed(!clip);
-    timer.current = setTimeout(reset, NOTE_OFFER_MS);
+    clipButtonBusy = false;
+    setClipButton({ saved: clip, failed: !clip });
+    if (clipButtonTimer) clearTimeout(clipButtonTimer);
+    clipButtonTimer = setTimeout(reset, NOTE_OFFER_MS);
   };
-  return { saved, failed, save, reset };
+  return { saved: clipButton.saved, failed: clipButton.failed, save, reset };
 }
 
 /** Where the listener was before playing a clip, while there is a way back to offer. */
@@ -48,6 +62,13 @@ export function useReturnSpot() {
   const [spot, setSpot] = useState(getReturnSpot());
   useEffect(() => onReturnSpot(() => setSpot(getReturnSpot())), []);
   return showReturn(spot, { bookId: p.book?.id, index: p.index, position: t.position }) ? spot : null;
+}
+
+/** The same spot read once when a sheet opens, without following every playhead tick. */
+export function useReturnSpotNow() {
+  const p = usePlayer();
+  const spot = getReturnSpot();
+  return showReturn(spot, { bookId: p.book?.id, index: p.index, position: p.positionNow() }) ? spot : null;
 }
 
 /** "Go back to where you were", shown in the player after a clip was played. */

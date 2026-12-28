@@ -62,6 +62,7 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
+- Unreleased: the code scan's fixes on a real device: signing out and in with a download running, a book chosen just before closing the player, the ending page's next book appearing later, car mode's shared clip button, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs older code).
 - Unreleased: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").
 - Unreleased: the shop links on a TV (the user's onn has the Downloader app for a browser).
 - Unreleased: books from the device on a real phone, an SD card or the Flatpak (whose dialog hands out paths of its own), a very large folder on Android, and the desktop's real dialogs.

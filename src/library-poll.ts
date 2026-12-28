@@ -8,23 +8,33 @@ export const ADD_WAIT_MS = 3 * 60_000;
 /** How long to keep re-reading after an add with no hash to look for (a pasted magnet or .torrent). */
 export const ADD_BLIND_MS = 45_000;
 
-export type Awaited = { hashes: string[]; until: number };
+export type Awaited = { hashes: string[]; until: number; blindUntil?: number };
 export const NOT_WAITING: Awaited = { hashes: [], until: 0 };
 
 /** Start (or extend) the wait for a book that was just added. */
 export function awaitAdded(a: Awaited, hash: string | undefined, now: number): Awaited {
   const h = hash?.toLowerCase();
-  const hashes = h && !a.hashes.includes(h) ? [...a.hashes, h] : a.hashes;
-  return { hashes, until: Math.max(a.until, now + (h ? ADD_WAIT_MS : ADD_BLIND_MS)) };
+  if (!h) {
+    const blindUntil = Math.max(a.blindUntil ?? 0, now + ADD_BLIND_MS);
+    return { ...a, until: Math.max(a.until, blindUntil), blindUntil };
+  }
+  const hashes = !a.hashes.includes(h) ? [...a.hashes, h] : a.hashes;
+  return { ...a, hashes, until: Math.max(a.until, now + ADD_WAIT_MS) };
 }
 
 /** Drop the books that have arrived; the wait ends when its time is up or every known one is listed. */
 export function settleAwaited(a: Awaited, listed: (string | undefined)[], now: number): Awaited {
   if (now >= a.until) return NOT_WAITING;
   const have = new Set(listed.map((h) => h?.toLowerCase()));
-  const hadHashes = a.hashes.length > 0;
   const hashes = a.hashes.filter((h) => !have.has(h));
-  return hadHashes && !hashes.length ? NOT_WAITING : { hashes, until: a.until };
+  const pendingBlind = a.blindUntil ?? (a.hashes.length ? undefined : a.until);
+  const blindUntil = pendingBlind !== undefined && now < pendingBlind ? pendingBlind : undefined;
+  if (!hashes.length) {
+    // Nothing known is left to look for; a blind add still keeps its own short wait.
+    if (blindUntil === undefined) return NOT_WAITING;
+    return { hashes: [], until: blindUntil, blindUntil };
+  }
+  return { hashes, until: a.until, ...(blindUntil !== undefined ? { blindUntil } : {}) };
 }
 
-export const stillWaiting = (a: Awaited, now: number): boolean => now < a.until;
+export const stillWaiting = (a: Awaited, now: number): boolean => now < Math.max(a.until, a.blindUntil ?? 0);

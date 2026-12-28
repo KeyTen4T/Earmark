@@ -60,6 +60,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   const [info, setInfo] = useState<BookInfo | null>(null);
   const [sampling, setSampling] = useState(false);
   const sample = useRef<AudioPlayer | null>(null);
+  const sampleId = useRef<string | null>(null);
   const run = useRef(0);
   const { y, onScroll } = useScrollY();
   const heroX = useRef(new Animated.Value(0)).current;
@@ -158,6 +159,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   // Chart entries arrive without a description; fetch it when one is opened.
   const openDetail = (b: CatalogBook) => {
     choosing.current++;
+    if (sampleId.current && sampleId.current !== b.id) stopSample();
     setDetail(b);
     if (b.description) return;
     lookupCatalog(b.id).then((full) => {
@@ -209,6 +211,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   const stopSample = () => {
     try { sample.current?.pause(); sample.current?.remove(); } catch { /* already gone */ }
     sample.current = null;
+    sampleId.current = null;
     setSampling(false);
   };
   const toggleSample = (b: CatalogBook) => {
@@ -220,6 +223,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
       p.addListener('playbackStatusUpdate', (s: any) => { if (s?.didJustFinish) stopSample(); });
       p.play();
       sample.current = p;
+      sampleId.current = b.id;
       setSampling(true);
     } catch (e: any) {
       toast(e.message ?? 'Could not play the sample', 'err');

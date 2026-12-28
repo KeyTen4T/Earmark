@@ -42,7 +42,10 @@ export function clipMemory(clips: Clip[], state: ClipMemory, playable: ReadonlyS
   const today = localDayIndex(now);
   // A clock set back leaves a day in the future: treat it as today rather than waiting for it.
   const since = state.day === undefined ? Infinity : Math.max(0, today - state.day);
-  if (since === 0) return { clip: state.dismissed ? null : clips.find((c) => c.id === state.id) ?? null, state };
+  if (since === 0) {
+    const fixed = state.day !== undefined && state.day > today ? { ...state, day: today } : state;
+    return { clip: fixed.dismissed ? null : clips.find((c) => c.id === fixed.id) ?? null, state: fixed };
+  }
   if (since < MEMORY_GAP_DAYS) return { clip: null, state };
   const last = (c: Clip) => state.shown[c.id] ?? -Infinity;
   const [clip] = clips
