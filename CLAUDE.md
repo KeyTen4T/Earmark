@@ -46,6 +46,7 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
 - **No account** (`token` is `''`, `hasAccount()`): the normal state of a new installation. Nothing may call a debrid service then, and texts don't name one.
 - **Books on this device** (`src/local-books.ts`, `-source.ts`, `desktop/local-files.js`) are library books with `local: true`, never in the account: their files are only read, never moved or deleted. On the desktop only what the user picked in the dialog is served.
 - **Sources that ship** (`src/scrapers/builtin.ts`): only ones whose books are free to share. The owner's own come from `private/*.json` through `tools/build/personal.sh`; such a build is never published, nor `src/scrapers/personal.ts` committed filled in.
+- **Advertising** may come later, at most one card between two shelves: keep the Library a list of `Row` kinds. Build none until asked (`docs/STATUS.md`, "Advertising, later").
 - **Shops** in Discover (`src/where-to-buy.ts`): only places that hand over files Earmark can play.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with
   `debridName()`, read while rendering.

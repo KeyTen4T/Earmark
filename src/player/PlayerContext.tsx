@@ -751,7 +751,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           recovering.current = false;
           pending.current = null;
           unloaded.current = 'stopped';
-          patch({ playing: false, loading: false, recovering: false, error: LOCAL_GONE });
+          // The place it should have started at: a try once the file is back (an SD card, say) goes on from there.
+          patch({ playing: false, loading: false, recovering: false, position: lastGoodPosition.current, positionAt: Date.now(), seekPending: false, error: LOCAL_GONE });
           return;
         }
         if (lc.book && chapter) {

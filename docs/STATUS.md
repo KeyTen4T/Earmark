@@ -47,6 +47,10 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
 page, and sharing progress with one other person. Turned down on 22 Dec: Android Auto, shake to extend the sleep timer, a
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
+**Advertising, later** (the user, 28 Dec 2026): not to be built yet, but the app must stay able to take it. At most one small card per look at the Library.
+Its place: one more `Row` kind in `src/screens/LibraryScreen.tsx`, put between two shelves where `rows` is made (as `blank` is), so it scrolls along and never covers anything or sits in the player.
+Decide in one pure function whether to show it, off in personal builds, on a TV and offline. Nothing may load or be counted before the user turns this on; the choice of network, consent and a privacy text come first.
+
 ## Not yet seen for real
 
 Take a line off once the user or a real device has shown it to work.
