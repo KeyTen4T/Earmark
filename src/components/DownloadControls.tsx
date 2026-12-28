@@ -64,7 +64,7 @@ export function DownloadControls({ book, title, onDone, children }: {
     if (Platform.OS === 'web') return;
     return subscribeDownloads(setDownloads);
   }, []);
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web' || book.local) return null;
   const rec = book.hash ? downloads[book.hash.toLowerCase()] : undefined;
   if (rec) {
     return (

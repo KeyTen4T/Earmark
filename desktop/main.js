@@ -1,7 +1,7 @@
 // Desktop shell for Earmark: shows the app's web build. Wide windows get the sidebar layout,
 // narrow ones the phone layout.
 // The web build is copied into ./web by `npm run desktop:build` in the project root.
-const { app, BrowserWindow, screen, protocol, net, shell, ipcMain, safeStorage, session } = require('electron');
+const { app, BrowserWindow, screen, protocol, net, shell, ipcMain, safeStorage, session, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -10,6 +10,7 @@ const readalong = require('./readalong');
 const { redirectGuard } = require('./home-network');
 const { createUpdater, installKind } = require('./updater');
 const { createSecrets } = require('./secrets');
+const { createLocalFiles } = require('./local-files');
 
 // In a Flatpak the launcher has another name, and the window needs it to get its icon.
 if (process.env.FLATPAK_ID) app.setDesktopName?.(`${process.env.FLATPAK_ID}.desktop`);
@@ -70,6 +71,16 @@ const backups = createBackups(() => path.join(createBackups.documentsFolder({
 }), 'Earmark backups'));
 ipcMain.handle('backup:save', (_e, day, text) => backups.save(day, text));
 ipcMain.handle('backup:remove', (_e, day) => backups.remove(day));
+// ---- Audiobooks on this computer: see local-files.js ----
+const localFiles = createLocalFiles({
+  origin: ORIGIN,
+  store: () => path.join(app.getPath('userData'), 'local-books.json'),
+  choose: async (kind) => (await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0], kind === 'files'
+    ? { title: 'Add audiobooks', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: ['mp3', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav', 'wma'] }] }
+    : { title: 'Add a folder of audiobooks', properties: ['openDirectory'] })).filePaths,
+});
+ipcMain.handle('local:pick', (_e, kind) => localFiles.pick(kind));
+ipcMain.handle('local:scan', (_e, root) => localFiles.scan(root));
 ipcMain.handle('window:capture', async (event, rect) => (await event.sender.capturePage(rect)).toPNG());
 ipcMain.handle('readalong:status', () =>
   readalong.status({ python: READALONG_PYTHON(), script: READALONG_SCRIPT() }));
@@ -225,6 +236,8 @@ app.whenReady().then(() => {
   session.defaultSession.setUserAgent(session.defaultSession.getUserAgent().replace(/\s(Electron|Earmark|earmark-desktop)\/\S+/gi, ''));
 
   protocol.handle('app', (request) => {
+    const local = localFiles.serve(request);
+    if (local) return local;
     const { pathname } = new URL(request.url);
     const wanted = path.normalize(path.join(WEB_ROOT, decodeURIComponent(pathname)));
     // Stay inside the bundle, and fall back to the app page for anything that isn't a file.

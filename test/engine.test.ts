@@ -5,7 +5,8 @@ import { sha1Hex } from '../src/scrapers/sha1';
 import { torrentToMagnet, hashFromMagnet, utf8 } from '../src/scrapers/bencode';
 import { render } from '../src/scrapers/template';
 import { runSearch, resolveMagnet, validateScraper, fetchDetail } from '../src/scrapers/engine';
-import { LIBRIVOX, AUDIOBOOKBAY, BUILTIN_SCRAPERS } from '../src/scrapers/builtin';
+import { LIBRIVOX, BUILTIN_SCRAPERS } from '../src/scrapers/builtin';
+import { POST_SITE } from './post-site';
 import { readFileSync } from 'node:fs';
 // The one-time built-in migration is pure; give it its own file.
 import './scrapers-merge.test.ts';
@@ -232,8 +233,12 @@ test('the Knaben source file sends a valid audiobook search and reads its hits',
   assert.ok((await resolveMagnet(KNABEN, res[1], f)).startsWith(`magnet:?xt=urn:btih:${hash.toLowerCase()}`));
 });
 
-test('AudioBookBay built-in parses a listing and resolves the info hash', async () => {
-  validateScraper(AUDIOBOOKBAY);
+test('a new installation only searches LibriVox', () => {
+  assert.deepEqual(BUILTIN_SCRAPERS.map((s) => s.id), ['librivox']);
+});
+
+test('a site of posts parses a listing and resolves the info hash', async () => {
+  validateScraper(POST_SITE);
   const post = (href: string, title: string, size: string) =>
     `<div class="post"><div class="postTitle"><h2><a href="${href}" rel="bookmark">${title}</a></h2></div><div class="postInfo">Language: English<br /></div>` +
     `<div class="postContent"><div class="center">\n<p class="center"><a href="${href}"><img src="https://img.example/c.jpg" alt="x" width="250" /></a></p>\n</div>\n` +
@@ -244,21 +249,21 @@ test('AudioBookBay built-in parses a listing and resolves the info hash', async 
     '/abss/lost-souls/': `<table><tr>\n<td>Tracker:</td>\n<td>udp://t.example:1337/announce</td>\n</tr><tr>\n<td>Tracker:</td>\n<td>http://t2.example/announce</td>\n</tr>` +
       `<tr>\n<td>Tracker:</td>\n<td>udp://t.example:1337/announce</td>\n</tr><tr>\n<td>Info Hash:</td>\n<td>${hash}</td>\n</tr></table>`,
   });
-  const res = await runSearch(AUDIOBOOKBAY, 'Frankenstein', f);
+  const res = await runSearch(POST_SITE, 'Frankenstein', f);
   assert.equal(res.length, 2);
   assert.equal(res[0].title, 'Frankenstein - Lost Souls');
   assert.equal(res[0].author, 'Dean Koontz');
   assert.equal(res[0].size, '475.84 MB');
   assert.equal(res[0].cover, 'https://img.example/c.jpg');
-  assert.equal(res[0].detailUrl, 'https://audiobookbay.lu/abss/lost-souls/');
+  assert.equal(res[0].detailUrl, 'https://posts.example/abss/lost-souls/');
   assert.equal(res[1].title, 'No Author Here');
   assert.equal(res[1].author, undefined);
-  const mag = await resolveMagnet(AUDIOBOOKBAY, res[0], f);
+  const mag = await resolveMagnet(POST_SITE, res[0], f);
   assert.ok(mag.startsWith(`magnet:?xt=urn:btih:${hash.toLowerCase()}&dn=`));
   assert.ok(mag.endsWith('&tr=udp%3A%2F%2Ft.example%3A1337%2Fannounce&tr=http%3A%2F%2Ft2.example%2Fannounce'), mag);
 });
 
-test('AudioBookBay detail page yields the narrator and info hash in one fetch', async () => {
+test('a post’s own page yields the narrator and info hash in one fetch', async () => {
   const hash = '8E261769F4EFC48DC7F7F8F8C2DD6D0CC6C19BE9';
   const detail =
     `<p style="left;">Written by <a href="/?s=frank+herbert&#038;tt=1"><span class="author" itemprop="author">Frank Herbert</span></a> <br />Read by ` +
@@ -272,15 +277,15 @@ test('AudioBookBay detail page yields the narrator and info hash in one fetch', 
     calls++;
     return { ok: true, status: 200, text: async () => detail } as any;
   }) as unknown as typeof fetch;
-  const item = { id: 'x', scraperId: AUDIOBOOKBAY.id, scraperName: AUDIOBOOKBAY.name, title: 'Dune', detailUrl: 'https://audiobookbay.lu/abss/dune/', vars: {} } as any;
-  const d = await fetchDetail(AUDIOBOOKBAY, item, f);
+  const item = { id: 'x', scraperId: POST_SITE.id, scraperName: POST_SITE.name, title: 'Dune', detailUrl: 'https://posts.example/abss/dune/', vars: {} } as any;
+  const d = await fetchDetail(POST_SITE, item, f);
   assert.equal(calls, 1);
   assert.equal(d.narrator, 'Scott Brick, Orlagh Cassidy, Euan Morton, Simon Vance');
   assert.equal(d.infoHash, hash.toLowerCase());
   assert.ok(d.magnet?.startsWith(`magnet:?xt=urn:btih:${hash.toLowerCase()}&dn=`));
   // Storing the magnet means adding the result does not fetch the page a second time.
   const withDetail = { ...item, ...d };
-  assert.ok((await resolveMagnet(AUDIOBOOKBAY, withDetail, f)).startsWith('magnet:?xt=urn:btih:'));
+  assert.ok((await resolveMagnet(POST_SITE, withDetail, f)).startsWith('magnet:?xt=urn:btih:'));
   assert.equal(calls, 1);
 });
 
@@ -510,3 +515,6 @@ import './auto-backup.test.ts';
 import './sync-devices.test.ts';
 import './kindle.test.ts';
 import './smoothness.test.ts';
+import './local-books.test.ts';
+import './where-to-buy.test.ts';
+import './personal.test.ts';

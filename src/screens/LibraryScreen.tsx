@@ -53,7 +53,8 @@ import { YearReviewScreen } from './YearReview';
 import { reviewSeason, reviewYear } from '../year-review';
 import { Stars, StarsShown } from '../components/Stars';
 import { isSetAside, type SetAside } from '../set-aside';
-import { addMagnet, debridName, deleteTorrent, reannounceTorrent } from '../debrid';
+import { addLocal, canAddLocal, removeLocal } from '../local-books-source';
+import { addMagnet, debridName, hasAccount, notInLibrary, deleteTorrent, reannounceTorrent } from '../debrid';
 
 /** A shelf opened to fill the screen, or the books hidden from the library. Null is the page with all the shelves. */
 type OpenShelf = ShelfKey | 'hidden' | null;
@@ -83,6 +84,7 @@ type GridItem =
 /** One row of the virtualised list: a shelf of covers, a heading, a row of grid cards, or one finished book. */
 type Row =
   | { kind: 'shelf'; key: string; shelf: ShelfKey; count: number; items: (GridItem | FinishedItem)[] }
+  | { kind: 'blank'; key: string; shelf: ShelfKey }
   | { kind: 'heading'; key: string; label: string }
   | { kind: 'cards'; key: string; books: GridItem[] }
   | { kind: 'item'; key: string; index: number; item: FinishedItem };
@@ -107,6 +109,8 @@ function LibraryScreenView(props: {
   bottomPad: number;
   refresh: () => void;
   onAdded: (hash?: string) => void; // a book was just sent to TorBox: look for it until it is listed
+  onLocal: () => void; // books on this device were added
+  onConnect: () => void; // asks for a debrid account
   onOpen: (b: TBTorrent) => void;
   onMeta: (all: Record<string, BookMeta>) => void;
   onProgress: (all: Record<string, Progress>) => void;
@@ -519,8 +523,9 @@ function LibraryScreenView(props: {
   const heroId = hero?.id;
   const rows = useMemo<Row[]>(() => {
     const books = (l: TBTorrent[]): GridItem[] => l.map((book) => ({ kind: 'ready', id: String(book.id), book }));
-    const grid: Record<'listening' | 'new', GridItem[]> = {
+    const grid: Record<'listening' | 'device' | 'new', GridItem[]> = {
       listening: books(shelves.listening),
+      device: books(shelves.device),
       new: [...books(shelves.new), ...savedShown.map((book): GridItem => ({ kind: 'saved', id: `saved-${book.id}`, book }))],
     };
     const finished = finishedGroups.flatMap((g) => g.books);
@@ -528,7 +533,7 @@ function LibraryScreenView(props: {
     if (open === 'done') return finishedRows(finishedGroups, finishedKey) as Row[];
     if (open) return cardRows(grid[open], cols) as Row[];
     if (q) {
-      const found = (['listening', 'new'] as const).flatMap((k): Row[] => (grid[k].length
+      const found = (['listening', 'device', 'new'] as const).flatMap((k): Row[] => (grid[k].length
         ? [{ kind: 'heading', key: k, label: SHELF_NAMES[k] }, ...(cardRows(grid[k], cols) as Row[])] : []));
       return finished.length
         ? [...found, { kind: 'heading', key: 'done', label: SHELF_NAMES.done }, ...finished.map((item, index): Row => ({ kind: 'item', key: finishedKey(item), index, item }))]
@@ -539,17 +544,19 @@ function LibraryScreenView(props: {
       const items = all.filter((x) => x.kind !== 'ready' || x.book.id !== heroId);
       return items.length ? [{ kind: 'shelf', key: `shelf-${key}`, shelf: key, count: all.length, items: items.slice(0, fits ? shelfCols : SHELF_MAX) }] : [];
     };
-    return [...shelf('listening', grid.listening), ...shelf('new', grid.new), ...shelf('done', finished)];
-  }, [open, q, finishedGroups, shelves, savedShown, cols, heroId, fits, shelfCols]);
+    // Without an account the empty shelves show too: they say what the app does and how to begin.
+    const orBlank = (key: ShelfKey, rows: Row[]): Row[] => (rows.length || props.token || !props.loaded ? rows : [{ kind: 'blank', key: `blank-${key}`, shelf: key }]);
+    return [...shelf('listening', grid.listening), ...orBlank('device', shelf('device', grid.device)), ...orBlank('new', shelf('new', grid.new)), ...orBlank('done', shelf('done', finished))];
+  }, [props.token, props.loaded, open, q, finishedGroups, shelves, savedShown, cols, heroId, fits, shelfCols]);
 
   const renderTile = (x: GridItem | FinishedItem) => {
     if (x.kind === 'saved') {
       return <ShelfCover key={x.id} title={x.book.title} uri={x.book.cover} size={tile} saved
-        label={[x.book.title, x.book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')} item={x.book} onPress={openSaved} />;
+        label={[x.book.title, x.book.author, `want to listen, ${notInLibrary()} yet`].filter(Boolean).join(', ')} item={x.book} onPress={openSaved} />;
     }
     if (x.kind === 'gone') {
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x.hash} onPress={showGone} onMenu={showGone} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, ${notInLibrary()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x.hash} onPress={showGone} onMenu={showGone} />;
     }
     if (x.kind === 'elsewhere') {
       return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
@@ -591,6 +598,7 @@ function LibraryScreenView(props: {
         </View>
       );
     }
+    if (row.kind === 'blank') return <BlankShelf shelf={row.shelf} onAdd={() => setAddOpen(true)} onDiscover={props.goDiscover} />;
     if (row.kind === 'heading') {
       return (
         <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined, marginTop: 6 }}>
@@ -855,7 +863,7 @@ function LibraryScreenView(props: {
         </ScrollView>
       </Sheet>
 
-      <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} />
+      <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} onLocal={props.onLocal} onConnect={props.onConnect} />
 
       <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? titleOf(menu) : ''} book>
         {menu && (
@@ -913,12 +921,19 @@ function LibraryScreenView(props: {
               <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
                 onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
             )}
-            <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
+            {menu.local ? <Button kind="danger" icon="trash-outline" label="Remove from library"
+              onPress={async () => {
+                const b = menu;
+                if (!(await confirmAction('Remove from library?', `“${titleOf(b)}” leaves Earmark. Its files stay on this device, and adding them again brings back your place.`, 'Remove'))) return;
+                setMenu(null);
+                if (nowPlayingId === b.id) player.stop();
+                await removeLocal(b.hash).then(() => toast('Removed. The files are still on this device'), saveFailed);
+              }} /> : !props.token ? null : <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
               onPress={async () => {
                 const b = menu;
                 if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;
                 setMenu(null); remove(b);
-              }} />
+              }} />}
           </ScrollView>
         )}
       </Sheet>
@@ -926,7 +941,7 @@ function LibraryScreenView(props: {
       <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''} book>
         {elsewhereMenu && (
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · not in your ${debridName()} library, so there is nothing to play.`}</Text>
+            <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · ${hasAccount() ? `not in your ${debridName()} library` : notInLibrary()}, so there is nothing to play.`}</Text>
             {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
@@ -938,7 +953,7 @@ function LibraryScreenView(props: {
       <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'} book>
         {goneMenu && (
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
-            <Text style={T.small}>Finished book · not in your {debridName()} library, so there is nothing to play.</Text>
+            <Text style={T.small}>Finished book · {hasAccount() ? `not in your ${debridName()} library` : notInLibrary()}, so there is nothing to play.</Text>
             {aiOn && goneMenu.meta.title ? (
               <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
             ) : null}
@@ -1031,7 +1046,7 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
 }) {
   return (
     <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
-      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, `want to listen, not in ${debridName()} yet`].filter(Boolean).join(', ')}
+      <Tap haptic onPress={() => onPress(book)} accessibilityLabel={[book.title, book.author, `want to listen, ${notInLibrary()} yet`].filter(Boolean).join(', ')}
         hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={book.title} uri={book.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
@@ -1041,7 +1056,7 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
         </View>
         <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{book.title}</Text>
         {book.author ? <Text numberOfLines={1} style={[T.small, { marginTop: 3 }]}>{book.author}</Text> : null}
-        <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>Not in {debridName()} yet</Text>
+        <Text numberOfLines={1} style={[T.small, { marginTop: 4 }]}>{hasAccount() ? `Not in ${debridName()} yet` : 'Saved in Discover'}</Text>
       </Tap>
     </FadeIn>
   );
@@ -1092,7 +1107,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
   );
 });
 
-function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible: boolean; onClose: () => void; token: string; onAdded: (hash?: string) => void; onMeta: (all: Record<string, BookMeta>) => void }) {
+function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta, onLocal, onConnect }: { visible: boolean; onClose: () => void; onLocal: () => void; onConnect: () => void; token: string; onAdded: (hash?: string) => void; onMeta: (all: Record<string, BookMeta>) => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   // The link's own name shows at once; TorBox lists the bare hash until it has found the torrent.
@@ -1107,6 +1122,23 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
     catch (e: any) { toast(e.message, 'err'); }
     finally { setBusy(false); }
   };
+  const addHere = async (kind: 'folder' | 'files') => {
+    setBusy(true);
+    try {
+      const res = await addLocal(kind);
+      if (!res) return;
+      if (!res.found) { toast('No audio files found there', 'err'); return; }
+      toast(res.added ? `Added ${res.added === 1 ? '1 book' : `${res.added} books`}` : 'Already in your library');
+      onClose(); onLocal();
+    } catch (e: any) { toast(e?.message ?? 'Could not add those files', 'err'); }
+    finally { setBusy(false); }
+  };
+  const here = canAddLocal() ? (
+    <>
+      <Button kind={token ? 'ghost' : 'primary'} label="Choose a folder on this device" icon="folder-open-outline" onPress={() => void addHere('folder')} loading={busy && !token} disabled={busy} />
+      <Button kind="ghost" label="Choose audio files" icon="musical-notes-outline" onPress={() => void addHere('files')} disabled={busy} />
+    </>
+  ) : null;
   // A .torrent file is turned into its magnet link here, then added the same way.
   const addFile = async () => {
     const res = await DocumentPicker.getDocumentAsync({ type: ['application/x-bittorrent', '*/*'], copyToCacheDirectory: true });
@@ -1125,6 +1157,13 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
   };
   return (
     <Sheet visible={visible} onClose={onClose} title="Add a book">
+      {!token ? (
+        <View style={{ paddingHorizontal: 20, gap: 12, paddingTop: 4 }}>
+          {here}
+          <Text style={[T.small, { textAlign: 'center' }]}>{here ? 'Each folder with audio in it becomes a book. Your files stay where they are.' : 'This device has no way to pick files.'}</Text>
+          <Button kind="ghost" label="Connect a debrid service" icon="cloud-outline" onPress={() => { onClose(); onConnect(); }} disabled={busy} />
+        </View>
+      ) : (
       <View style={{ paddingHorizontal: 20, gap: 12, paddingTop: 4 }}>
         <Input value={text} onChangeText={setText} placeholder="magnet:?xt=urn:btih:…" placeholderTextColor={C.faint} accessibilityLabel="Magnet link"
           autoCapitalize="none" autoCorrect={false} multiline
@@ -1132,8 +1171,25 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
         <Button label={`Add to ${debridName()}`} icon="cloud-download-outline" onPress={add} loading={busy} disabled={!text.trim()} />
         {!isTV && <Button kind="ghost" label="Choose a .torrent file" icon="document-attach-outline" onPress={addFile} disabled={busy} />}
         <Text style={[T.small, { textAlign: 'center' }]}>Or find one in Discover → My sources and send it straight to {debridName()}.</Text>
+        {here ? <><Text style={T.label}>On this device</Text>{here}</> : null}
       </View>
+      )}
     </Sheet>
+  );
+}
+
+/** A shelf with nothing on it, on a device without an account: what goes there, and how to begin. */
+function BlankShelf({ shelf, onAdd, onDiscover }: { shelf: ShelfKey; onAdd: () => void; onDiscover: () => void }) {
+  const text = shelf === 'device' ? 'Add the audiobooks you have on this device. They wait here until you start one.'
+    : shelf === 'new' ? 'Save a book in Discover to remember it for later.' : 'Books you finish are kept here, with the date and your rating.';
+  return (
+    <View style={{ marginBottom: 22, paddingHorizontal: 20, maxWidth: 680, gap: 10 }}>
+      <Text style={T.h2}>{SHELF_NAMES[shelf]}</Text>
+      <View style={{ padding: 16, gap: 14, borderRadius: R.lg, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, alignItems: 'flex-start' }}>
+        <Text style={[T.body, { lineHeight: 21 }]}>{text}</Text>
+        {shelf === 'device' ? <Button icon="add" label="Add audiobooks" onPress={onAdd} /> : shelf === 'new' ? <Button kind="ghost" icon="search" label="Discover books" onPress={onDiscover} /> : null}
+      </View>
+    </View>
   );
 }
 
@@ -1202,7 +1258,8 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
   if (meta.author) bits.push(meta.author);
   if (finishedAt) bits.push(`finished ${formatFinishedDate(finishedAt)}`);
   if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
-  bits.push(`Not in ${debridName()}`);
+  const away = hasAccount() ? `Not in ${debridName()}` : 'Not here';
+  bits.push(away);
   return (
     <Tap onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
@@ -1212,7 +1269,7 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text numberOfLines={1} style={[T.title, bookFont(15), { flex: 1 }]}>{title}</Text>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }}>
-            <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>Not in {debridName()}</Text>
+            <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>{away}</Text>
           </View>
         </View>
         {meta.author || finishedAt ? (

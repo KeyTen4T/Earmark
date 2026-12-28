@@ -23,6 +23,7 @@ import {
   DISK_MARGIN_BYTES, type DownloadBook, type DownloadFile, type Downloads, type Net, type SharedNote,
 } from './state';
 import { getStreamUrl } from '../debrid';
+import { localBookUri } from '../local-books-source';
 
 const BOOKS_DIR = 'books';
 const NOTE_FILE = 'shared.json';
@@ -148,6 +149,8 @@ export const totalBytesUsed = (): number => totalBytes(state);
 
 /** The local file URI for a finished chapter, or null when it still has to be streamed. */
 export function localUriFor(hash: string | undefined, fileId: number): string | null {
+  const own = localBookUri(hash, fileId); // a book that was on this device to begin with
+  if (own) return own;
   if (Platform.OS === 'web' || !hash) return null;
   const book = get(state, hash);
   if (book?.files.find((f) => f.id === fileId)?.status !== 'done') return null;

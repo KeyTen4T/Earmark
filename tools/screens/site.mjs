@@ -32,7 +32,7 @@ const torrent = {
   files: Array.from({ length: FILES }, (_, i) => { const n = `${String(i + 1).padStart(2, '0')}.mp3`; return { id: i + 1, name: `b/${n}`, short_name: n, size: 2_400_000, mimetype: 'audio/mpeg' }; }),
 };
 
-/** Runs in the page before the app. `?nokey` signs out, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
+/** Runs in the page before the app. `?nokey` has no account, `?ai` adds an AI key, `?noread` has no read-along, `?kindle` syncs
  *  with a page turned on a Kindle a moment ago, `?build` can build a read-along from an EPUB that is a direct download,
  *  `?sources` finds one book nobody is sharing, `?build&queue` builds on a read-along server that is busy with another book. */
 function setUp(torrent, record) {
@@ -45,6 +45,10 @@ function setUp(torrent, record) {
   put('secret:github_sync_token', q.has('kindle'), 'made-up-github');
   put('sync_gist_id', q.has('kindle'), '"main"');
   put('kindle_gist', q.has('kindle'), '"kindle"');
+  put('scrapers', q.has('sources'), JSON.stringify([{ id: 'posts', name: 'Posts', type: 'html', baseUrl: 'https://posts.example',
+    search: { url: 'https://posts.example/page/{page}/?s={query|urlencode}' },
+    results: { itemRegex: '<h2><a href="(?<href>[^"]+)"[^>]*>(?<title>.*?)</a>', fields: { title: '{title|clean|regex:^(.*) - }', detailUrl: '{href|abs}' } },
+    detail: { regex: 'Info Hash:</td>\\s*<td>\\s*([0-9a-fA-F]{40})', fields: { infoHash: '{1|lower}' } } }]));
   window.__gists = {
     main: { 'earmark-sync.json': { content: '' } },
     kindle: {
@@ -60,6 +64,9 @@ function setUp(torrent, record) {
     backup: { save: async (day, text) => { if (window.__noDisk) throw new Error('disk full'); window.__saved[day] = text; return day; }, remove: async (day) => { delete window.__saved[day]; } },
     readalong: { status: async () => ({ available: false, python: '', script: '' }), readEpub: async () => new Uint8Array(await (await real('/book.epub')).arrayBuffer()), onEvent: () => () => {}, cancel: async () => {} },
   };
+  // What the desktop's own dialogs would answer: a folder with two books in it.
+  const picked = { root: '/books', name: 'Audiobooks', files: ['Jane Austen/Emma/1.mp3', 'Jane Austen/Emma/2.mp3', 'The Harbour.mp3'].map((p, i) => ({ path: p, size: 2_400_000 + i, uri: `${location.origin}/a.mp3?${i}` })) };
+  window.earmarkDesktop.local = { pick: async () => picked, scan: async () => picked };
   if (q.has('build')) {
     Object.assign(window.earmarkDesktop.readalong, {
       status: async () => ({ available: true, python: 'x', script: 'x' }),
@@ -78,12 +85,14 @@ function setUp(torrent, record) {
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   window.fetch = async (u, init) => {
     u = String(u?.url ?? u);
+    if (q.has('nokey') && u.includes('api.torbox.app')) window.__errors.push(`asked TorBox without an account: ${u}`);
+    if (q.has('nokey') && u.startsWith('https://itunes.apple.com/us/rss/')) return json({ feed: { entry: [{ id: { label: 'https://books.apple.com/1', attributes: { 'im:id': '1' } }, 'im:name': { label: 'The Chart Book' }, 'im:artist': { label: 'Ann Author' } }] } });
     if (u.includes('/torrents/mylist')) return json({ success: true, data: [torrent, ...sent] });
     if (u.includes('/torrents/requestdl')) return json({ success: true, data: `${location.origin}/a.mp3` });
     if (q.has('sources')) {
       const page = (body) => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
-      if (/^https:\/\/audiobookbay\.lu\/page\//.test(u)) return page(`<div class="post"><div class="postTitle"><h2><a href="/abss/lonely/" rel="bookmark">The Lonely Book - Nobody</a></h2></div><div class='postMeta'></div></div>`);
-      if (u === 'https://audiobookbay.lu/abss/lonely/') return page(`<table><tr><td>Info Hash:</td>\n<td>${'f'.repeat(40)}</td></tr></table>`);
+      if (/^https:\/\/posts\.example\/page\//.test(u)) return page(`<div class="post"><div class="postTitle"><h2><a href="/abss/lonely/" rel="bookmark">The Lonely Book - Nobody</a></h2></div><div class='postMeta'></div></div>`);
+      if (u === 'https://posts.example/abss/lonely/') return page(`<table><tr><td>Info Hash:</td>\n<td>${'f'.repeat(40)}</td></tr></table>`);
       if (u.includes('/torrents/checkcached')) return json({ success: true, data: {} });
       if (u.includes('/torrents/torrentinfo')) { window.__lookups = (window.__lookups ?? 0) + 1; return json({ success: true, data: { seeds: 0, peers: 0 } }); }
       if (u.includes('/torrents/createtorrent')) {

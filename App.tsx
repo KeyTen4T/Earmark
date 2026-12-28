@@ -32,7 +32,7 @@ import { placeIndex } from './src/progress-carry';
 import { keepSame } from './src/library-copy';
 import { bookMetrics, type BookMetrics } from './src/library-rows';
 import {
-  getApiKey, clearApiKey, carryOverProgress, loadLibraryCopy, saveLibraryCopy, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, loadHomePermits, loadSettings, takeCorruptKeys,
+  getApiKey, clearApiKey, carryOverProgress, loadLibraryCopy, saveLibraryCopy, loadProgress, loadMeta, saveUserScrapers, loadDisabled, saveDisabled, migrateRemoteBuiltins, takePersonalSources, loadHomePermits, loadSettings, takeCorruptKeys,
   loadUpdateCheckedAt, saveUpdateCheckedAt, loadDismissedUpdate, saveDismissedUpdate, loadLastVersion, saveLastVersion,
   loadFavNarrators, saveFavNarrators, loadReadElsewhere, saveMetaMany,
   Progress, BookMeta,
@@ -47,6 +47,7 @@ import { fillMissingDetails } from './src/details';
 import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
 import { initDownloads, localUriFor, noteLibrary, cachedBooks } from './src/downloads';
+import { localBooks, onLocalBooks, rescanLocal } from './src/local-books-source';
 import { noteReady, watchForReady } from './src/ready-source';
 import { askToNotify } from './src/background';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
@@ -67,6 +68,8 @@ const CORRUPT_LABELS: Record<string, string> = {
   read_elsewhere: 'books read elsewhere',
 };
 
+const newestFirst = (books: TBTorrent[]) => [...books].sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
+
 export default function App() {
   // Drawn only once the title font is there: Android does not redraw text when a font arrives later. An error
   // (never seen) must not keep the app shut, so it then goes on with the system font.
@@ -74,12 +77,16 @@ export default function App() {
     Literata: require('./assets/fonts/Literata-Regular.ttf'),
     'Literata-SemiBold': require('./assets/fonts/Literata-SemiBold.ttf'),
   });
-  const [token, setToken] = useState<string | null | undefined>(undefined);
+  // Empty without an account: Earmark then plays what is on this device.
+  const [token, setToken] = useState<string | undefined>(undefined);
+  const [connecting, setConnecting] = useState(false);
+  const connect = useCallback(() => setConnecting(true), []);
+  const stopConnecting = useCallback(() => setConnecting(false), []);
   // A key that can't be read is not a missing one: asking for it again would look like being signed out.
   const [keyProblem, setKeyProblem] = useState(false);
   const readKey = useCallback(() => {
     setKeyProblem(false);
-    withRetries(getApiKey).then((k) => setToken(k ?? null), () => setKeyProblem(true));
+    withRetries(getApiKey).then((k) => setToken(k ?? ''), () => setKeyProblem(true));
   }, []);
   useEffect(readKey, [readKey]);
   // The look is set before the first screen draws, so it never flashes the default first.
@@ -96,24 +103,23 @@ export default function App() {
         {!themeReady || !(fontsLoaded || fontError) ? null : token === undefined ? keyProblem && (
           <ProblemPage title="Your saved key couldn’t be read" body="Earmark couldn’t open this device’s secure storage. Your books and saved places have not been touched. If trying again doesn’t help, restart the device, or enter the key again.">
             <Button label="Try again" icon="refresh" onPress={readKey} />
-            <Button kind="ghost" label="Enter the key again" onPress={() => setToken(null)} />
+            <Button kind="ghost" label="Enter the key again" onPress={() => { setToken(''); setConnecting(true); }} />
           </ProblemPage>
-        ) : token === null ? (
-          <SetupScreen onDone={setToken} />
         ) : (
           <PlayerProvider token={token}>
             <CrashGuard>
-              <Shell token={token} onSignOut={async () => { await clearApiKey(); setToken(null); }} />
+              <Shell key={token ? 'account' : 'device'} token={token} onConnect={connect} onSignOut={async () => { await clearApiKey(); setToken(''); }} />
             </CrashGuard>
           </PlayerProvider>
         )}
+        {connecting ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}><SetupScreen onDone={(k) => { setToken(k); setConnecting(false); }} onCancel={stopConnecting} /></View> : null}
         <ToastHost />
       </View>
     </SafeAreaProvider>
   );
 }
 
-function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
+function Shell({ token, onConnect, onSignOut }: { token: string; onConnect: () => void; onSignOut: () => void }) {
   const insets = useSafeAreaInsets();
   const player = usePlayer();
   const [tab, setTab] = useState<Tab>('library');
@@ -121,7 +127,10 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const ending = useEnding();
   const [playerSheet, setPlayerSheet] = useState<PlayerBarSheet | undefined>();
 
-  const [books, setBooks] = useState<TBTorrent[]>([]);
+  const [account, setBooks] = useState<TBTorrent[]>([]); // what the debrid account has
+  const [locals, setLocals] = useState<TBTorrent[]>([]); // what is on this device
+  useEffect(() => onLocalBooks(setLocals), []);
+  const books = useMemo(() => (locals.length ? newestFirst([...locals, ...account]) : account), [locals, account]);
   const [loaded, setLoaded] = useState(false); // the account's list has been asked for (or could not be reached)
   const [copyShown, setCopyShown] = useState(false); // the list kept from last time is on screen meanwhile
   const [refreshing, setRefreshing] = useState(false);
@@ -151,12 +160,14 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     if (!quiet) setRefreshing(true);
     try {
       const [p, m, s] = await reading;
+      const here = await localBooks().catch(() => []);
       if (!mounted.current) return;
+      setLocals(here);
       let b: TBTorrent[];
       let usedCache = false;
       let failure = 'Could not load library';
       try {
-        b = await listBooks(token);
+        b = token ? await listBooks(token) : await cachedBooks();
       } catch (e: any) {
         // Offline: fall back to the books already downloaded on this device rather than showing empty.
         b = await cachedBooks();
@@ -172,17 +183,19 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       setListProblem(usedCache ? { text: failure, brief } : null);
       const listed = appliedSeq.current > 0; // a real list is on screen, not the one kept from last time
       if (!usedCache) appliedSeq.current = my;
-      const sorted = b.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''));
+      const sorted = newestFirst(b);
+      const all = here.length ? [...here, ...sorted] : sorted;
       // A transient failure while books are already on screen shouldn't replace them with the smaller cache.
       // The list kept from last time does give way to the downloads: offline, those are what can be played.
       const settled = sorted.every(isReady); // one being prepared changes in ways worth drawing
       setBooks((prev) => (usedCache && prev.length && (listed || !b.length) ? prev : settled ? keepSame(prev, sorted) : sorted));
-      const places = usedCache ? p : await carryOverProgress(sorted, m).catch(() => p);
+      const places = usedCache ? p : await carryOverProgress(all, m).catch(() => p);
       if (!mounted.current) return;
-      if (!usedCache) { void saveLibraryCopy(sorted).catch(() => {}); setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); void noteReady(sorted).catch(() => {}); }
+      if (!usedCache) setSyncLibrary(all);
+      if (!usedCache && token) { void saveLibraryCopy(sorted).catch(() => {}); void noteLibrary(sorted).catch(() => {}); void noteReady(sorted).catch(() => {}); }
       setProgress((was) => keepSame(was, places)); setMeta((was) => keepSame(was, m)); setLastBookId(s.lastBookId);
-      fillMissingDetails(b, m, setMeta).catch(() => {});
-      fillMissingCovers(b, m, setMeta).catch(() => {});
+      fillMissingDetails(all, m, setMeta).catch(() => {});
+      fillMissingCovers(all, m, setMeta).catch(() => {});
       // Poll while anything is still downloading so it flips to ready on its own.
       if (pollTimer.current) clearTimeout(pollTimer.current);
       // A book that was just added is looked for more often until it shows up.
@@ -211,7 +224,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       setCopyShown(true);
     }).catch(() => {});
     refresh(true, reading);
-    Promise.all([migrateRemoteBuiltins(), loadDisabled(), loadFavNarrators(), loadReadElsewhere(), loadHomePermits()]).then(([s, d, n, r, home]) => {
+    const sources = takePersonalSources().catch(() => {}).then(migrateRemoteBuiltins);
+    Promise.all([sources, loadDisabled(), loadFavNarrators(), loadReadElsewhere(), loadHomePermits()]).then(([s, d, n, r, home]) => {
       setHomePermits(home);
       // An import from before a source became built-in would otherwise show up twice.
       if (!mounted.current) return;
@@ -276,7 +290,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // they start sooner. Only the first with other services, which may count or list every link that is made.
   const nothingOpen = !player.book;
   useEffect(() => {
-    if (!nothingOpen) return;
+    if (!nothingOpen || !token) return;
     for (const b of likelyBooks(books.filter(isReady), progress, lastBookId, isTorbox(token) ? 4 : 1)) {
       const files = chapterList(b), p = progress[b.id];
       const at = p && !p.finished ? placeIndex(files.map((f) => f.id), p) : 0;
@@ -396,7 +410,8 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   // Stable identities for the screen callbacks: a memoised Library card is skipped when only unrelated
   // Shell state changes.
   const openPlayer = useCallback(() => { setPlayerSheet(undefined); setPlayerOpen(true); }, []);
-  const doRefresh = useCallback(() => { refresh(); }, [refresh]);
+  const doRefresh = useCallback(() => { refresh(); void rescanLocal().then(() => refresh(true)).catch(() => {}); }, [refresh]);
+  const localAdded = useCallback(() => { void refresh(true); }, [refresh]);
   // Discover asks what is still in the library. The text keeps the set the same through refreshes that change nothing.
   const hashText = books.map((b) => b.hash?.toLowerCase()).filter(Boolean).sort().join(' ');
   const inLibrary = useMemo(() => new Set(hashText.split(' ').filter(Boolean)), [hashText]);
@@ -547,7 +562,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       <View style={{ flex: 1, paddingHorizontal: wide ? DESKTOP_GUTTER : 0 }}>
       <TabPane active={tab === 'library'}>
         <LibraryScreen token={token} books={books} progress={progress} meta={meta} readElsewhere={readElsewhere} refreshing={refreshing} loaded={loaded || copyShown} problem={listProblem}
-          lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
+          lastBookId={lastBookId} addRequest={addRequest} onAddRequestHandled={clearAddRequest} bottomPad={bottomPad} refresh={doRefresh} onAdded={refreshAfterAdd} onLocal={localAdded} onConnect={onConnect} onOpen={openPlayer} onMeta={setMeta} onProgress={setProgress} onReadElsewhere={setReadElsewhere} goDiscover={goDiscover} known={knownBooks} onOpenSaved={openSaved} />
       </TabPane>
       <TabPane active={tab === 'search'} ready={early > 0}>
         <DiscoverScreen token={token} inLibrary={inLibrary} history={history} known={knownBooks} scrapers={enabledScrapers} bottomPad={bottomPad} active={tab === 'search'} onAdded={refreshAfterAdd} goSources={goSources}
@@ -564,7 +579,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           onReadElsewhere={setReadElsewhere}
           onImported={imported}
           onPlay={openPlayer}
-          onSignOut={signOut} />
+          onSignOut={signOut} onConnect={onConnect} />
       </TabPane>
 
       </View>

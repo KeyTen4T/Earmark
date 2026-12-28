@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homePermit, homeServer, permittedHome, publicAddress, publicCover, serverOf, setHomePermits } from '../src/scrapers/home-network';
 import { runSearch, fetchDetail, resolveMagnet, validateScraper } from '../src/scrapers/engine';
-import { LIBRIVOX, AUDIOBOOKBAY } from '../src/scrapers/builtin';
+import { LIBRIVOX } from '../src/scrapers/builtin';
+import { POST_SITE } from './post-site';
 
 const { isHome, redirectGuard } = createRequire(import.meta.url)('../desktop/home-network.js');
 
@@ -17,7 +18,7 @@ const HOME = [
   'http://%31%39%32.168.1.1', 'http://\uff11\uff19\uff12.168.1.1', 'http://192\u3002168\u30021\u30021', 'http://192.168.1\u200b.1', 'http://loc\u00adalhost.local',
   'http://[::1]/', 'http://[::]', 'http://[fe80::1]', 'http://[fd00::1]:80', 'http://[::ffff:192.168.1.1]', 'http://[::ffff:c0a8:101]', 'http://[64:ff9b::c0a8:101]', 'http://[2002:c0a8:101::]',
 ];
-const PUBLIC = ['https://archive.org/x', 'https://audiobookbay.lu/page/1/?s=a', 'http://8.8.8.8/', 'http://172.32.0.1', 'http://192.169.1.1', 'http://100.128.0.1',
+const PUBLIC = ['https://archive.org/x', 'https://posts.example/page/1/?s=a', 'http://8.8.8.8/', 'http://172.32.0.1', 'http://192.169.1.1', 'http://100.128.0.1',
   'https://a.pages.dev:8443/s?u=http://192.168.1.1', 'https://b\u00fccher.example/', 'https://my_host.example.com', 'https://localhost.example.com', 'https://[2606:4700::1111]/', 'https://1337x.to'];
 
 test('a source may use addresses on the public internet only, however a home address is written', () => {
@@ -42,7 +43,7 @@ test('searches, book pages, torrents and covers of a source all stay off the hom
   await assert.rejects(runSearch(ok, 'q', reply('[]', 'http://192.168.1.1/')), /home network/);
   const [a, b] = await runSearch(ok, 'q', reply(JSON.stringify([{ t: 'A', c: 'http://10.0.0.1/x.jpg', d: 'https://a.example/1' }, { t: 'B', c: 'https://a.example/b.jpg', d: 'https://a.example/2' }]), 'https://a.example/q'));
   assert.deepEqual([a.title, a.cover, b.cover], ['A', undefined, 'https://a.example/b.jpg']);
-  for (const s of [LIBRIVOX, AUDIOBOOKBAY]) assert.ok(publicAddress(s.search.url), s.name);
+  for (const s of [LIBRIVOX, POST_SITE]) assert.ok(publicAddress(s.search.url), s.name);
 });
 
 test('the desktop stops a public site from sending a request on to the home network', () => {

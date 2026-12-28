@@ -24,12 +24,18 @@ export function splitKey(stored: string): { service: ServiceId; key: string } {
 export const isTorBoxKey = (stored: string): boolean => splitKey(stored).service === 'torbox';
 
 let current: ServiceInfo = SERVICES[0];
+let signedIn = false;
 /** Remembers whose key is in use, for the texts on screen. Called wherever the stored key is read or written. */
 export function rememberService(stored: string | null): void {
+  signedIn = !!stored;
   const id = stored ? splitKey(stored).service : 'torbox';
   current = SERVICES.find((s) => s.id === id)!;
 }
 /** The service's name for texts on screen. Read it while rendering, not at load time. */
 export const debridName = (): string => current.name;
+/** Whether there is an account at all: without one Earmark plays what is on this device. Read it while rendering. */
+export const hasAccount = (): boolean => signedIn;
+/** "not in TorBox", or what that comes to without an account. */
+export const notInLibrary = (): string => (signedIn ? `not in ${current.name}` : 'not in your library');
 export const debridSite = (): string => current.site;
 export const debridId = (): ServiceId => current.id;

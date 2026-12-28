@@ -17,6 +17,7 @@ import { parseBedtime, type Bedtime } from './bedtime';
 import { goalHours, newerGoal, parseGoal, type ListeningGoal } from './listening-goal';
 import { sizeWeightedFraction } from './book-math';
 import { bookStore } from './book-store';
+import { PERSONAL_SOURCES, withPersonal } from './scrapers/personal';
 import { parseAutoBackup, type AutoBackup } from './auto-backup';
 import { parseStored } from './json-store';
 import { mergeRemoteBuiltins } from './scrapers/merge';
@@ -28,6 +29,7 @@ import { forgetDebrid, rememberService, setDebridStore } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
 import { carryProgress } from './progress-carry';
 import type { TBTorrent } from './torbox';
+import type { LocalBook } from './local-books';
 import type { Watched } from './ready-watch';
 import type { PlacesGist } from './sync/places';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
@@ -43,11 +45,20 @@ const KEY = 'torbox_api_key';
 // Any debrid service's key, in the form ./debrid/service makes (the name is from when there was only TorBox).
 export const getApiKey = async () => { const k = await getSecret(KEY); rememberService(k); return k; };
 export const setApiKey = async (k: string) => { await setSecret(KEY, k); rememberService(k); };
-export const clearApiKey = async () => { await deleteSecret(KEY); await forgetDebrid(); copied = null; await AsyncStorage.removeItem(LIBRARY_COPY); await AsyncStorage.removeItem('ready_watch'); };
+export const clearApiKey = async () => { await deleteSecret(KEY); rememberService(null); await forgetDebrid(); copied = null; await AsyncStorage.removeItem(LIBRARY_COPY); await AsyncStorage.removeItem('ready_watch'); };
 setDebridStore({ load: () => getJSON<any>('debrid_files', null), save: async (v) => {
   const text = JSON.stringify(v);
   if (text.length <= 1_000_000) await AsyncStorage.setItem('debrid_files', text); // else asked for again next time
 } });
+
+// ---- Audiobooks from this device (src/local-books-source.ts). Of this device only: never synced, never in a backup. ----
+export const localBookStore = bookStore<LocalBook>(AsyncStorage, 'local_book', (key, raw) => keepCorrupt(key, raw));
+/** The folders they were picked from, looked through again on a refresh. */
+export const loadLocalFolders = () => getJSON<string[]>('local_folders', []);
+export const saveLocalFolders = (change: (all: string[]) => string[]) => serial(async () => setJSON('local_folders', change(await loadLocalFolders())));
+/** Books taken off the list whose files are still there: finding them again must not bring them back. */
+export const loadLocalRemoved = () => getJSON<string[]>('local_removed', []);
+export const saveLocalRemoved = (change: (all: string[]) => string[]) => serial(async () => setJSON('local_removed', change(await loadLocalRemoved())));
 
 // ---- The last library list of this account (src/library-copy.ts), shown at start until the real one arrives. ----
 const LIBRARY_COPY = 'library_copy';
@@ -971,6 +982,16 @@ export async function migrateRemoteBuiltins(): Promise<ScraperDef[]> {
     return merged;
   });
 }
+
+/** What a personal build brings along becomes the user's own, once: switching it off or deleting it later stays so. */
+export const takePersonalSources = (): Promise<void> => serial(async () => {
+  if (!PERSONAL_SOURCES.length) return;
+  const given = await getJSON<string[]>('personal_given', []), user = await loadUserScrapers();
+  const next = withPersonal(user, given);
+  if (next === user) return;
+  await saveUserScrapers(next);
+  await setJSON('personal_given', [...new Set([...given, ...PERSONAL_SOURCES.map((s) => s.id)])]);
+});
 
 // ---- The look (device-local: a phone and a TV in different rooms may want different ones) ----
 export const loadThemeName = async (): Promise<ThemeName> => {

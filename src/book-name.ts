@@ -9,7 +9,7 @@ export type ParsedName = { title: string; author?: string; narrator?: string; qu
 const LITTLE_WORDS = /^(?:the|a|an|and|of|in|on|to|for|at|from|with)$/i;
 
 /** 2 to 4 capitalised words, initials allowed, e.g. "J R R Tolkien". "The Stand" is not a name. */
-function isPersonName(s: string): boolean {
+export function isPersonName(s: string): boolean {
   const words = s.split(/\s+/).filter(Boolean);
   if (words.length < 2 || words.length > 4) return false;
   return words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) && !(LITTLE_WORDS.test(w) && w.length > 1));

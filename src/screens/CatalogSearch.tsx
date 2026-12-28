@@ -17,6 +17,8 @@ import { onSyncApplied } from '../sync';
 import { HistoryItem, KnownBook, isKnownBook, noKeyPick, recommend } from '../recommend';
 import { loadHcLinks } from '../hardcover';
 import { usePlayerActions } from '../player/PlayerContext';
+import { hasAccount } from '../debrid';
+import { whereToBuy } from '../where-to-buy';
 import { useLayout, isTV } from '../layout';
 import { MarkReadSheet } from '../components/MarkReadSheet';
 import { markedRead, type ReadElsewhere } from '../reading-history';
@@ -43,6 +45,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
   active?: boolean; // false while its tab or mode is hidden
 }) {
   const insets = useSafeAreaInsets();
+  const account = hasAccount();
   const { height } = useWindowDimensions();
   const { wide, contentWidth } = useLayout();
   const listCols = wide && contentWidth >= 980 ? 2 : 1; // two columns of rows once there's room
@@ -444,8 +447,8 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 <Button kind="ghost" icon="dice-outline" label="Try another" onPress={surprise} loading={surprising} />
               </FadeIn>
             ) : null}
-            <Button kind="primary" icon="search" label="Search my sources"
-              onPress={() => { const b = detail; closeDetail(); onFindInSources(showingFullCast ? cleanFullCastTitle(b.title) : b.title); }} />
+            {account ? <Button kind="primary" icon="search" label="Search my sources"
+              onPress={() => { const b = detail; closeDetail(); onFindInSources(showingFullCast ? cleanFullCastTitle(b.title) : b.title); }} /> : null}
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {detail.previewUrl ? (
                 <Button kind="ghost" icon={sampling ? 'stop' : 'play'} label={sampling ? 'Stop sample' : 'Play sample'} onPress={() => toggleSample(detail)} style={{ flex: 1 }} />
@@ -458,6 +461,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
               return <Button kind="ghost" icon={already ? 'checkmark-done' : 'checkmark-circle-outline'} label={already ? 'Marked as read' : 'Mark as read'}
                 disabled={already} onPress={() => setMarkOpen(true)} />;
             })() : null}
+            {account ? null : <WhereToBuy book={detail} />}
             {detail.description ? <Text style={[T.body, { lineHeight: 21 }]}>{detail.description}</Text> : null}
             {info?.reviews?.length ? (
               <>
@@ -471,7 +475,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
                 ) : null}
               </>
             ) : null}
-            {detail.url ? <Button kind="ghost" icon="open-outline" label="Apple Books" onPress={() => Linking.openURL(detail.url!)} /> : null}
+            {account && detail.url ? <Button kind="ghost" icon="open-outline" label="Apple Books" onPress={() => Linking.openURL(detail.url!)} /> : null}
           </ScrollView>
         )}
       </Sheet>
@@ -479,6 +483,27 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
         <MarkReadSheet visible book={{ title: detail.title, author: detail.author, cover: detail.cover }}
           onClose={() => setMarkOpen(false)} onSaved={onReadElsewhere} />
       )}
+    </View>
+  );
+}
+
+/** Shops and free collections that hand over files, each opened in the browser. */
+function WhereToBuy({ book }: { book: CatalogBook }) {
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={T.label}>Where to get it</Text>
+      {whereToBuy(book).map((s) => (
+        <Tap key={s.name} onPress={() => void Linking.openURL(s.url)} scaleTo={0.98} accessibilityRole="link" accessibilityLabel={`${s.name}. ${s.note}`} hoverStyle={{ backgroundColor: C.hover }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8, borderRadius: R.md, backgroundColor: C.elevated }}>
+          <Ionicons name={s.icon} size={18} color={C.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={T.title}>{s.name}</Text>
+            <Text style={T.small}>{s.note}</Text>
+          </View>
+          <Ionicons name="open-outline" size={16} color={C.faint} />
+        </Tap>
+      ))}
+      <Text style={T.small}>Download the book there, then add it in the Library with +.</Text>
     </View>
   );
 }

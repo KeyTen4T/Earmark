@@ -41,14 +41,14 @@ import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
 import { DownloadsSheet } from '../components/DownloadsSheet';
-import { debridName } from '../debrid';
+import { debridName, hasAccount } from '../debrid';
 
 /** A section to show, for a link from another screen. A new object each time, so the same one can be asked for again. */
 import { canAutoBackup, getAutoBackup, onAutoBackup, startAutoBackup, stopAutoBackup } from '../auto-backup-io';
 
 export type SettingsJump = { to: 'Sources' | 'Connections' };
 
-function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, onPlay, bottomPad }: {
+function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, onConnect, onPlay, bottomPad }: {
   jump?: SettingsJump | null;
   builtins: ScraperDef[];
   userScrapers: ScraperDef[];
@@ -64,6 +64,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   onReadElsewhere: (list: ReadElsewhere[]) => void;
   onImported: () => void;
   onSignOut: () => void;
+  onConnect: () => void; // no account yet: opens the page that asks for one
   onPlay: (b: TBTorrent) => void;
   bottomPad: number;
 }) {
@@ -533,7 +534,8 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               }}
               onOpenPage={() => { if (known) void Linking.openURL(known.pageUrl); }} />
           )}
-          <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
+          {hasAccount() ? <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
+            : <Row last onPress={onConnect} left={<Badge icon="cloud-outline" color={C.accent} />} title="Connect a debrid service" sub="Optional: stream books from your own account" right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />}
         </Section>
 
         <Section title="Advanced">
@@ -619,7 +621,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
 
         </>) : null}
 
-        <Text style={[T.small, { textAlign: 'center', marginTop: 8 }]}>Earmark {app.expo.version} · streams from your own {debridName()} account</Text>
+        <Text style={[T.small, { textAlign: 'center', marginTop: 8 }]}>Earmark {app.expo.version} · {hasAccount() ? `streams from your own ${debridName()} account` : 'plays the audiobooks on this device'}</Text>
       </Animated.ScrollView>
       <StickyBar y={y} title="Settings" />
 

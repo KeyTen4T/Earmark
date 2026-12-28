@@ -771,7 +771,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <SeriesEndingCard />
       <FinishBar />
       <PlayerScrubber
-        label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
+        label={t.recovering ? 'Reconnecting…' : dense ? undefined : `${p.chapterName}${p.local && !p.book?.local && Platform.OS !== 'web' ? ' · Downloaded' : ''}`} />
       {/* The chapter list has this strip on top, so it is not repeated while the list is beside it. */}
       {compact || (panes.twoPane && !showingText) ? null : <View style={{ marginTop: 6, marginBottom: -8 }}><BookStrip place onPress={() => setSheet('chapters')} /></View>}
 

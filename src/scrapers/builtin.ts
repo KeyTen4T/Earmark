@@ -28,40 +28,5 @@ export const LIBRIVOX: ScraperDef = {
   },
 };
 
-// The site changes domains often; when it moves, update baseUrl and search.url.
-export const AUDIOBOOKBAY: ScraperDef = {
-  id: 'audiobookbay',
-  name: 'AudioBookBay',
-  version: 2,
-  icon: '🎧',
-  description: 'AudioBookBay search. The magnet is fetched from the book page when you add a result.',
-  baseUrl: 'https://audiobookbay.lu',
-  type: 'html',
-  search: { url: 'https://audiobookbay.lu/page/{page}/?s={query|lower|urlencode}' },
-  results: {
-    itemRegex:
-      '<div class="post"><div class="postTitle"><h2><a href="(?<href>[^"]+)"[^>]*>(?<title>.*?)</a>.*?<div class=\'postMeta\'>',
-    flags: 'gis',
-    limit: 40,
-    fields: {
-      // Listing titles are "Title - Author"; split on the last " - ".
-      title: '{title|clean|regex:^(.*) - ||title|clean}',
-      author: '{title|clean|regex:^.* - (.*)$}',
-      cover: '{item|regex:<img src="([^"]+)"}',
-      size: '{item|regex:File Size: (<span[^>]*>[^<]*</span> [KMGT]?B)|clean}',
-      detailUrl: '{href|abs}',
-    },
-  },
-  detail: {
-    regex: 'Info Hash:</td>\\s*<td>\\s*([0-9a-fA-F]{40})',
-    trackerRegex: '<td>\\s*((?:udp|https?)://[^<\\s]+)\\s*</td>',
-    fields: {
-      infoHash: '{1|lower}',
-      // The book page marks each reader as <span class="narrator">…</span>, linked to their other books.
-      // Grab the whole "Read by" run and strip the links between the names.
-      narrator: '{html|regex:Read by\\s*<a[^>]*>(.*?)<br\\s*/?>|clean}',
-    },
-  },
-};
-
-export const BUILTIN_SCRAPERS = [LIBRIVOX, AUDIOBOOKBAY];
+/** What a new installation searches. Only sources whose books are free to share belong here; anything else is for the user to import. */
+export const BUILTIN_SCRAPERS = [LIBRIVOX];

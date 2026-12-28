@@ -210,6 +210,9 @@ const RESUME_SYNC_MS = 60_000; // a resume after at least this long syncs before
 /** Seconds listened around a chosen spot in a finished book before it counts as listening to it again. */
 const GLANCE = 600;
 
+/** A book from this device whose file does not open. */
+const LOCAL_GONE = 'This file can’t be opened. It may have been moved, renamed or deleted.';
+
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
   const [s, setS] = useState<PlayerState>({
     book: null, meta: {}, chapters: [], embedded: null, index: 0, position: 0, positionAt: 0, seekPending: false,
@@ -743,6 +746,14 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (snap.error && localChapter.current) {
         const lc = st.current;
         const chapter = lc.chapters[lc.index];
+        if (lc.book?.local) { // there is no stream to fall back on; play tries the file again
+          wantPlaying.current = false;
+          recovering.current = false;
+          pending.current = null;
+          unloaded.current = 'stopped';
+          patch({ playing: false, loading: false, recovering: false, error: LOCAL_GONE });
+          return;
+        }
         if (lc.book && chapter) {
           localChapter.current = false;
           markFileForRedownload(lc.book.hash, chapter.id);
@@ -887,6 +898,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     try {
       // A finished chapter plays from disk with no link and no network. Anything else streams.
       const local = opts?.forceStream ? null : localUriFor(c.book.hash, c.chapters[i].id);
+      if (!local && c.book.local) throw new Error(LOCAL_GONE);
       localChapter.current = !!local;
       patch({ local: !!local });
       hadPlayer = !!player.current;
@@ -1033,7 +1045,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     if (!chaptersFor(book.hash, file.id) && !probing.current.has(key)) {
       probing.current.add(key);
       try {
-        const chapters = local ? await readLocalChapters(url) : await fetchEmbeddedChapters(url, file.size);
+        const chapters = local && Platform.OS !== 'web' ? await readLocalChapters(url) : await fetchEmbeddedChapters(url, file.size);
         learnChapters(book, file.id, { chapters });
       } catch { /* best effort: the next load tries again */ }
       finally { probing.current.delete(key); }

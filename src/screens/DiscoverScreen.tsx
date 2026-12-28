@@ -34,7 +34,8 @@ function DiscoverScreenView(props: Props) {
   const [mode, setMode] = useState<Mode>('catalog');
   const [seed, setSeed] = useState<{ q: string; n: number } | null>(null);
   useEffect(() => { if (props.openRequest) setMode('catalog'); }, [props.openRequest]);
-  const modeToggle = (
+  // Without an account there is nowhere to send what a source finds, so only the catalogue is left.
+  const modeToggle = !props.token ? null : (
     <View style={{ flexDirection: 'row', backgroundColor: C.surface, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, padding: 4, marginBottom: 14 }}>
       {([['catalog', 'All audiobooks', 'library-outline'], ['sources', 'My sources', 'extension-puzzle-outline']] as [Mode, string, any][]).map(([k, label, icon]) => (
         <Tap key={k} onPress={() => setMode(k)} haptic scaleTo={0.97} hitSlop={3} accessibilityLabel={label} accessibilityState={{ selected: mode === k }} style={{ flex: 1, minHeight: 38, borderRadius: R.pill, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: mode === k ? C.accent : 'transparent' }}>

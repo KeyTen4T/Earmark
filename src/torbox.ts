@@ -24,9 +24,11 @@ export type TBTorrent = {
   /** How many are sharing it, where the service says. */
   seeds?: number;
   files: TBFile[] | null;
+  /** Audio files the listener added from this device (src/local-books.ts), not something in the account. */
+  local?: true;
 };
 
-const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|wma)$/i;
+export const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|wma)$/i;
 export const isAudio = (f: TBFile) => AUDIO_EXT.test(f.name) || !!f.mimetype?.startsWith('audio/');
 export const isReady = (t: TBTorrent) => t.download_finished && t.download_present;
 /** Not ready and not going to be: TorBox gave up on it or dropped it. It needs re-adding or removing. */

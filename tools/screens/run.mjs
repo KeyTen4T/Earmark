@@ -83,10 +83,69 @@ const no = (ok, what) => { if (!ok) throw new Error(what); };
 const clock = async (p) => { const m = [...(await p.text()).matchAll(/(?:^|\n)(\d+):(\d\d)(?=\n)/g)].pop(); return m ? +m[1] * 60 + +m[2] : NaN; };
 
 const checks = {
-  'sign-in page': async (p) => {
+  'without an account: the shelves, a book from this device, where to buy': async (p) => {
     await p.go('?nokey');
+    await p.sees(/On this device[\s\S]*Want to listen[\s\S]*Finished/);
+    await p.picture('blank');
+    await p.tap(/^Add audiobooks$/);
+    await p.offers(/^Choose audio files$/);
+    await p.picture('blank-add');
+    await p.tap(/^Choose a folder on this device$/);
+    await p.offers(/^Emma, Jane Austen/);
+    await p.offers(/^The Harbour/);
+    await p.offers(/^On this device, 2 books$/);
+    await p.picture('on-this-device');
+    await p.tap(/^Emma, Jane Austen/);
+    await p.offers(/^Pause$/);
+    const a = await clock(p); await wait(2500); const b = await clock(p);
+    no(b > a, `the clock stood still (${a}, ${b})`);
+    await p.tap(/^Close player$/);
+    await wait(800);
+    await p.offers(/^On this device, 1 book$/);
+    await p.tap(/^Discover$/);
+    no(!(await p.names()).includes('My sources'), 'sources are offered with nowhere to send a book');
+    await p.sees(/The Chart Book/);
+    await p.picture('discover-no-account');
+    await p.run(`[...document.querySelectorAll('[tabindex]')].filter(e=>e.getClientRects().length&&/The Chart Book/.test(e.innerText)).pop().click()`);
+    await p.sees(/Libro\.fm[\s\S]*Downpour[\s\S]*LibriVox/);
+    no(!/Audible|Apple Books|Search my sources|TorBox/.test(await p.text()), 'a place that gives no files is offered');
+    await wait(900);
+    await p.picture('where-to-buy');
+  },
+  'a book from this device is still there after a restart, and can be removed': async (p) => {
+    await p.go('?nokey');
+    await p.tap(/^Add audiobooks$/);
+    await p.tap(/^Choose a folder on this device$/);
+    await p.offers(/^The Harbour/);
+    await p.go('?nokey&again');
+    await p.offers(/^The Harbour/);
+    await p.run('window.confirm = () => true');
+    await p.run(`[...document.querySelectorAll('[aria-label^="The Harbour"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await p.offers(/^Remove from library$/);
+    no(!(await p.names()).some((n) => /TorBox/.test(n)), 'TorBox is offered for a book on this device');
+    await p.tap(/^Remove from library$/);
+    await p.offers(/^On this device, 1 book$/);
+  },
+  'connecting an account': async (p) => {
+    await p.go('?nokey');
+    await p.tap(/^Settings$/);
+    await p.tap(/Connect a debrid service/);
     await p.sees(/YOUR SERVICE/i);
     await p.offers(/^Continue$/);
+    await p.picture('connect');
+    await p.tap(/^Back$/);
+    await p.offers(/Connect a debrid service/);
+  },
+  'with an account everything is as it was, and books from this device join it': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book, Jane Tester/);
+    no(!/On this device/.test(await p.text()), 'an empty shelf shows');
+    if (await p.run('innerWidth') < 700) await p.tap(/^Add a book$/); else await p.tap(/^Add a/);
+    await p.offers(/^Add to TorBox$/);
+    await p.picture('add-with-account');
+    await p.tap(/^Choose a folder on this device$/);
+    await p.offers(/^On this device, 2 books$/);
+    await p.offers(/^The Test Book, Jane Tester/);
   },
   'library and a book’s menu': async (p) => {
     await p.go('');

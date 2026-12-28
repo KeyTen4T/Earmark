@@ -3,6 +3,7 @@ import { View, Text, Animated, useWindowDimensions, findNodeHandle } from 'react
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, pct, bookFont, accentWash, tint } from '../theme';
+import { hasAccount } from '../debrid';
 import { Tap, Cover, Pop, FadeIn, Button, IconButton, IconName, SkipIcon } from './ui';
 import { Scrubber } from './Scrubber';
 import { useChapterSpan } from './BookStrip';
@@ -162,7 +163,7 @@ export function Sidebar({ tab, onChange, onAdd }: { tab: Tab; onChange: (t: Tab)
       </View>
       <View style={{ flex: 1 }} />
       <Button ref={refs[3]} {...links(3)} label="Add a book" icon="add" onPress={onAdd} />
-      <Text style={[T.small, { textAlign: 'center', marginTop: 10 }]}>Paste a magnet or pick a .torrent</Text>
+      <Text style={[T.small, { textAlign: 'center', marginTop: 10 }]}>{hasAccount() ? 'Paste a magnet or pick a .torrent' : 'From a folder on this device'}</Text>
     </View>
   );
 }

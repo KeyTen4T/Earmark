@@ -30,7 +30,7 @@ import {
 import { clearPending, pendingFor, pendingOutcome } from '../readalong/pending';
 import { pendingError, clearPendingError, titleBuildingNow } from '../readalong/background';
 import { serverState } from '../readalong/build-progress';
-import { debridId, debridName } from '../debrid';
+import { debridId, debridName, hasAccount } from '../debrid';
 
 /** Subscribes to the shared build job (in ReadalongSheet.tsx so job.ts stays React-free). */
 const NO_JOB: ReadalongJobState = { status: 'idle' };
@@ -341,6 +341,11 @@ export function ReadalongSheet({ visible, onClose, book, meta, chapters, index, 
         <View style={{ padding: 32, alignItems: 'center', gap: 12 }}>
           <ActivityIndicator color={C.accent} />
           <Text style={T.body}>Checking what can build this…</Text>
+        </View>
+      ) : book.local || !hasAccount() ? (
+        <View style={{ paddingHorizontal: 20 }}>
+          <Notice icon="cloud-offline-outline" title="Not for books on this device yet"
+            body="The read-along builder can only fetch audio from a TorBox account so far." />
         </View>
       ) : debridId() !== 'torbox' ? (
         <View style={{ paddingHorizontal: 20 }}>

@@ -10,7 +10,7 @@ Earmark also imports **`provider.json` search sources** (files with `schemaVersi
 
 | Key | Required | Meaning |
 |---|---|---|
-| `id` | yes | Unique id. Can't reuse a built-in id (`librivox`, `audiobookbay`). |
+| `id` | yes | Unique id. Can't reuse the built-in id `librivox`. |
 | `name` | yes | Shown in the app. |
 | `type` | yes | `"json"` for APIs, `"html"` for web pages read with a regex. |
 | `search.url` | yes | Search URL. Must contain `{query}` (here or in `search.body`). `{page}` and `{page0}` are also available. |

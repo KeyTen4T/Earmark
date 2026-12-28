@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('earmarkDesktop', {
     save: (day, text) => ipcRenderer.invoke('backup:save', day, text),
     remove: (day) => ipcRenderer.invoke('backup:remove', day),
   },
+  // Audiobooks on this computer, from a folder or files the user picks in the system's dialog.
+  local: {
+    pick: (kind) => ipcRenderer.invoke('local:pick', kind),
+    scan: (root) => ipcRenderer.invoke('local:scan', root),
+  },
   // A PNG of part of this window, for saving the year in review.
   capture: (rect) => ipcRenderer.invoke('window:capture', rect),
   // Updating the app in place. `kind` is null where it can't, e.g. when run from source.
