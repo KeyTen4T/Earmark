@@ -12,11 +12,43 @@ There is no public server to sign up for: you run your own. Without one, everyth
 
 ## What it needs
 
-- A computer that is always on, at home or rented, with [Docker](https://docs.docker.com/engine/install/). The server is limited to two processor cores and 3 GB of memory, and needs 1 to 2 GB of free disk space while it works on a book.
+- A computer that is always on, at home or in the cloud, with [Docker](https://docs.docker.com/engine/install/). The server is limited to two processor cores and 3 GB of memory, and needs 1 to 2 GB of free disk space while it works on a book.
 - A **TorBox** account. The server fetches the audiobook from there, so it can't make read-alongs for books that are only on your device, or with another debrid service.
 - An **EPUB server or source** in Earmark, to find the book's text (Settings → Show advanced settings → EPUB servers).
 - An `https://` address, if you want to reach it away from home or send books to a Kindle. On your home network plain `http://` works too.
 - For sync, a GitHub token with only the `gist` scope.
+
+## Recommended: a free Oracle Cloud server
+
+This is how Earmark's own maker runs it: an Ampere (ARM) server at [Oracle Cloud](https://www.oracle.com/cloud/free/), with Docker, [Nginx Proxy Manager](https://nginxproxymanager.com) for `https://`, and a free name from [DuckDNS](https://www.duckdns.org).
+
+Oracle's [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) (looked up in December 2026) are 2 processor cores, 12 GB of memory and 200 GB of disk for Ampere servers, which is enough. Older guides say 4 cores and 24 GB; that is no longer free. Good to know before you start:
+
+- Signing up takes a credit or debit card, to check who you are.
+- "Out of host capacity" means there are no free servers left in your region at that moment. Try again later.
+- Oracle may take back a free server that is idle for a week, and one that only makes read-alongs can count as idle. Read-alongs that are already in your sync stay.
+
+1. Create a server (Compute → Instances) with the shape **VM.Standard.A1.Flex**, at most 2 OCPUs and 12 GB, and Ubuntu or Oracle Linux. Save the SSH key it offers.
+2. In the server's network (its security list), allow incoming TCP ports **80** and **443**, from anywhere. Do the same in the system's own firewall if they stay closed. Open nothing else; port 22 for SSH is already open.
+3. At DuckDNS, make a name and point it at the server's public IP address.
+4. Install Docker on the server. In a folder named `nginx-proxy-manager`, save this as `docker-compose.yml` and run `sudo docker compose up -d`. The folder's name matters: the read-along server looks for that network.
+
+   ```yaml
+   services:
+     app:
+       image: jc21/nginx-proxy-manager:latest
+       restart: unless-stopped
+       ports:
+         - "80:80"
+         - "443:443"
+         - "127.0.0.1:81:81"   # its settings page, not for the internet
+       volumes:
+         - ./data:/data
+         - ./letsencrypt:/etc/letsencrypt
+   ```
+
+5. Reach its settings page through SSH: run `ssh -L 8181:127.0.0.1:81 <user>@<server>` on your computer, open `http://localhost:8181` there, and make your login.
+6. Go on with **Set up** below. The server's own instructions say what to fill in for the proxy, with your DuckDNS name as the domain.
 
 ## Set up
 

@@ -44,7 +44,7 @@ All optional, all off until you set them up in Settings.
 - **AI**, with your own free Gemini or Groq key: ask about the book, get a recap or take a quiz. Answers come only from the part you've heard. Using it sends short parts of the book's text to that service, and most of it needs a read-along.
 - **Backups**: a file every day, in a folder you pick. Your keys are never in it.
 - **Debrid services**: stream the audiobooks in your own TorBox account, and read along with the text. [Set-up](docs/DEBRID.md)
-- **Read-along server** (experimental): run it on an always-on computer of your own, and it matches a TorBox audiobook to its EPUB, so you can follow the text on your phone while you listen. [How it works](docs/READALONG-SERVER.md)
+- **Read-along server** (experimental): run it on an always-on computer of your own (a free Oracle Cloud server will do), and it matches a TorBox audiobook to its EPUB, so you can follow the text on your phone while you listen. [How it works](docs/READALONG-SERVER.md)
 - **Kindle** (experimental): share one place between listening and reading on a jailbroken Kindle. [Set-up](KINDLE.md)
 
 ## Privacy
