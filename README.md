@@ -14,6 +14,8 @@ Get the latest version from the [Releases page](https://github.com/KeyTen4T/Earm
 
 - **Android**: download `Earmark-x.y.z.apk` on the phone and open it. Android asks you to allow installs from your browser the first time.
 - **Linux**: install `earmark-desktop_x.y.z_amd64.deb`, or make `Earmark-x.y.z.AppImage` executable and run it.
+- **Android TV**: the same `.apk`. Books can't be picked from the TV itself yet, so there it needs a [debrid service](docs/DEBRID.md).
+- **Linux phones** (experimental): [which file to take](docs/DEVELOPING.md#linux-desktop).
 
 Then tap **Add audiobooks** and pick a folder. Each folder with audio in it becomes a book. Your files stay where they are and are only read, never moved or deleted. MP3, M4A, M4B, AAC, OGG, Opus, FLAC and WAV play, as long as they have no copy protection.
 

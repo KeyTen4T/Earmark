@@ -11,12 +11,15 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Not released: Local and Purchased badges all over the Library** (28 Dec, branch `claude/project-thread-4uc771`), asked for by the user, who missed them: "Purchased" had no badge, and "Local" was only on Continue listening and the main page's shelves.
+- **Current release: 1.3.63** (28 Dec): the entry below.
+- **1.3.63: Local and Purchased badges all over the Library** (28 Dec, branch `claude/project-thread-4uc771`), asked for by the user, who missed them: "Purchased" had no badge, and "Local" was only on Continue listening and the main page's shelves.
   - `CoverMarks` (`LibraryScreen.tsx`) puts them in the bottom right corner of a cover and the download in the top right, a finished one as only its green icon: where the user wanted them, after trying them side by side, staggered and all at the bottom. "Now playing" went to the top left for it, and a cover without a picture has its title at the top then (`marked`). Rows with a small cover say it in words (`bookMarks`).
   - A book that is both has them one above the other. The app can't mark a book from the device as bought (the mark only guards the account), so that is only prepared for.
   - A finished download shows on the main page's shelves and Continue listening too, asked for by the user after trying the badges. Since the shelves (23 Dec) only an unfinished download was marked there.
   - Checked: unit tests and every screen in headless Chrome, with a check of its own. A browser has no downloads, so the layout was also drawn on sample covers in an Android emulator, and the user looked at each version on their Pixel 7: "looks good". Merged into `main` the same day.
-- **Current release: 1.3.62** (28 Dec): this entry and the four below.
+- **Around 1.3.63: the read-along server and the GitHub page** (28 Dec), asked for by the user.
+  - The server runs `main`'s code of that day: the lock around the sync gist and keys kept out of error messages. It still calls itself 1.2.0. Its 47 tests ran inside the new image first, nothing was building, and the image before it is kept as `before-1.3.63`.
+  - The GitHub description leads with playing your own books, topics were added and the empty wiki switched off. The README says what a TV can't do and where the Linux phone files are explained.
 - **1.3.62: a scan of the whole code** (28 Dec, branch `claude/project-thread-rn61sm`), asked for by the user: several DeepSeek instances read it, each finding was checked against the code, and the user approved those a listener could notice.
   - The player's status listener is made once and kept the key of its first render: `tokenRef`. Without an account nothing asks for a link, and the download queue waits (`accountChanged`).
   - A purchased book's dead copy: `src/debrid` has no storage, so `storage.ts` hands it `mayRemove` (`setRemovalGuard`).

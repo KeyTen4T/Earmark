@@ -4,7 +4,8 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
 
 ## Releases, newest first, with the files they are about
 
-- **Current release: 1.3.62** (versionCode 71): books from the device itself, no account needed, shops in Discover, and AudioBookBay no longer comes with the app
+- **Current release: 1.3.63** (versionCode 72): Local, Purchased and finished downloads are marked wherever the Library shows a book (`CoverMarks` in `src/screens/LibraryScreen.tsx`).
+- 1.3.62: books from the device itself, no account needed, shops in Discover, and AudioBookBay no longer comes with the app
   (`src/local-books.ts`, `src/local-books-source.ts`, `desktop/local-files.js`, `src/where-to-buy.ts`, `src/scrapers/personal.ts`, `tools/build/personal.sh`).
   The Christmas theme (1.3.44) is removed. Every tap and switch ticks, and the seek bar has faint notches (`src/scroll-ticks.ts`).
   Also some fifty fixes from a scan of the whole code (28 Dec in the history): accounts, saved data, sync, imports, read-along builds, ratings.
@@ -63,7 +64,7 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
-- 1.3.62: the code scan's fixes on a real device: the ending page's next book appearing later, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs older code). On the user's Pixel 7 signing out and in during a download, closing the player right after choosing a book and car mode's shared clip button "all work" (28 Dec).
+- 1.3.62: the code scan's fixes on a real device: the ending page's next book appearing later, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs there since 28 Dec, but no two books have finished at once). On the user's Pixel 7 signing out and in during a download, closing the player right after choosing a book and car mode's shared clip button "all work" (28 Dec).
 - 1.3.62: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").
 - 1.3.62: the shop links on a TV (the user's onn has the Downloader app for a browser).
 - 1.3.62: books from the device on a real phone, an SD card or the Flatpak (whose dialog hands out paths of its own), a very large folder on Android, and the desktop's real dialogs.

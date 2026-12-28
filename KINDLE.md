@@ -18,6 +18,8 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 4. Put the token, and nothing else, in a file named `koreader/settings/earmark-token.txt`. (Or type it in KOReader: Tools → Earmark → Add a GitHub token.)
 5. Eject the Kindle, restart KOReader and turn on Wi-Fi.
 
+To update the plugin later, copy the folder over the old one and restart KOReader. The token stays.
+
 ## Use
 
 - Listen for a moment and pause. Then open the book on the Kindle: it finds out by itself which book it is, and goes to your place. KOReader's "Go back" returns to the page you were on.
