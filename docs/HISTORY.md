@@ -12,7 +12,7 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Not released: Local and Purchased badges all over the Library** (28 Dec, branch `claude/project-thread-4uc771`), asked for by the user, who missed them: "Purchased" had no badge, and "Local" was only on Continue listening and the main page's shelves.
-  - `CoverMarks` (`LibraryScreen.tsx`) holds everything along the top of a cover: the download on the left, the badges on the right, below it where they don't fit side by side. Rows with a small cover say it in words (`bookMarks`).
+  - `CoverMarks` (`LibraryScreen.tsx`) stacks them in the bottom right corner of a cover, with the download below, the user's own idea: "Purchased" and "Downloaded" don't fit side by side on a phone, and staggered along the top they looked odd. "Now playing" went to the top left for it, and a cover without a picture has its title at the top then (`marked`). Rows with a small cover say it in words (`bookMarks`).
   - A book that is both has them one above the other. The app can't mark a book from the device as bought (the mark only guards the account), so that is only prepared for.
   - "Downloaded" shows on the main page's shelves and Continue listening too, asked for by the user after trying the badges. Since the shelves (23 Dec) only an unfinished download was marked there.
   - Checked: unit tests and every screen in headless Chrome, with a check of its own. The user saw "Purchased" on their Pixel 7. A browser has no downloads, so the badge beside "Downloaded" was drawn on sample covers in an Android emulator.
