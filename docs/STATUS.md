@@ -63,7 +63,6 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
-- Not released: the green download icon on the main page's shelves and Continue listening, alone and with Purchased, on a real downloaded book.
 - 1.3.62: the code scan's fixes on a real device: the ending page's next book appearing later, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs older code). On the user's Pixel 7 signing out and in during a download, closing the player right after choosing a book and car mode's shared clip button "all work" (28 Dec).
 - 1.3.62: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").
 - 1.3.62: the shop links on a TV (the user's onn has the Downloader app for a browser).
