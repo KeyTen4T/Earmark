@@ -563,6 +563,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           onDisabled={changeDisabled}
           onReadElsewhere={setReadElsewhere}
           onImported={imported}
+          onPlay={openPlayer}
           onSignOut={signOut} />
       </TabPane>
 

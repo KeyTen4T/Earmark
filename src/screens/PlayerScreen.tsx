@@ -36,6 +36,7 @@ import { bookSeries, onSeriesShelf, shareSeriesShelf } from '../series-shelf';
 import type { ReadElsewhere } from '../reading-history';
 import { sameBook } from '../year-review';
 import { ClipsSheet, ReturnBar, useClipButton, useReturnSpot } from '../components/ClipsSheet';
+import { DownloadControls } from '../components/DownloadControls';
 import { storyPlace } from '../story';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
@@ -999,6 +1000,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={p.displayTitle} book>
           <ScrollView style={{ maxHeight: height * 0.65 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Button kind="ghost" icon="bookmarks-outline" label="Clips and notes" onPress={() => { setClipNote(null); setSheet('clips'); }} />
+            <DownloadControls book={p.book} title={p.displayTitle} onDone={() => setSheet(null)} />
             <Button kind="ghost" icon="checkmark-circle-outline" label="Mark as finished" onPress={() => { void markFinished(); }} />
             {aiOn ? <Button kind="ghost" icon="sparkles" label="Ask the book" onPress={() => setSheet('ask')} /> : null}
             <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => setSheet('details')} />

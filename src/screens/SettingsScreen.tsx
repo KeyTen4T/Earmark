@@ -40,6 +40,7 @@ import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
+import { DownloadsSheet } from '../components/DownloadsSheet';
 import { debridName } from '../debrid';
 
 /** A section to show, for a link from another screen. A new object each time, so the same one can be asked for again. */
@@ -47,7 +48,7 @@ import { canAutoBackup, getAutoBackup, onAutoBackup, startAutoBackup, stopAutoBa
 
 export type SettingsJump = { to: 'Sources' | 'Connections' };
 
-function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, bottomPad }: {
+function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators, library, books, meta, readElsewhere, onScrapers, onDisabled, onNarrators, onReadElsewhere, onImported, onSignOut, onPlay, bottomPad }: {
   jump?: SettingsJump | null;
   builtins: ScraperDef[];
   userScrapers: ScraperDef[];
@@ -63,6 +64,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   onReadElsewhere: (list: ReadElsewhere[]) => void;
   onImported: () => void;
   onSignOut: () => void;
+  onPlay: (b: TBTorrent) => void;
   bottomPad: number;
 }) {
   const insets = useSafeAreaInsets();
@@ -110,6 +112,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   useEffect(() => onAutoBackup(setAuto), []);
   const [downloads, setDownloads] = useState<Downloads>(() => getDownloads());
   useEffect(() => subscribeDownloads(setDownloads), []);
+  const [downloadListOpen, setDownloadListOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [known, setKnown] = useState<Release | null>(() => knownUpdate());
   useEffect(() => subscribeUpdate(() => setKnown(knownUpdate())), []);
@@ -411,6 +414,9 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
                   ? `${formatBytes(totalBytesUsed())} of books stored on this device for offline listening.`
                   : 'No books downloaded for offline listening yet.'}
               </Text>
+              {Object.keys(downloads).length > 0 && (
+                <Button kind="ghost" icon="cloud-download-outline" label="Show downloaded books" onPress={() => setDownloadListOpen(true)} />
+              )}
               {usesSharedFolder() && (
                 <View style={{ gap: 4 }}>
                   <Text style={T.small}>New downloads go to Android/media/app.earmark.audiobooks, which a file manager, a computer or another player can open too.</Text>
@@ -423,7 +429,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={T.body}>Download on Wi-Fi only</Text>
-                  <Text style={[T.small, { marginTop: 2 }]}>Away from Wi-Fi, downloads wait. A book’s menu can still start it on mobile data.</Text>
+                  <Text style={[T.small, { marginTop: 2 }]}>Away from Wi-Fi, downloads wait. You can still start one on mobile data from its menu or under Downloads.</Text>
                 </View>
                 <FocusSwitch value={isWifiOnly()} onValueChange={setWifiOnly} accessibilityLabel="Download on Wi-Fi only"
                   trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
@@ -660,6 +666,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       <NarratorsSheet visible={narratorsOpen} onClose={() => setNarratorsOpen(false)} narrators={narrators} onNarrators={onNarrators} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={books} meta={meta} />
       <ImportBackupSheet visible={!!importData} file={importData} busy={backupBusy === 'auto' ? null : backupBusy} onClose={() => setImportData(null)} onMerge={() => applyImport('merge')} onReplace={() => applyImport('replace')} onAdd={addSetup} />
+      {Platform.OS !== 'web' && (
+        <DownloadsSheet visible={downloadListOpen} onClose={() => setDownloadListOpen(false)} books={books}
+          metaOf={(b) => meta[b.hash?.toLowerCase() ?? ''] ?? {}} onPlay={onPlay} />
+      )}
     </View>
   );
 }

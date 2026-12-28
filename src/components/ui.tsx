@@ -3,7 +3,7 @@ import { AccessibilityInfo, Animated, Easing, PanResponder, PixelRatio, Platform
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint, isDarkTheme } from '../theme';
+import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint, isDarkTheme, accentWash, accentOnWash } from '../theme';
 import { smallCover } from '../cover-size';
 import { forgetSeen, isSeen, markSeen } from '../seen-pictures';
 import { touch } from '../touch';
@@ -507,14 +507,14 @@ export function Empty({ icon, title, body, action }: { icon: IconName; title: st
   );
 }
 
-type ToastMessage = { text: string; kind: 'ok' | 'err'; onPress?: () => void };
+type ToastMessage = { text: string; kind: 'ok' | 'err'; onPress?: () => void; action?: string };
 type ToastSetter = (m: ToastMessage | null) => void;
 /** Mounted hosts, newest last. The player and every Sheet are Modals drawn above the app's own host, so each
  * mounts a host of its own; while it is open that one shows the toasts. When it closes, the one below takes
  * over, along with a message still on screen (most are sent just as their sheet closes). */
 const toastSetters: ToastSetter[] = [];
-export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void) =>
-  toastSetters[toastSetters.length - 1]?.({ text, kind, onPress });
+export const toast = (text: string, kind: 'ok' | 'err' = 'ok', onPress?: () => void, action?: string) =>
+  toastSetters[toastSetters.length - 1]?.({ text, kind, onPress, action });
 
 /** For a change the user made that could not be stored. */
 export const saveFailed = () => toast('Couldn’t save that change', 'err');
@@ -545,7 +545,7 @@ export function ToastHost() {
       y.setValue(0);
       const next = Animated.sequence([
         Animated.spring(y, { toValue: 1, useNativeDriver: true }),
-        Animated.delay(m?.onPress ? 5500 : 2600),
+        Animated.delay(m?.action ? 7000 : m?.onPress ? 5500 : 2600),
         Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: true }),
       ]);
       seq.current = next;
@@ -583,11 +583,19 @@ export function ToastHost() {
     setMsg(null);
   };
   return (
-    <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} accessibilityRole={Platform.OS === 'web' ? 'alert' : undefined} style={{
+    <Animated.View pointerEvents={msg.action || onPress ? 'box-none' : 'none'} accessibilityRole={Platform.OS === 'web' ? 'alert' : undefined} style={{
       position: 'absolute', left: 0, right: 0, top: insets.top + 8, zIndex: 100, paddingHorizontal: 16, alignItems: 'center',
       opacity: y, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] }) }],
     }}>
-      {onPress ? (
+      {msg.action ? (
+        <View style={[cardStyle, { width: '100%', maxWidth: 520 }]}>
+          {content}
+          <Tap onPress={() => { dismiss(); onPress?.(); }} accessibilityLabel={msg.action} haptic
+            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: R.pill, backgroundColor: accentWash(0.14) }}>
+            <Text style={{ color: accentOnWash(), fontWeight: '700', fontSize: 13 }}>{msg.action}</Text>
+          </Tap>
+        </View>
+      ) : onPress ? (
         <View style={{ width: '100%', maxWidth: 520 }}>
           <Tap onPress={() => { dismiss(); onPress(); }} scaleTo={0.98} style={cardStyle} accessibilityLabel={msg.text}>
             {content}

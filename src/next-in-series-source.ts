@@ -10,6 +10,7 @@ import { isReady, type TBTorrent } from './torbox';
 import { getDownloads, queueBook, waitsForWifi } from './downloads';
 import { bookKey, isComplete } from './downloads/state';
 import { toast } from './components/ui';
+import { goMobile } from './components/DownloadControls';
 import { listBooks } from './debrid';
 
 const TIMEOUT_MS = 8_000;
@@ -81,9 +82,11 @@ export async function readyNextInSeries(book: TBTorrent, index: number, count: n
     await noteSeriesReadied(next.hash);
     attempts.answered(book.id);
     const title = displayTitle(next.name, meta);
-    toast(waitsForWifi(getDownloads()[bookKey(next.hash)])
-      ? `${title}, next in the series, will download on Wi-Fi`
-      : `Downloading ${title}, next in the series`);
+    if (waitsForWifi(getDownloads()[bookKey(next.hash)])) {
+      toast(`${title}, next in the series, will download on Wi-Fi`, 'ok', () => goMobile(next.hash), 'Use mobile data');
+    } else {
+      toast(`Downloading ${title}, next in the series`);
+    }
   } catch (e: any) {
     // Not enough space, most likely; the user can start it by hand.
     if (/space/i.test(e?.message ?? '')) {

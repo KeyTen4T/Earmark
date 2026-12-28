@@ -21,6 +21,8 @@ import './jump.test.ts';
 import './story.test.ts';
 import './book-math.test.ts';
 import './downloads.test.ts';
+import './download-rows.test.ts';
+import './ready-watch.test.ts';
 // Position extrapolation for the read-along highlight is pure.
 import './position.test.ts';
 // Background visibility: when a status update may reach React and when a progress bar animates.

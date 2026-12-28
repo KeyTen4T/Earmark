@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { ShelfScroll } from '../components/ShelfScroll';
-import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
@@ -29,9 +29,11 @@ import type { ShelfBook } from '../quiz-source';
 import { chapterLabel, displayAuthor, displayTitle, isBareHash, magnetDisplayName, parsedDetails } from '../book-name';
 import { useLayout, isTV } from '../layout';
 import { torrentToMagnet } from '../scrapers/bencode';
-import { getDownloads, subscribeDownloads, queueBook, pauseDownload, resumeDownload, removeDownload, downloadAnyway, waitsForWifi } from '../downloads';
+import { getDownloads, subscribeDownloads, removeDownload } from '../downloads';
 import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
-import { progressFraction, isComplete, type DownloadBook, type Downloads } from '../downloads/state';
+import { isComplete, type DownloadBook, type Downloads } from '../downloads/state';
+import { DownloadControls, downloadStatus } from '../components/DownloadControls';
+import { DownloadsSheet } from '../components/DownloadsSheet';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
 import { syncRating, syncFinished, getLink } from '../hardcover';
@@ -156,6 +158,7 @@ function LibraryScreenView(props: {
   const [moreOpen, setMoreOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [clipsOpen, setClipsOpen] = useState(false);
+  const [downloadListOpen, setDownloadListOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState<number | null>(null);
   // Books being removed. TorBox can keep listing one for a few seconds after confirming the delete.
   const [removing, setRemoving] = useState<number[]>([]);
@@ -468,10 +471,6 @@ function LibraryScreenView(props: {
   const tile = isTV ? coverTarget : fits ? Math.floor((avail - 40 - gap * (shelfCols - 1)) / shelfCols) : Math.round((contentWidth - 20 - gap * 2) / 2.55);
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night listening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-
-  // The book whose options sheet is open, and its download state / on-disk size.
-  const menuDl = menu ? downloads[menu.hash?.toLowerCase() ?? ''] : undefined;
-  const menuBytes = menu ? chapterList(menu).reduce((n, f) => n + f.size, 0) : 0;
 
   // The per-book numbers, computed once per change of the underlying data rather than per render, so
   // an unrelated state change (a sheet opening, say) does not redo this work. Unchanged books keep
@@ -835,6 +834,7 @@ function LibraryScreenView(props: {
         <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
           <StatsButton onPress={() => { setMoreOpen(false); setStatsOpen(true); }} />
           <Button kind="ghost" icon="bookmarks-outline" label="Clips" onPress={() => { setMoreOpen(false); setClipsOpen(true); }} />
+          {Platform.OS !== 'web' && <Button kind="ghost" icon="cloud-download-outline" label="Downloads" onPress={() => { setMoreOpen(false); setDownloadListOpen(true); }} />}
           {reviewSeason(Date.now()) ? <Button kind="ghost" icon="sparkles" label={`Your ${reviewYear(Date.now())} in review`} onPress={() => { setMoreOpen(false); setYearOpen(reviewYear(Date.now())); }} /> : null}
           {hiddenBooks.length ? <Button kind="ghost" icon="eye-off-outline" label={`Hidden books · ${hiddenBooks.length}`} onPress={() => { setMoreOpen(false); goTo('hidden'); }} /> : null}
           {/* There is no pulling down to refresh with a mouse. */}
@@ -883,34 +883,12 @@ function LibraryScreenView(props: {
                   onPress={() => void finishFromMenu(menu)} />
               )
             )}
-            {Platform.OS !== 'web' && (menuDl ? (
-              <>
-                {waitsForWifi(menuDl) && (
-                  <Button kind="ghost" icon="cellular-outline" label="Download now, on mobile data"
-                    onPress={() => { const b = menu; setMenu(null); downloadAnyway(b.hash); toast('Download started'); }} />
-                )}
-                {(menuDl.status === 'downloading' || menuDl.status === 'queued') && (
-                  <Button kind="ghost" icon="pause-outline" label="Pause download"
-                    onPress={() => { const b = menu; setMenu(null); pauseDownload(b.hash); toast('Download paused'); }} />
-                )}
-                {(menuDl.status === 'paused' || menuDl.status === 'failed') && (
-                  <Button kind="ghost" icon="cloud-download-outline" label="Resume download"
-                    onPress={() => { const b = menu; setMenu(null); resumeDownload(b.hash); toast(startedText(b.hash, 'Resuming download')); }} />
-                )}
-                {menuDl.status === 'failed' && menuDl.error ? (
-                  <Text style={[T.small, { color: C.danger, paddingHorizontal: 4 }]}>{menuDl.error}</Text>
-                ) : null}
-                {!isTV && canSaveFiles(menu.hash) && (
-                  <Button kind="ghost" icon="folder-open-outline" label="Save files to a folder"
-                    onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
-                )}
-                <Button kind="danger" icon="trash-outline" label="Remove download"
-                  onPress={async () => { const b = menu; if (!(await confirmAction('Remove download?', `“${titleOf(b)}” is deleted from this device. You can still stream it, or download it again.`, 'Remove'))) return; setMenu(null); void removeDownload(b.hash).then(() => toast('Download removed')).catch((e: any) => toast(e?.message ?? 'Could not remove', 'err')); }} />
-              </>
-            ) : isReady(menu) && (
-              <Button kind="ghost" icon="cloud-download-outline" label={`Download · ${formatBytes(menuBytes)}`}
-                onPress={() => { const b = menu; setMenu(null); void queueBook(b).then(() => toast(startedText(b.hash, 'Download started'))).catch((e: any) => toast(e?.message ?? 'Could not download', 'err')); }} />
-            ))}
+            <DownloadControls book={menu} title={titleOf(menu)} onDone={() => setMenu(null)}>
+              {!isTV && canSaveFiles(menu.hash) && (
+                <Button kind="ghost" icon="folder-open-outline" label="Save files to a folder"
+                  onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
+              )}
+            </DownloadControls>
             <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
             {isHidden(menu) ? (
               <Button kind="ghost" icon="eye-outline" label="Move back to library"
@@ -963,6 +941,7 @@ function LibraryScreenView(props: {
       <Lingering>{quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}</Lingering>
       <Lingering>{yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}</Lingering>
       <ClipsSheet visible={clipsOpen} onClose={() => setClipsOpen(false)} books={props.books} metaOf={m} onPlay={onOpen} />
+      {Platform.OS !== 'web' && <DownloadsSheet visible={downloadListOpen} onClose={() => setDownloadListOpen(false)} books={props.books} metaOf={m} onPlay={onOpen} />}
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
   );
@@ -1142,23 +1121,13 @@ function AddMagnetSheet({ visible, onClose, token, onAdded, onMeta }: { visible:
   );
 }
 
-/** What to say after a download was asked for: it may have to wait. */
-const startedText = (hash: string | undefined, started: string) =>
-  waitsForWifi(getDownloads()[hash?.toLowerCase() ?? '']) ? 'Will download on Wi-Fi' : started;
-
 /** A small, non-layout-affecting badge on a cover: progress while downloading, a tick when done. */
 function DownloadMark({ rec }: { rec: DownloadBook }) {
-  const complete = isComplete(rec);
-  const failed = rec.status === 'failed';
-  const label = complete ? 'Downloaded' : failed ? 'Failed' : waitsForWifi(rec) ? 'Waiting for Wi-Fi' : rec.status === 'queued' ? 'Queued'
-    : rec.status === 'paused' ? 'Paused' : `${Math.round(progressFraction(rec) * 100)}%`;
-  const color = complete ? C.good : failed ? C.danger : C.text;
-  const icon: IconName = complete ? 'arrow-down-circle' : failed ? 'alert-circle'
-    : waitsForWifi(rec) ? 'wifi-outline' : rec.status === 'queued' ? 'time-outline' : rec.status === 'paused' ? 'pause-outline' : 'arrow-down-circle';
+  const { text, icon, color } = downloadStatus(rec);
   return (
     <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
       <Ionicons name={icon} size={12} color={color} />
-      <Text style={{ color, fontSize: 11, fontWeight: '700' }}>{label}</Text>
+      <Text style={{ color, fontSize: 11, fontWeight: '700' }}>{text}</Text>
     </View>
   );
 }

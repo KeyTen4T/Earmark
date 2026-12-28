@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   adopt, backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, filesToMove, get, hold,
-  isComplete, markForRedownload, MAX_FILE_ATTEMPTS, mayDownload, nextQueued, pause, placeFile, progressFraction, reconcileAfterRestart,
-  remainingBytes, remove, resume, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, upsert, usedBytes, verifyFiles,
-  type Downloads,
+  isComplete, keepBytes, markForRedownload, MAX_FILE_ATTEMPTS, GAIN_BYTES, mayDownload, nextQueued, pause, placeFile, progressFraction, reconcileAfterRestart,
+  remainingBytes, remove, resume, resumeAt, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, upsert, usedBytes, verifyFiles,
+  waitsFor, wanted,
+  type DownloadBook, type Downloads,
 } from '../src/downloads/state';
 
 const files = (...sizes: number[]) => sizes.map((size, i) => ({ id: i + 1, name: `${i + 1}.mp3`, size }));
@@ -257,4 +258,148 @@ test('downloads: only finished files still in the app’s own storage are moved,
   b = placeFile(b, 3, '3.mp3');
   assert.deepEqual(filesToMove({ h: b }), [{ hash: 'h', id: 2, size: 100 }, { hash: 'h', id: 1, size: 300 }]);
   assert.equal(verifyFiles(b, { 1: 300, 2: 100, 3: 200 }).files[2].saved, '3.mp3'); // a check of the disk keeps the place
+});
+
+// ---- kept bytes and resume points ----
+
+test('downloads: kept bytes go on at the smaller of kept and what is on disk', () => {
+  const f = { id: 1, name: '1.mp3', size: 1000, status: 'downloading' as const, received: 0, attempts: 0, kept: 400 };
+  assert.equal(resumeAt(f, 700), 400);
+  assert.equal(resumeAt(f, 250), 250);
+  assert.equal(resumeAt(f, null), 0); // nothing on disk
+  assert.equal(resumeAt(f, 0), 0);
+  assert.equal(resumeAt({ ...f, kept: 1200 }, 2000), 0); // kept larger than the file
+  assert.equal(resumeAt({ ...f, kept: undefined }, 500), 0);
+});
+
+test('downloads: keepBytes leaves a finished file alone', () => {
+  const b = settleFile(createBook({ id: 1, hash: 'h', name: 'B', files: files(100) }), 1, 100);
+  const kept = keepBytes(b, 1, 50);
+  assert.equal(kept.files[0].status, 'done');
+  assert.equal(kept.files[0].kept, undefined);
+  assert.equal(kept.files[0].received, 100);
+});
+
+test('downloads: pause, hold, resume and restart keep kept bytes and show them as received', () => {
+  const partial = () => {
+    let b = start(createBook({ id: 1, hash: 'h', name: 'B', files: files(100, 100) }));
+    b = beginFile(b, 1);
+    return keepBytes(b, 1, 40);
+  };
+  const check = (b: DownloadBook) => {
+    assert.equal(b.files[0].kept, 40);
+    assert.equal(b.files[0].received, 40);
+  };
+  check(pause(partial()));
+  check(hold(partial()));
+  check(resume(partial()));
+  const { downloads } = reconcileAfterRestart({ h: partial() });
+  check(get(downloads, 'h')!);
+});
+
+test('downloads: remainingBytes subtracts kept bytes', () => {
+  let b = createBook({ id: 1, hash: 'h', name: 'B', files: files(100, 200, 300) });
+  b = keepBytes(b, 1, 40);
+  b = keepBytes(b, 2, 200);
+  assert.equal(remainingBytes(b), 60 + 0 + 300);
+  b = settleFile(b, 3, 300);
+  assert.equal(remainingBytes(b), 60);
+  const over = keepBytes(createBook({ id: 2, hash: 'o', name: 'O', files: files(100) }), 1, 150);
+  assert.equal(remainingBytes(over), 0);
+});
+
+test('downloads: a finished file, a size mismatch and markForRedownload drop kept bytes', () => {
+  let b = start(createBook({ id: 1, hash: 'h', name: 'B', files: files(100) }));
+  b = beginFile(b, 1);
+  b = keepBytes(b, 1, 40);
+  const done = settleFile(b, 1, 100);
+  assert.equal(done.files[0].status, 'done');
+  assert.equal(done.files[0].kept, undefined);
+  assert.equal(done.files[0].received, 100);
+  const bad = settleFile(b, 1, 50);
+  assert.equal(bad.files[0].status, 'pending');
+  assert.equal(bad.files[0].kept, undefined);
+  const redo = markForRedownload(b, 1);
+  assert.equal(redo.files[0].status, 'pending');
+  assert.equal(redo.files[0].kept, undefined);
+  assert.equal(redo.files[0].received, 0);
+});
+
+// ---- retry counts ----
+
+test('downloads: an attempt that gained ground starts the failure count over', () => {
+  let b = start(createBook({ id: 1, hash: 'h', name: 'B', files: files(1000) }));
+  b = beginFile(b, 1);
+  for (let i = 0; i < MAX_FILE_ATTEMPTS + 3; i++) {
+    b = failFile(b, 1, 'flaky', undefined, GAIN_BYTES);
+    assert.equal(b.status, 'downloading');
+    assert.equal(b.files[0].attempts, 1);
+  }
+  // Just under GAIN_BYTES is no progress, so it still fails after MAX_FILE_ATTEMPTS in all.
+  b = failFile(b, 1, 'tiny', undefined, GAIN_BYTES - 1);
+  assert.equal(b.files[0].attempts, 2);
+  b = failFile(b, 1, 'tiny', undefined, GAIN_BYTES - 1);
+  assert.equal(b.status, 'failed');
+  assert.equal(b.files[0].attempts, MAX_FILE_ATTEMPTS);
+
+  let c = start(createBook({ id: 2, hash: 'z', name: 'Z', files: files(1000) }));
+  c = beginFile(c, 1);
+  for (let i = 1; i < MAX_FILE_ATTEMPTS; i++) {
+    c = failFile(c, 1, 'boom');
+    assert.equal(c.status, 'downloading');
+  }
+  c = failFile(c, 1, 'boom');
+  assert.equal(c.status, 'failed');
+  assert.equal(c.files[0].attempts, MAX_FILE_ATTEMPTS);
+});
+
+// ---- waiting and what Android should do ----
+
+test('downloads: hold keeps anyNetwork, pause drops it', () => {
+  const b = { ...start(createBook({ id: 1, hash: 'a', name: 'a', files: files(100) })), anyNetwork: true };
+  const held = hold(b);
+  assert.equal(held.status, 'queued');
+  assert.equal(held.anyNetwork, true);
+  const paused = pause(b);
+  assert.equal(paused.status, 'paused');
+  assert.equal(paused.anyNetwork, undefined);
+  assert.equal(hold({ ...b, anyNetwork: undefined }).anyNetwork, undefined);
+});
+
+test('downloads: waitsFor says why a queued book is waiting', () => {
+  const q = createBook({ id: 1, hash: 'a', name: 'a', files: files(100) });
+  const wifiOnly = { wifiOnly: true, wifi: false, online: true };
+  assert.equal(waitsFor(q, wifiOnly), 'wifi');
+  assert.equal(waitsFor({ ...q, anyNetwork: true }, wifiOnly), null);
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: false, online: false }), 'wifi'); // Wi-Fi comes first
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: true, online: false }), 'connection');
+  assert.equal(waitsFor(q, { wifiOnly: false, wifi: false, online: false }), 'connection');
+  assert.equal(waitsFor({ ...q, anyNetwork: true }, { wifiOnly: false, wifi: false, online: false }), 'connection');
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: true, online: true }), null);
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: false, online: null }), 'wifi');
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: true, online: null }), null); // unknown online is not offline
+  assert.equal(waitsFor(q, { wifiOnly: true, wifi: null, online: null }), null);
+  for (const status of ['downloading', 'paused', 'failed', 'complete'] as const) {
+    assert.equal(waitsFor({ ...q, status }, { wifiOnly: true, wifi: false, online: false }), null, status);
+  }
+  assert.equal(waitsFor(undefined, wifiOnly), null);
+});
+
+test('downloads: wanted says run, wait or none, and whether any network will do', () => {
+  const q = createBook({ id: 1, hash: 'a', name: 'a', files: files(100) });
+  const mobile = { ...q, anyNetwork: true };
+  assert.deepEqual(wanted({}, { wifiOnly: true, wifi: false, online: true }), { need: 'none', any: false });
+  assert.deepEqual(wanted({}, { wifiOnly: false, wifi: false, online: true }), { need: 'none', any: false });
+  assert.deepEqual(wanted({ a: q }, { wifiOnly: true, wifi: false, online: true }), { need: 'wait', any: false });
+  assert.deepEqual(wanted({ a: q }, { wifiOnly: true, wifi: true, online: true }), { need: 'run', any: false });
+  assert.deepEqual(wanted({ a: mobile }, { wifiOnly: true, wifi: false, online: true }), { need: 'run', any: true });
+  assert.deepEqual(wanted({ a: q }, { wifiOnly: false, wifi: false, online: true }), { need: 'run', any: true });
+  // Offline stops even a book that may use mobile data.
+  assert.equal(wanted({ a: mobile }, { wifiOnly: false, wifi: false, online: false }).need, 'wait');
+  assert.equal(wanted({ a: q }, { wifiOnly: false, wifi: false, online: false }).need, 'wait');
+  // Unknown online holds nothing back.
+  assert.equal(wanted({ a: q }, { wifiOnly: false, wifi: null, online: null }).need, 'run');
+  assert.equal(wanted({ a: q }, { wifiOnly: true, wifi: null, online: null }).need, 'run');
+  // A book already downloading asks to keep going.
+  assert.equal(wanted({ a: { ...q, status: 'downloading' } }, { wifiOnly: false, wifi: null, online: null }).need, 'run');
 });
