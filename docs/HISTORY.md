@@ -11,6 +11,9 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: the Kindle no longer jumps back when Earmark starts playing** (28 Dec, branch `claude/project-thread-r6zpx8`), approved by the user.
+  - Playback starts from this device's place while a sync still looks for a newer one, and that old place was already sent to the reader, which followed it for some seconds. `tellReader` now waits while the place is unsure (`checking`, `isOwn`); a pause still goes through.
+  - Found by GitHub's screen check after 1.3.63 (it failed twice). On two processor cores it failed 4 of 12 times before and 0 of 24 after. Not tried on the real Kindle.
 - **Current release: 1.3.63** (28 Dec): the entry below.
 - **1.3.63: Local and Purchased badges all over the Library** (28 Dec, branch `claude/project-thread-4uc771`), asked for by the user, who missed them: "Purchased" had no badge, and "Local" was only on Continue listening and the main page's shelves.
   - `CoverMarks` (`LibraryScreen.tsx`) puts them in the bottom right corner of a cover and the download in the top right, a finished one as only its green icon: where the user wanted them, after trying them side by side, staggered and all at the bottom. "Now playing" went to the top left for it, and a cover without a picture has its title at the top then (`marked`). Rows with a small cover say it in words (`bookMarks`).

@@ -349,6 +349,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
   function tellReader() {
     const c = st.current, file = c.chapters[c.index];
     if (!c.book || !file || c.loading || pending.current || jsSeek.current || recovering.current) return;
+    // Nor while another device, often the reader itself, may turn out to be further on: it would jump back to this place first.
+    if (c.playing && checking.current && !isOwn(checking.current, movedAt.current, heard.current)) return;
     follow({ hash: c.book.hash.toLowerCase(), fileId: file.id, position: c.position, seekBase: c.seekBase, rate: c.rate, playing: c.playing });
   }
 
