@@ -460,16 +460,17 @@ end)
 clock, settings.earmark_follow = 0, nil
 fakes["ui/uimanager"].scheduleIn = function(_, s, f) if s < 20 then scheduled[#scheduled + 1] = f end end
 local home = TMP .. "/earmark-test-home"
+local refreshed = 0
+package.preload["apps/filemanager/filemanager"] = function() return { instance = { onRefresh = function() refreshed = refreshed + 1 end } } end
 os.execute_real("rm -rf '" .. home .. "'")
 settings.home_dir = home
-local opened
 local function waiting(over)
     local book = { id = "p1", title = "A/B: The Book?", author = "Jane", url = "https://home.example/readalong/v1/pickups/p1", code = "c0de", size = 5, expires = (NOW + 1000) * 1000 }
     for k, v in pairs(over or {}) do book[k] = v end
     files["earmark-books.json"] = { content = json.encode({ v = 1, books = { hash = book } }) }
 end
 local function among_files()
-    shown, opened, scheduled = {}, nil, {}
+    shown, scheduled = {}, {}
     local real = os.time
     os.time = function(...) return ... and real(...) or real() + 100 * #calls end -- longer than a minute since the last look
     local plugin = Earmark:new{ ui = { menu = { registerToMainMenu = function() end } } }
@@ -477,9 +478,8 @@ local function among_files()
     os.time = real
     return plugin
 end
-package.preload["apps/reader/readerui"] = function() return { showReader = function(_, path) opened = path end } end
 local function content(path) local f = io.open(path, "rb"); if not f then return nil end; local s = f:read("*a"); f:close(); return s end
-local PATH = home .. "/Earmark/A B The Book - Jane.epub"
+local PATH = home .. "/A B The Book - Jane.epub"
 
 test("names a file so that a Kindle's disk takes it", function()
     assert(core.file_name("A/B: C?", nil) == "A B C" and core.file_name("...", "") == "Book" and core.file_name("../x", nil) == "x")
@@ -487,81 +487,82 @@ test("names a file so that a Kindle's disk takes it", function()
     assert(#long == 120 and long == ("é"):rep(60))
     assert(#core.file_name("a" .. ("é"):rep(100), nil) == 119)
 end)
-test("a book that breaks off is thrown away, and stays on the server to be tried again", function()
-    waiting(); server.sends = "12"
-    local p = among_files()
-    assert(last().kind == "ask" and last().text:find("The Book"))
-    last().ok_callback()
-    assert(last().kind == "say" and not opened and not server.told and not content(PATH) and not content(PATH .. ".part"))
-    among_files(); assert(#shown == 0, "offered once by itself")
-    server.sends = "12345"
-    p:lookForBooks(true); last().ok_callback()
-    assert(opened == PATH and content(PATH) == "12345" and server.told == 1, tostring(opened))
+local function drain() while #scheduled > 0 do table.remove(scheduled, 1)() end end
+local function by_hand(p) p:lookForBooks(true); drain() end
+test("a sent book is put with the others without a question, and the server is told", function()
+    waiting(); server.sends = "12345"
+    among_files()
+    assert(#shown == 1 and last().kind == "note" and last().text:find("The Book"))
+    assert(content(PATH) == "12345" and server.told == 1 and refreshed == 1 and not content(PATH .. ".part"))
 end)
-test("a book that was collected is not offered again, and the token stays with GitHub", function()
+test("a book that was collected is not fetched again, and the token stays with GitHub", function()
     local n = server.asked
     local p = among_files(); assert(#shown == 0)
-    p:lookForBooks(true); assert(last().kind == "say" and server.asked == n)
+    by_hand(p); assert(last().kind == "say" and last().text:find("No books") and server.asked == n)
 end)
 test("the same book sent again is not downloaded twice, another version gets a name of its own", function()
     local n = server.asked
-    settings.earmark_got = nil
-    among_files():lookForBooks(true); last().ok_callback()
-    assert(opened == PATH and server.asked == n and server.told == 2)
-    settings.earmark_got = nil; waiting({ size = 6 }); server.sends = "123456"
-    among_files():lookForBooks(true); last().ok_callback()
-    assert(opened == home .. "/Earmark/A B The Book - Jane (2).epub" and content(PATH) == "12345")
+    settings.earmark_got = nil; among_files(); assert(server.asked == n and server.told == 2)
+    settings.earmark_got = nil; waiting({ size = 6 }); server.sends = "123456"; among_files()
+    assert(content(home .. "/A B The Book - Jane (2).epub") == "123456" and content(PATH) == "12345")
 end)
 test("a book the server no longer has is said once", function()
     settings.earmark_got = nil; waiting({ size = 7 }); server.status = 404
-    local p = among_files(); p:lookForBooks(true); last().ok_callback()
-    assert(last().kind == "say" and last().text:find("no longer") and not opened)
-    p:lookForBooks(true); assert(last().kind == "say")
-    server.status = nil
+    local p = among_files(); assert(#shown == 1 and last().text:find("no longer"))
+    by_hand(p); assert(last().text:find("No books")); server.status = nil
 end)
 test("ignores one that has expired or isn't on https", function()
     for _, over in ipairs({ { expires = (NOW - 10) * 1000 }, { url = "http://home.example/readalong/v1/pickups/p1" }, { size = "x" } }) do
         settings.earmark_got = nil; waiting(over)
-        among_files():lookForBooks(true); assert(last().kind == "say")
+        by_hand(among_files()); assert(last().text:find("No books"))
     end
 end)
-test("opening another book offers it too, but never while leaving", function()
-    settings.earmark_got = nil; kept = {}; told(1, 1, 1000); waiting({ id = "p2" })
-    local b = open(P(2, 1)); assert(last().kind == "ask" and last().ok_text == "Download and open")
-    waiting({ id = "p3" }); shown = {}
-    b.turn(P(3, 3)); b.plugin:onCloseDocument(); assert(#shown == 0)
+test("opening another book fetches it too, but never leaving one", function()
+    settings.earmark_got = nil; kept = {}; told(1, 1, 1000); waiting({ id = "p2", title = "Second" }); server.sends = "12345"
+    local b = open(P(2, 1)); assert(last().kind == "note" and content(home .. "/Second - Jane.epub"))
+    waiting({ id = "p3", title = "Third" }); shown = {}
+    b.turn(P(3, 3)); b.plugin:onCloseDocument(); assert(#shown == 0 and not content(home .. "/Third - Jane.epub"))
 end)
 --- KOReader open among its files, with time passing.
 local function idle()
-    clock, later, shown, opened, settings.earmark_got, settings.earmark_gist = 1, {}, {}, nil, nil, "g1"
+    clock, later, shown, settings.earmark_got, settings.earmark_gist = 1, {}, {}, nil, "g1"
     UI.scheduleIn = function(_, s, f) later[#later + 1] = { at = clock + s, f = f } end
     files["earmark-books.json"] = nil
     local plugin = Earmark:new{ ui = { menu = { registerToMainMenu = function() end } } }
     pass(65); assert(#shown == 0)
     return plugin
 end
-test("a book sent while KOReader is open is offered by itself, once", function()
-    local p = idle(); waiting({ id = "w1", size = 7 }); server.sends = "1234567"
-    local n = #calls; pass(65); assert(#shown == 1 and last().kind == "ask" and #calls == n + 1, "asks once a minute")
+test("books sent while KOReader is open arrive by themselves", function()
+    local p = idle(); waiting({ id = "w1", title = "W1" })
+    local n = #calls; pass(65); assert(#shown == 1 and content(home .. "/W1 - Jane.epub") and #calls == n + 2, "asked once a minute, and told the server")
     pass(300); assert(#shown == 1)
-    waiting({ id = "w2", size = 7 }); pass(65); assert(#shown == 2, "another one is")
-    last().ok_callback(); assert(opened and content(opened) == "1234567")
+    local book = { title = "W2", author = "Jane", url = "https://home.example/readalong/v1/pickups/p1", code = "c0de", size = 5, expires = (NOW + 1000) * 1000 }
+    local other = {}; for k, v in pairs(book) do other[k] = v end
+    book.id, other.id, other.title = "w2", "w3", "W3"
+    files["earmark-books.json"] = { content = json.encode({ v = 1, books = { a = book, b = other } }) }
+    pass(65); assert(#shown == 3 and content(home .. "/W2 - Jane.epub") and content(home .. "/W3 - Jane.epub"), "both")
+    p:onCloseWidget()
+end)
+test("one that breaks off is thrown away and tried three times, then only by hand", function()
+    local p = idle(); waiting({ id = "w4", title = "W4" }); server.sends = "12"; local n, t = server.asked, server.told
+    pass(65); assert(server.asked == n + 1 and #shown == 0 and not content(home .. "/W4 - Jane.epub") and not content(home .. "/W4 - Jane.epub.part"))
+    pass(600); assert(server.asked == n + 3 and #shown == 1 and last().text:find("didn’t arrive") and server.told == t)
+    server.sends = "12345"; p:lookForBooks(true); pass(5)
+    assert(content(home .. "/W4 - Jane.epub") == "12345" and server.told == t + 1)
     p:onCloseWidget()
 end)
 test("nothing is asked while asleep, offline or closed, and it goes on after", function()
-    local p = idle(); waiting({ id = "w3" })
+    local p = idle(); waiting({ id = "w5", title = "W5" })
     p:onSuspend(); local n = #calls; pass(100); assert(#calls == n and #shown == 0)
     online = false; p:onResume(); pass(100); assert(#calls == n)
     online = true; answer = 500; pass(65); assert(#shown == 0 and #calls > n); answer = nil
     pass(65); assert(#shown == 1)
-    p:onCloseWidget(); n = #calls; p:onResume(); pass(100); assert(#calls <= n + 1 and #later == 0, "gone for good")
+    p:onCloseWidget(); pass(5); n = #calls; p:onResume(); pass(100); assert(#calls == n and #later == 0, "gone for good")
 end)
-test("with a book open it is offered too, but not while following", function()
+test("with a book open it arrives too, within five minutes", function()
     clock = 1; files["earmark-books.json"] = nil; settings.earmark_got = nil; playing(2, 8, 5)
-    local b = follow(P(2, 1)); pass(4); assert(b.plugin.follow:playing()); shown = {}
-    local busy = true; b.plugin.follow.playing = function() return busy end
-    waiting({ id = "w4" }); pass(610); assert(#shown == 0)
-    busy = false; pass(305); assert(#shown == 1 and last().kind == "ask")
+    local b = follow(P(2, 1)); pass(4); shown = {}
+    waiting({ id = "w6", title = "W6" }); pass(305); assert(last().kind == "note" and content(home .. "/W6 - Jane.epub"))
     b.plugin:onCloseDocument(); b.plugin:onCloseWidget()
 end)
 settings.earmark_follow = nil

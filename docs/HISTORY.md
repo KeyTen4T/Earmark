@@ -20,7 +20,8 @@ in the private `KeyTen4T/Earmark-private`.
   - Checked: `test_pickup.py` against a made-up TorBox, the plugin in LuaJIT, the app in headless Chrome. Nothing on real devices or the live server.
   - Later that day on the live server, a Pixel 7 and a real Kindle: the book arrived and the server deleted its copy, but it was not offered by itself, as KOReader was already open and only looked when starting, waking,
     connecting, or opening a book. `earmark_watch.lua` now asks once a minute among the files and every five minutes in a book, beside KOReader like following does. The user wants the battery spared: never turn Wi-Fi on or
-    keep the Kindle awake for it, and nothing is asked asleep or while following. Checked in LuaJIT only.
+    keep the Kindle awake for it, and nothing is asked asleep.
+  - Then, at the user's wish, no question any more and no folder of its own: it downloads by itself into KOReader's home folder, in a process beside KOReader, and doesn't open. Three tries, then only by hand. Checked in LuaJIT only.
 - **Not released yet: a Kindle highlights along with the audio** (28 Dec, branch `kindle-live-highlight`), asked for by the user: whole paragraphs, no words or sentences.
   - No constant link: `src/kindle/live.ts` puts the start of each paragraph for the next half hour in `earmark-live.json` (same gist, only Earmark writes it), with where the player was at one moment.
     The Kindle keeps the time from there. It is told again only for a pause, a skip, another speed or file, or when under 5 minutes of lines are left; at most every 4 s (`src/kindle/follow.ts`).

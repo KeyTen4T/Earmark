@@ -30,10 +30,10 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 With your own read-along server (`tools/readalong/server`, version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
 
 1. In Earmark, hold a book and choose **Send to Kindle**. The server fetches the EPUB its read-along was made from out of TorBox. A book without a read-along has its EPUB picked by name, and Earmark asks first whether it is the right one.
-2. Open KOReader with Wi-Fi on. It offers the book: **Download and open**. If KOReader was open already, that takes up to a minute in the file list and up to five with a book open. It is saved in a folder named Earmark, inside KOReader's home folder.
+2. Open KOReader with Wi-Fi on. The book downloads by itself, next to your other books (in KOReader's home folder), and a line on the screen says so. If KOReader was open already, that takes up to a minute in the file list and up to five with a book open.
 3. When the Kindle has all of it, the server deletes its copy. A book nobody collects is deleted after a week.
 
-"Not now" is asked once; Tools → Earmark → **Get books from Earmark** offers it again. The Kindle never gets your TorBox key or the server's token, only a code for that one book.
+A download that breaks off is tried three times; Tools → Earmark → **Get books from Earmark** looks at once, and tries again. The Kindle never gets your TorBox key or the server's token, only a code for that one book.
 
 ## Underlining along with the audio
 

@@ -54,11 +54,6 @@ function Earmark:onCloseWidget()
     self.watch:stop()
 end
 
---- No moment to offer a book: another question is open, or the audiobook is being followed.
-function Earmark:busy()
-    return self.asking or (self.follow ~= nil and self.follow:playing())
-end
-
 local looked = 0
 --- by_hand: says what it found. Otherwise at most once a minute, as KOReader starts its file list anew after every book.
 function Earmark:lookForBooks(by_hand)
@@ -81,19 +76,16 @@ function Earmark:lookForBooks(by_hand)
     end
     if not files then
         if by_hand then say(err) end
-    elseif not self:offer(files, by_hand) and by_hand then
-        say(_("No books are waiting. In Earmark, hold a book and choose “Send to Kindle”."))
+    else
+        local some = books.take(files.waiting, os.time() + files.offset, by_hand)
+        if by_hand then
+            say(some and _("Downloading. The book will be with the others in a moment.") or _("No books are waiting. In Earmark, hold a book and choose “Send to Kindle”."))
+        end
     end
 end
 
-function Earmark:offerWaiting(waiting, date)
-    return self:offer({ waiting = waiting, offset = (core.http_time(date) or os.time()) - os.time() })
-end
-
-function Earmark:offer(files, again)
-    return books.offer(files.waiting, os.time() + files.offset, function(path)
-        if self.ui.document then self.ui:switchDocument(path) else require("apps/reader/readerui"):showReader(path) end
-    end, again)
+function Earmark:takeWaiting(waiting, date)
+    return books.take(waiting, core.http_time(date) or os.time())
 end
 
 -- ---- The open book ----
@@ -278,7 +270,7 @@ function Earmark:sync(why)
     end
     local files = self.files
     self.files = nil
-    if files and why == "open" and not self.asking then self:offer(files) end -- one question at a time
+    if files and why == "open" then books.take(files.waiting, os.time() + files.offset) end
 end
 
 function Earmark:exchange(token, why)

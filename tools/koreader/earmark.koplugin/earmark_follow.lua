@@ -76,7 +76,7 @@ function Follow:ask()
     end)
 end
 
---- Runs question() in a process of its own; what it returns goes to answered(). earmark_watch.lua asks this way too.
+--- Runs question() in a process of its own; what it returns goes to answered(). earmark_watch.lua and earmark_books.lua do it this way too.
 function Follow:beside(question)
     local pid, fd = ffiutil.runInSubProcess(function(_, out)
         local ok, answer = pcall(question)
@@ -84,7 +84,7 @@ function Follow:beside(question)
         answer.status = answer.status or 0
         ffiutil.writeToFD(out, json.encode(answer), true)
     end, true)
-    if not pid then return self:askIn(TROUBLE_S) end
+    if not pid then return self:unanswered() end
     self.pid, self.fd, self.asked_at = pid, fd, socket.gettime()
     self.wait_task = function() self:wait() end
     UIManager:scheduleIn(0.3, self.wait_task)
@@ -98,13 +98,15 @@ function Follow:wait()
         self.pid, self.fd = nil, nil
         local ok, answer = pcall(json.decode, text or "")
         self:answered(ok and type(answer) == "table" and answer or { status = 0 })
-    elseif ffiutil.isSubProcessDone(self.pid) or socket.gettime() - self.asked_at > ANSWER_S then
+    elseif ffiutil.isSubProcessDone(self.pid) or socket.gettime() - self.asked_at > (self.patience or ANSWER_S) then
         self:giveUp()
-        self:askIn(TROUBLE_S)
+        self:unanswered()
     else
         UIManager:scheduleIn(0.3, self.wait_task)
     end
 end
+
+function Follow:unanswered() self:askIn(TROUBLE_S) end
 
 --- A finished process stays in the list until it is asked about.
 function Follow:reap(pid)
