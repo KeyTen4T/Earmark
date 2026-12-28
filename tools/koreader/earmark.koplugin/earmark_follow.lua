@@ -69,12 +69,20 @@ function Follow:ask()
     local id = self.plugin:gistId(token)
     if not id then return self:askIn(TROUBLE_S * 3) end
     local etag = self.etag
-    local pid, fd = ffiutil.runInSubProcess(function(_, out)
+    self:beside(function()
         local sent = socket.gettime()
-        local ok, status, live, tag, date = pcall(gist.live, request, token, id, etag)
-        local got = socket.gettime()
-        if not ok then status = 0 end
-        ffiutil.writeToFD(out, json.encode({ status = status or 0, live = live, etag = tag, date = date, sent = sent, got = got }), true)
+        local status, live, tag, date = gist.live(request, token, id, etag)
+        return { status = status, live = live, etag = tag, date = date, sent = sent, got = socket.gettime() }
+    end)
+end
+
+--- Runs question() in a process of its own; what it returns goes to answered(). earmark_watch.lua asks this way too.
+function Follow:beside(question)
+    local pid, fd = ffiutil.runInSubProcess(function(_, out)
+        local ok, answer = pcall(question)
+        if not ok then answer = {} end
+        answer.status = answer.status or 0
+        ffiutil.writeToFD(out, json.encode(answer), true)
     end, true)
     if not pid then return self:askIn(TROUBLE_S) end
     self.pid, self.fd, self.asked_at = pid, fd, socket.gettime()

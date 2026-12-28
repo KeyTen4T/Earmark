@@ -45,9 +45,9 @@ function gist.read(request, token, id)
     return { to = books(g.files, gist.TO_READER), from = books(g.files, gist.FROM_READER), waiting = books(g.files, gist.BOOKS), date = headers.date }
 end
 
---- What is being played: the status, and for 200 the file and the tag to ask with next time, so that nothing is sent (304) while it
--- is the same. The Date header comes with every answer.
-function gist.live(request, token, id, etag)
+--- One file: the status, and for 200 the file and the tag to ask with next time, so that nothing is sent (304) while the gist is the
+-- same. The Date header comes with every answer.
+local function changed(request, token, id, etag, name)
     local status, text, headers = request("GET", API .. "/gists/" .. id, {
         ["Authorization"] = "Bearer " .. token,
         ["Accept"] = "application/vnd.github+json",
@@ -57,9 +57,18 @@ function gist.live(request, token, id, etag)
     headers = headers or {}
     if status ~= 200 then return status, nil, nil, headers.date end
     local g = json.decode(text)
-    local file = g.files and g.files[gist.LIVE]
-    local ok, live = pcall(json.decode, type(file) == "table" and file.content or "")
-    return status, ok and type(live) == "table" and live or nil, headers.etag, headers.date
+    local file = g.files and g.files[name]
+    local ok, value = pcall(json.decode, type(file) == "table" and file.content or "")
+    return status, ok and type(value) == "table" and value or nil, headers.etag, headers.date
+end
+
+--- What is being played.
+function gist.live(request, token, id, etag) return changed(request, token, id, etag, gist.LIVE) end
+
+--- The books waiting to be downloaded.
+function gist.waiting(request, token, id, etag)
+    local status, value, tag, date = changed(request, token, id, etag, gist.BOOKS)
+    return status, value and value.books, tag, date
 end
 
 function gist.write(request, token, id, from)

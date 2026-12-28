@@ -12,6 +12,7 @@ local logger = require("logger")
 local _ = require("gettext")
 local core = require("earmark_core")
 local Follow = require("earmark_follow")
+local Watch = require("earmark_watch")
 local gist = require("earmark_gist")
 local books = require("earmark_books")
 local request = require("earmark_request")
@@ -42,11 +43,21 @@ function Earmark:init()
     self.ui.menu:registerToMainMenu(self)
     -- Among the files; with a book open its sync looks too.
     if not self.ui.document then UIManager:scheduleIn(2, function() self:lookForBooks() end) end
+    self.watch = Watch:new(self, readToken) -- and for what is sent from now on
+    self.watch:start()
 end
 
 -- ---- Books sent from Earmark ----
 
-function Earmark:onCloseWidget() self.gone = true end
+function Earmark:onCloseWidget()
+    self.gone = true
+    self.watch:stop()
+end
+
+--- No moment to offer a book: another question is open, or the audiobook is being followed.
+function Earmark:busy()
+    return self.asking or (self.follow ~= nil and self.follow:playing())
+end
 
 local looked = 0
 --- by_hand: says what it found. Otherwise at most once a minute, as KOReader starts its file list anew after every book.
@@ -73,6 +84,10 @@ function Earmark:lookForBooks(by_hand)
     elseif not self:offer(files, by_hand) and by_hand then
         say(_("No books are waiting. In Earmark, hold a book and choose “Send to Kindle”."))
     end
+end
+
+function Earmark:offerWaiting(waiting, date)
+    return self:offer({ waiting = waiting, offset = (core.http_time(date) or os.time()) - os.time() })
 end
 
 function Earmark:offer(files, again)
@@ -135,14 +150,17 @@ function Earmark:onNetworkConnected()
     if self.state then self:sync("open") elseif not self.ui.document then self:lookForBooks() end
 end
 function Earmark:onSuspend()
+    self.watch:stop()
     if self.follow then self.follow:stop() end
     self:sync("leave")
 end
 function Earmark:onResume()
+    if not self.gone then self.watch:start() end
     if self.state and self.follow and G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
     if not self.ui.document then self:lookForBooks() end
 end
 function Earmark:onCloseDocument()
+    self.watch:stop()
     if self.follow then self.follow:stop() end
     self:sync("leave")
     self:save() -- KOReader saves after this, when the state is gone

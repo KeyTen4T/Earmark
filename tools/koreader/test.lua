@@ -72,7 +72,7 @@ local fakes = {
     ["ui/widget/confirmbox"] = widget("ask"), ["ui/widget/infomessage"] = widget("say"),
     ["ui/widget/inputdialog"] = widget("input"), ["ui/widget/notification"] = widget("note"),
     ["ui/network/manager"] = { isOnline = function() return online end, runWhenOnline = function(_, f) online = true; f() end },
-    ["ui/uimanager"] = { show = function(_, w) shown[#shown + 1] = w end, scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end, close = function() end },
+    ["ui/uimanager"] = { show = function(_, w) shown[#shown + 1] = w end, scheduleIn = function(_, s, f) if s < 20 then scheduled[#scheduled + 1] = f end end, close = function() end },
 }
 -- Following: a clock that is moved by hand, questions answered at once, and pages of ten paragraphs.
 local clock, later, slept = 0, {}, nil
@@ -128,7 +128,7 @@ package.preload["earmark_request"] = function()
                 files[name] = f
             end
         end
-        local tag = "t" .. ((files["earmark-live.json"] or {}).content or "")
+        local tag = "t" .. ((files["earmark-live.json"] or {}).content or "") .. ((files["earmark-books.json"] or {}).content or "")
         if headers["If-None-Match"] == tag then return 304, "", { date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) } end
         if clock > 0 then date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) end
         return 200, json.encode({ files = files }), { date = date, etag = tag }
@@ -396,7 +396,7 @@ test("trouble and no connection are waited out", function()
     playing(2, 8, 5); pass(45); assert(b.lit())
 end)
 test("switched off, nothing is asked", function()
-    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); b.plugin:toggleFollow(); pass(5); local n = #calls
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); b.plugin.watch:stop(); b.plugin:toggleFollow(); pass(5); local n = #calls
     pass(100); assert(#calls == n and not b.lit()); b.plugin:toggleFollow(); pass(5); assert(#calls > n)
 end)
 -- ---- Another copy of the same edition ----
@@ -420,7 +420,7 @@ test("moves a path to a neighbour", function()
     assert(core.paragraph("/body/DocFragment[2]/body/p[5]/em[2]/text()[1].4") == "/body/DocFragment[2]/body/p[5]" and core.paragraph("/body/DocFragment[2]/body/p[5].0") == "/body/DocFragment[2]/body/p[5]")
 end)
 test("another copy of the book, numbered differently, is recognised and jumped in", function()
-    settings.earmark_follow = nil; clock = 0; UI.scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end
+    settings.earmark_follow = nil; clock = 0; UI.scheduleIn = function(_, s, f) if s < 20 then scheduled[#scheduled + 1] = f end end
     kept = {}; files["earmark-from-reader.json"] = nil; told(2, 5, 1000); local first = files["earmark-to-reader.json"]
     told(2, 15, 2000); local second = files["earmark-to-reader.json"]
     other_copy(2, function()
@@ -458,7 +458,7 @@ end)
 
 -- ---- Books sent from Earmark ----
 clock, settings.earmark_follow = 0, nil
-fakes["ui/uimanager"].scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end
+fakes["ui/uimanager"].scheduleIn = function(_, s, f) if s < 20 then scheduled[#scheduled + 1] = f end end
 local home = TMP .. "/earmark-test-home"
 os.execute_real("rm -rf '" .. home .. "'")
 settings.home_dir = home
@@ -531,6 +531,40 @@ test("opening another book offers it too, but never while leaving", function()
     waiting({ id = "p3" }); shown = {}
     b.turn(P(3, 3)); b.plugin:onCloseDocument(); assert(#shown == 0)
 end)
+--- KOReader open among its files, with time passing.
+local function idle()
+    clock, later, shown, opened, settings.earmark_got, settings.earmark_gist = 1, {}, {}, nil, nil, "g1"
+    UI.scheduleIn = function(_, s, f) later[#later + 1] = { at = clock + s, f = f } end
+    files["earmark-books.json"] = nil
+    local plugin = Earmark:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    pass(65); assert(#shown == 0)
+    return plugin
+end
+test("a book sent while KOReader is open is offered by itself, once", function()
+    local p = idle(); waiting({ id = "w1", size = 7 }); server.sends = "1234567"
+    local n = #calls; pass(65); assert(#shown == 1 and last().kind == "ask" and #calls == n + 1, "asks once a minute")
+    pass(300); assert(#shown == 1)
+    waiting({ id = "w2", size = 7 }); pass(65); assert(#shown == 2, "another one is")
+    last().ok_callback(); assert(opened and content(opened) == "1234567")
+    p:onCloseWidget()
+end)
+test("nothing is asked while asleep, offline or closed, and it goes on after", function()
+    local p = idle(); waiting({ id = "w3" })
+    p:onSuspend(); local n = #calls; pass(100); assert(#calls == n and #shown == 0)
+    online = false; p:onResume(); pass(100); assert(#calls == n)
+    online = true; answer = 500; pass(65); assert(#shown == 0 and #calls > n); answer = nil
+    pass(65); assert(#shown == 1)
+    p:onCloseWidget(); n = #calls; p:onResume(); pass(100); assert(#calls <= n + 1 and #later == 0, "gone for good")
+end)
+test("with a book open it is offered too, but not while following", function()
+    clock = 1; files["earmark-books.json"] = nil; settings.earmark_got = nil; playing(2, 8, 5)
+    local b = follow(P(2, 1)); pass(4); assert(b.plugin.follow:playing()); shown = {}
+    local busy = true; b.plugin.follow.playing = function() return busy end
+    waiting({ id = "w4" }); pass(610); assert(#shown == 0)
+    busy = false; pass(305); assert(#shown == 1 and last().kind == "ask")
+    b.plugin:onCloseDocument(); b.plugin:onCloseWidget()
+end)
+settings.earmark_follow = nil
 files["earmark-books.json"] = nil
 os.execute_real("rm -rf '" .. home .. "'")
 os.remove(token_file)
