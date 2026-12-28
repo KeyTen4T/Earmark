@@ -1,19 +1,21 @@
-# Earmark: debrid audiobook player for Android and Linux
+# Earmark: audiobook player for Android and Linux
 
-Streams audiobooks straight from your TorBox account (or Real-Debrid, AllDebrid, Premiumize or Debrid-Link), on an Android phone or a Linux desktop. It finds books through search sources you choose, remembers where you stopped, and can track your listening on Hardcover.
+Plays the audiobooks on your phone or Linux computer, remembers where you stopped, and keeps what you want to listen to and what you finished. If you have a TorBox account (or Real-Debrid, AllDebrid, Premiumize or Debrid-Link), it can stream the audiobooks in that too, find more through search sources you add, and track your listening on Hardcover.
 
 ## Install and set up
 
-You need a [TorBox](https://torbox.app) account, or one with Real-Debrid, AllDebrid, Premiumize or Debrid-Link. Everything else is optional.
+You need nothing but your audiobooks. Install it, tap **Add audiobooks** and pick a folder: each folder with audio in it becomes a book. The files stay where they are and are only read. MP3, M4A, M4B, AAC, OGG, Opus, FLAC and WAV without copy protection play. Discover shows charts and reviews, and links to places that sell or give away books as files.
 
-Earmark is made and used with TorBox. The other four were written from the services' documentation and have not been tried with real accounts. With them there are no narrator previews, no check for seeders before a torrent is added, no EPUBs by direct download, and read-alongs can't be built; only Premiumize still says what it has cached. This page says TorBox throughout; the app names the service you picked.
+### With a debrid account (optional)
+
+Settings → Connect a debrid service. Earmark is made and used with TorBox. The other four were written from the services' documentation and have not been tried with real accounts. With them there are no narrator previews, no check for seeders before a torrent is added, no EPUBs by direct download, and read-alongs can't be built; only Premiumize still says what it has cached. This page says TorBox throughout; the app names the service you picked.
 
 1. **Install.** Get the latest version from the [Releases page](https://github.com/KeyTen4T/Earmark/releases/latest).
    - **Android**: download `Earmark-x.y.z.apk` on the phone and open it. Android will ask you to allow installs from your browser the first time.
    - **Linux**: install `earmark-desktop_x.y.z_amd64.deb`, or make `Earmark-x.y.z.AppImage` executable and run it.
    - **Linux phone** (experimental, 64-bit ARM): on Mobian or another Debian-based system, `sudo apt install ./earmark-desktop_x.y.z_arm64.deb`. On postmarketOS and others with Flatpak, `flatpak install --user ./Earmark-x.y.z-arm64.flatpak`; the first time, it also fetches what it needs from Flathub. It is the desktop app at a phone's size: it streams, but can't download books for offline listening, and the Flatpak doesn't update itself. It has been started on an ARM computer, not yet used on a real phone.
-2. **Sign in.** On first launch, pick your service and paste its API key. For TorBox you'll find it at torbox.app → Settings → API; the app says where for the others. Every audiobook already in your TorBox account appears in the Library.
-3. **Find a book.** Open **Discover** and search. Results marked **INSTANT** are already cached on TorBox and play straight away; others have to download to TorBox first, and the app warns you if nobody is seeding one. Tap a result to add it to your account.
+2. **Sign in.** Under Settings → Connect a debrid service, pick your service and paste its API key. For TorBox you'll find it at torbox.app → Settings → API; the app says where for the others. Every audiobook already in your TorBox account appears in the Library.
+3. **Find a book.** Open **Discover** → **My sources** and search. Only LibriVox comes with the app; others you add yourself under Settings → Sources. Results marked **INSTANT** are already cached on TorBox and play straight away; others have to download to TorBox first, and the app warns you if nobody is seeding one. Tap a result to add it to your account.
 4. **Listen.** Tap a book in the Library. Playback continues in the background with lock-screen controls, and your position is saved as you go.
 
 Earmark checks for a new version once a day and offers it; you can also use Settings → Check for updates.
@@ -37,6 +39,7 @@ Several people can use the same TorBox key, each on their own device. Keep in mi
 
 ## Features
 
+- **On this device**: books from your own folders wait on a shelf of their own until you start one; then they move like the others. Pull down to look for new ones in the same folders. Removing one never deletes its files.
 - **Library**: every torrent in TorBox that contains audio, on three shelves (In progress, Want to listen, Finished) under a "Continue listening" card. A book moves along by itself as you start and finish it, and books saved in Discover wait under Want to listen. Tap a shelf's name to open it. One line shows what TorBox is still preparing. Long-press a book (right-click on desktop) to edit its details, mark it finished, hide it, restart it or remove it from TorBox.
 - **Finished shelf**: opening Finished lists what you've finished by year, with the date and your own half-star rating.
 - **Player**: a full-screen player with a draggable scrubber, skip buttons (intervals set in Settings), speed from 0.75× to 3×, a sleep timer (minutes or end of chapter) that fades out and helps you find your place if you fell asleep, and a chapter list. On a wide desktop window the chapters sit beside the player. The bottom mini player stays up while you browse. It plays in the background and shows lock-screen/notification controls.
@@ -85,7 +88,7 @@ npm run desktop:dist           # make desktop/dist/*.deb and *.AppImage
 npm --prefix desktop run dist:phone   # after that, the .deb for Linux phones; tools/build/flatpak.sh makes the Flatpak
 ```
 
-API keys are encrypted with the system keyring. The window lifts the browser's cross-site request block, because the app talks to TorBox and your sources directly; it only ever loads the bundled app.
+The app only reads audio in folders and files you picked in its dialog. API keys are encrypted with the system keyring. The window lifts the browser's cross-site request block, because the app talks to TorBox and your sources directly; it only ever loads the bundled app.
 
 ## Moving to another computer
 

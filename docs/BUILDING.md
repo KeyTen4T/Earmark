@@ -27,6 +27,8 @@ Moved out of `CLAUDE.md` on 27 Dec 2026. Read the part you need before testing i
   laptop has 14 GB and a full build once ran it out of memory. Those do not reach the native
   (CMake/ninja) compiles, so both `apk:` scripts run through `tools/build/gentle.sh`: half the cores,
   half the memory and the lowest priority for everything the build starts. Use it for any heavy command.
+- A build for the owner's own devices, with the sources in `private/*.json` added to theirs once: `tools/build/personal.sh npm run apk:local` (or `desktop:dist`). Never publish
+  it, and build the public one afterwards from a clean tree. A device needs it only once, but before it updates past 1.3.61, or it loses the source that used to be built in.
 - `android/`, `dist/`, `desktop/web/`, `desktop/dist/` are generated and not in git. `android/` comes
   from `npx expo prebuild --platform android`; keep `expo.version` and `expo.android.versionCode` in
   `app.json` as the source of truth, and raise `versionCode` on every release or the APK will not

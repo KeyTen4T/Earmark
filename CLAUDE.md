@@ -1,6 +1,6 @@
 # Earmark
 
-Audiobook player for TorBox (and, untried, other debrid services): one Expo/React Native codebase, built as an Android app (phone and Android TV)
+Audiobook player for files on the device and, with an account, for TorBox (and, untried, other debrid services): one Expo/React Native codebase, built as an Android app (phone and Android TV)
 and as a Linux desktop app (Electron wrapping the web export). `tools/readalong/` is a separate Python tool.
 
 This file loads on every call: keep it short. Elsewhere, to be searched rather than read whole:
@@ -43,6 +43,10 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
 - **Player hooks**: `PlayerScreen` itself uses `usePlayback()`; what follows the playhead is a small component of its own. A screen that only starts or stops books uses `usePlayerActions()` / `useNowPlayingId()`, which never redraw it for a
   chapter change. While `checking` is set (a sync beside playback that just began) nothing may save the position, or, once the
   sync is `late`, only with `holdingStamp` (`src/player/unsure.ts`), so it never beats newer listening elsewhere.
+- **No account** (`token` is `''`, `hasAccount()`): the normal state of a new installation. Nothing may call a debrid service then, and texts don't name one.
+- **Books on this device** (`src/local-books.ts`, `-source.ts`, `desktop/local-files.js`) are library books with `local: true`, never in the account: their files are only read, never moved or deleted. On the desktop only what the user picked in the dialog is served.
+- **Sources that ship** (`src/scrapers/builtin.ts`): only ones whose books are free to share. The owner's own come from `private/*.json` through `tools/build/personal.sh`; such a build is never published, nor `src/scrapers/personal.ts` committed filled in.
+- **Shops** in Discover (`src/where-to-buy.ts`): only places that hand over files Earmark can play.
 - **Account calls** (list, add, delete, links) come from `src/debrid`, never from `src/torbox.ts`, and texts name the service with
   `debridName()`, read while rendering.
 - **Web downloads** (EPUBs TorBox fetched from a link) have negative ids (`listWebDownloads`). Look an EPUB up with `findInAccount`, never in `listTorrents` alone, and always

@@ -4,6 +4,8 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
 
 ## Releases, newest first, with the files they are about
 
+- **Unreleased** (branch `on-device-books`): books from the device itself, no account needed, shops in Discover, and AudioBookBay no longer comes with the app
+  (`src/local-books.ts`, `src/local-books-source.ts`, `desktop/local-files.js`, `src/where-to-buy.ts`, `src/scrapers/personal.ts`, `tools/build/personal.sh`).
 - **Current release: 1.3.61** (versionCode 70): a Kindle with KOReader gets books sent from Earmark (`src/kindle/send.ts`, `tools/readalong/server/pickup.py`, `earmark_books.lua`, `earmark_watch.lua`), underlines along with the audio
   (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) and accepts another copy of the same edition; on the desktop the player opens and closes in one spot.
   1.3.60: downloads resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
@@ -49,6 +51,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 
 Take a line off once the user or a real device has shown it to work.
 
+- Unreleased: books from the device on a real phone, an SD card or the Flatpak (whose dialog hands out paths of its own), a very large folder on Android, and the desktop's real dialogs.
 - 1.3.61: the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).
 - 1.3.60: its parts one by one on a real phone (the user tried test builds with their own account: "it works", without saying which parts), another service than TorBox, Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
   at the times Android picks itself (on the emulator it was made to run). Tried on an emulated Android 15 phone with a made-up TorBox.

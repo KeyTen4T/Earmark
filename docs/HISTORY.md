@@ -12,6 +12,12 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.61** (28 Dec): this entry and the three below.
+- **Unreleased: a player for the books on the device** (28 Dec, branch `on-device-books`), asked for by the user, who wants to offer Earmark to others: playing local audiobooks is the main thing, their own set-up stays as it is.
+  - Without an account the app opens on the Library with On this device, Want to listen and Finished, empty ones saying what goes there. With one, nothing changes but two buttons in Add a book; the new shelf shows once it has a book.
+  - A local book is a `TBTorrent` with `local`, its hash made from file names and sizes, so shelves, places, sync and statistics work unchanged and the same files on two devices are one book.
+    Files are played where they are: copying would take the space twice. Android's picker gives lasting access (`takePersistableUriPermission`); the desktop's main process serves only audio in what was picked.
+  - AudioBookBay is gone from the code. The user first asked that their set-up stay intact, then for a version of their own with it as if they had added it: `tools/build/personal.sh`.
+  - Shops: only those whose files play in Earmark, at the user's request. Libro.fm says all its books are DRM-free, Downpour's FAQ that most are.
 - **1.3.61: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
   - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,
     not when the download starts: Wi-Fi may break off. After 7 days it goes anyway. The code travels in a header, as proxies log addresses.
