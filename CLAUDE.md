@@ -140,6 +140,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   bold weight. Take colours from `C`, `accentWash` (accent text on it: `accentOnWash()`), `bgWash` and `tint`, never typed in, and read them while rendering: themes
   change `C` in place, so a colour copied out at load time stays in the old theme. Motion goes through
   `src/components/motion.tsx` (still on a TV and with reduced motion). Fade pictures in with `FadeInImage`.
+  Nothing that moves past the status bar may sit in a `SafeAreaView`: on Android it skips every frame in which its overlap with the bar changes.
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.
 - **Toasts** show above the player and any `Sheet`, which mount their own `ToastHost`. Any other full-screen `Modal` needs one too.

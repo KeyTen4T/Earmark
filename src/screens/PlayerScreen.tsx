@@ -176,14 +176,16 @@ function usePullDown({ on, visible, drawn, height, coverScale, onClose }: {
     else measure(go);
   }).current;
 
-  const back = () => Animated.spring(drag, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+  /** Back up, going on at the finger's speed (`vy`, per ms), and without a bounce: past the top there is nothing to show. */
+  const back = (vy = 0) => Animated.spring(drag, { toValue: 0, velocity: Math.max(-3, Math.min(3, vy)) * 1000, stiffness: 260, damping: 32, mass: 1,
+    overshootClamping: true, useNativeDriver: true }).start();
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => !leaving.current && isPullDown(g.dx, g.dy),
     onPanResponderGrant: () => measure(),
     onPanResponderMove: (_e, g) => { if (!leaving.current) drag.setValue(Math.max(0, g.dy)); },
     onPanResponderRelease: (_e, g) => {
       pulledAt.current = Date.now();
-      if (closesPlayer(g.dy, g.vy, now.current.height)) { haptic(); leave(Math.max(0, g.dy)); } else back();
+      if (closesPlayer(g.dy, g.vy, now.current.height)) { haptic(); leave(Math.max(0, g.dy)); } else back(g.vy);
     },
     onPanResponderTerminate: () => { if (!leaving.current) back(); },
   })).current;
@@ -578,6 +580,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
   // neither, so the controls would be gone for good.
   const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
+  const PageBox = (pulls ? View : SafeAreaView) as typeof SafeAreaView;
   // Made once: a new one on each redraw would take the place of one that is moving, which shows as a stutter.
   const pageMoves = useRef({
     opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }),
@@ -913,13 +916,14 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         </Animated.View>
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
-        {/* A page that can be pulled down keeps a fixed gap for the status bar instead: SafeAreaView drops its own as soon
-            as the page has left the bar, and everything on it would jump up in the middle of the pull. */}
-        <SafeAreaView edges={pulls ? [] : ['top']} style={twoPane
+        {/* A page that can be pulled down is never in one, only in a plain View with a fixed gap for the status bar. On
+            Android SafeAreaView skips drawing every frame in which its overlap with the bar has changed: a page on its way
+            back up froze just below the bar and then jumped into place. It would also drop the gap in mid-pull. */}
+        <PageBox edges={['top']} style={twoPane
           ? { flex: 1, paddingTop: 6, paddingBottom: bottomPad, width: '100%' }
           : { flex: 1, paddingTop: 6 + (pulls ? appInsets.top : 0), paddingBottom: bottomPad, paddingHorizontal: 24, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
           {twoPane ? splitBody : singleBody}
-        </SafeAreaView>
+        </PageBox>
 
         <Sheet visible={sheet === 'chapters'} onClose={() => setSheet(null)} title={`Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}>
           <ChapterList onPick={(i) => { p.pickChapter(i); setSheet(null); }} onFile={(i) => { p.goChapter(i); setSheet(null); }} />
