@@ -86,7 +86,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
     }}>
       <CoverBackdrop uri={p.meta.cover} top={0.68} bottom={0.76} />
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 }}>
-        <View ref={miniCover} collapsable={false}><Cover title={p.displayTitle} uri={p.meta.cover} size={MINI_COVER} radius={10} /></View>
+        <View ref={miniCover} nativeID="mini-cover" collapsable={false}><Cover title={p.displayTitle} uri={p.meta.cover} size={MINI_COVER} radius={10} /></View>
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ ...bookFont(14), color: C.text }}>{p.displayTitle}</Text>
           <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>

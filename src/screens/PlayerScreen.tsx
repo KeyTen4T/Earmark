@@ -208,7 +208,10 @@ function usePullDown({ on, visible, drawn, height, coverScale, onClose }: {
   /** For `PullPage`, which moves the page without this hook: `drag` stays 0 there. */
   const native = useRef({
     onPullStart: () => measure(),
-    onPullEnd: (e: { nativeEvent: { pulled: number; close: boolean } }) => { if (e.nativeEvent.close) { haptic(); leave(e.nativeEvent.pulled); } },
+    onPullEnd: (e: { nativeEvent: { pulled: number; close: boolean } }) => { if (e.nativeEvent.close) { leaving.current = true; haptic(); } },
+    // Android runs the way to the mini player by itself, through these same values.
+    onFly: Animated.event([{ nativeEvent: { progress: fly, x: to.x, y: to.y, shrink: to.shrink } }], { useNativeDriver: true }),
+    onFlown: () => now.current.onClose(),
   }).current;
   return { drag, there, ready, art, page, native, pan: PullPage ? {} : pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
 }
@@ -590,7 +593,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
   // On Android the page moves by itself, so nothing that keeps JavaScript busy can hold it up.
   const PageMover = (pulls && PullPage ? PullPage : React.Fragment) as React.ComponentType<any>;
-  const mover = pulls && PullPage ? { style: { flex: 1 }, zones: PULL_ZONES, behind: 'pull-behind', closeAt: height * PULL_SHARE, ...pull.native } : null;
+  const mover = pulls && PullPage ? { style: { flex: 1 }, zones: PULL_ZONES, behind: 'pull-behind', closeAt: height * PULL_SHARE, cover: 'pull-cover', landing: 'mini-cover', coverScale: t.playing ? 1 : 0.86, calm, ...pull.native } : null;
   const PageBox = (pulls ? View : SafeAreaView) as typeof SafeAreaView;
   // Made once: a new one on each redraw would take the place of one that is moving, which shows as a stutter.
   const pageMoves = useRef({
@@ -844,7 +847,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       ) : (
         <>
           <View nativeID="pull-art" {...(pulls ? pull.pan : {})} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
-            <View ref={pull.art} collapsable={false}>
+            <View ref={pull.art} nativeID="pull-cover" collapsable={false}>
             <Animated.View style={{ transform: pull.cover }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
               <Tap onPress={pull.unlessPulled(() => setSheet('menu'))} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>

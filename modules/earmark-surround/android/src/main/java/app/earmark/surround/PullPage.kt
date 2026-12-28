@@ -1,10 +1,14 @@
 package app.earmark.surround
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.TimeAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.animation.PathInterpolator
 import com.facebook.react.uimanager.events.NativeGestureUtil
 import com.facebook.react.uimanager.util.ReactFindViewUtil
 import expo.modules.kotlin.AppContext
@@ -18,12 +22,15 @@ import kotlin.math.sqrt
  * A page that follows a finger pulling it down and goes back up by itself, all on Android's own thread. JavaScript is
  * busy for the first seconds after a book is opened, and a page moved from there stood still each time.
  *
- * JavaScript hears when a pull begins and how it ended, and closes the page when that says so; it then stays where it
- * was let go. The rules are those of `src/player/dismiss.ts`, which moves the page in a browser.
+ * Let go far enough down, the page stays there and gives way while its cover flies into the mini player's. `onFly` drives
+ * that: the animated values of `usePullDown` are attached to it natively, so the fades and the cover follow it without
+ * JavaScript, which hears `onFlown` whenever it gets round to it and closes the page. The rules are those of `src/player/dismiss.ts`, which moves the page in a browser.
  */
 class PullPage(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
     private val onPullStart by EventDispatcher<Map<String, Any>>()
     private val onPullEnd by EventDispatcher<Map<String, Any>>()
+    private val onFly by EventDispatcher<Map<String, Any>>()
+    private val onFlown by EventDispatcher<Map<String, Any>>()
 
     /** `nativeID`s of the parts a pull may begin on; elsewhere are sliders, lists and buttons. */
     var zones: List<String> = emptyList()
@@ -31,6 +38,13 @@ class PullPage(context: Context, appContext: AppContext) : ExpoView(context, app
     var behind: String? = null
     /** Let go this far down (in dp) or further, the page closes. */
     var closeAt = Double.MAX_VALUE
+    /** `nativeID`s of this page's cover, and of the mini player's in the app's own window. */
+    var cover: String? = null
+    var landing: String? = null
+    /** How large the cover is drawn: it shrinks while paused. */
+    var coverScale = 1.0
+    /** No motion wanted: it just closes. */
+    var calm = false
 
     private val density = resources.displayMetrics.density
     private var watching = false
@@ -44,6 +58,7 @@ class PullPage(context: Context, appContext: AppContext) : ExpoView(context, app
     private val back = TimeAnimator()
     private var backFrom = 0f
     private var backSpeed = 0f
+    private var leaving: ValueAnimator? = null
 
     init {
         // A spring that just doesn't bounce, going on at the finger's speed.
@@ -131,10 +146,46 @@ class PullPage(context: Context, appContext: AppContext) : ExpoView(context, app
             closing = letGo && pulled >= closeAt && v > -500 * density
             onPullEnd(mapOf("pulled" to pulled.toDouble(), "close" to closing))
         }
-        if (closing || translationY <= 0f) return
+        if (closing) return leave()
+        if (translationY <= 0f) return
         backFrom = translationY
         backSpeed = v.coerceIn(-3000 * density, 3000 * density)
         back.start()
+    }
+
+    /** The middle of a view on the screen, and its width. Null when it isn't there. */
+    private fun spot(root: View?, id: String?): FloatArray? {
+        val v = (if (root == null || id == null) null else ReactFindViewUtil.findView(root, id)) ?: return null
+        if (v.width == 0 || !v.isShown) return null
+        val at = IntArray(2)
+        v.getLocationOnScreen(at)
+        return floatArrayOf(at[0] + v.width / 2f, at[1] + v.height / 2f, v.width.toFloat())
+    }
+
+    private fun leave() {
+        if (calm) return onFlown(emptyMap())
+        val from = spot(this, cover)
+        val to = spot(appContext.currentActivity?.window?.decorView, landing)
+        val start = translationY
+        val flies = from != null && to != null && coverScale > 0
+        leaving = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (flies) 380 else 220
+            interpolator = if (flies) PathInterpolator(0.25f, 0.1f, 0.1f, 1f) else PathInterpolator(0.4f, 0f, 1f, 1f)
+            addUpdateListener {
+                val done = it.animatedValue as Float
+                if (from == null || to == null || !flies) moveTo(start + (height - start) * done) // reading along: it slides off below
+                else onFly(mapOf(
+                    "progress" to done.toDouble(),
+                    "x" to ((to[0] - from[0]) / density).toDouble(),
+                    "y" to ((to[1] - from[1]) / density).toDouble(),
+                    "shrink" to to[2] / (from[2] * coverScale) - 1,
+                ))
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = onFlown(emptyMap())
+            })
+            start()
+        }
     }
 
     private fun handle(ev: MotionEvent): Boolean {
@@ -160,6 +211,9 @@ class PullPage(context: Context, appContext: AppContext) : ExpoView(context, app
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         back.cancel()
+        leaving?.removeAllListeners()
+        leaving?.cancel()
+        leaving = null
         watching = false
         pulling = false
         closing = false

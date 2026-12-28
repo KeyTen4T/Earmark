@@ -35,10 +35,14 @@ class EarmarkSurroundModule : Module() {
         Name("EarmarkSurround")
 
         View(PullPage::class) {
-            Events("onPullStart", "onPullEnd")
+            Events("onPullStart", "onPullEnd", "onFly", "onFlown")
             Prop("zones") { view: PullPage, ids: List<String> -> view.zones = ids }
             Prop("behind") { view: PullPage, id: String? -> view.behind = id }
             Prop("closeAt") { view: PullPage, dp: Double -> view.closeAt = dp }
+            Prop("cover") { view: PullPage, id: String? -> view.cover = id }
+            Prop("landing") { view: PullPage, id: String? -> view.landing = id }
+            Prop("coverScale") { view: PullPage, scale: Double -> view.coverScale = scale }
+            Prop("calm") { view: PullPage, calm: Boolean -> view.calm = calm }
         }
 
         Function("encoderSelfTest") {
