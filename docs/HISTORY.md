@@ -11,6 +11,10 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: Local and Purchased badges all over the Library** (28 Dec, branch `claude/project-thread-4uc771`), asked for by the user, who missed them: "Purchased" had no badge, and "Local" was only on Continue listening and the main page's shelves.
+  - `CoverMarks` (`LibraryScreen.tsx`) holds everything along the top of a cover: the download on the left, the badges on the right, below it where they don't fit side by side. Rows with a small cover say it in words (`bookMarks`).
+  - A book that is both has them one above the other. The app can't mark a book from the device as bought (the mark only guards the account), so that is only prepared for.
+  - Checked: unit tests and every screen in headless Chrome, with a check of its own. Not on a device; the badge beside a download mark can't be seen in a browser, which has no downloads.
 - **Current release: 1.3.62** (28 Dec): this entry and the four below.
 - **1.3.62: a scan of the whole code** (28 Dec, branch `claude/project-thread-rn61sm`), asked for by the user: several DeepSeek instances read it, each finding was checked against the code, and the user approved those a listener could notice.
   - The player's status listener is made once and kept the key of its first render: `tokenRef`. Without an account nothing asks for a link, and the download queue waits (`accountChanged`).

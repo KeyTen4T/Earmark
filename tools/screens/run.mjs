@@ -122,6 +122,44 @@ const checks = {
     await menu();
     await p.offers(/^Remove from TorBox$/);
   },
+  'Local and Purchased show wherever the library has the book': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book, Jane Tester/);
+    if (await p.run('innerWidth') < 700) await p.tap(/^Add a book$/); else await p.tap(/^Add a/);
+    await p.tap(/^Choose a folder on this device$/);
+    await p.offers(/^Emma, Jane Austen.*, local$/);
+    // The app can't mark a book from the device as bought, but the badges have to fit if one ever is.
+    const emma = await p.run(`(() => { const all = {}; for (let i = 0; i < localStorage.length; i++) for (const h of (localStorage.getItem(localStorage.key(i)) ?? '').matchAll(/"hash":"([0-9a-f]{40})","name":"[^"]*Emma/g)) return h[1]; })()`);
+    no(emma, 'the book from the device was not stored');
+    await p.run(`localStorage.setItem('purchased', JSON.stringify({ ['${'a'.repeat(40)}']: { value: true, updated: 1 }, ['${emma}']: { value: true, updated: 1 } }))`);
+    await p.go('?again');
+    await p.offers(/^The Test Book, Jane Tester.*, purchased$/);
+    await p.offers(/^Emma, Jane Austen.*, local, purchased$/);
+    await p.sees(/Local\s+Purchased/);
+    await p.picture('badges');
+    await p.tap(/^On this device, 2 books$/);
+    await p.offers(/^Emma, Jane Austen.*, local, purchased$/);
+    await p.offers(/^The Harbour.*, local$/);
+    await p.sees(/Local\s+Purchased/);
+    await p.picture('badges-shelf');
+    for (const book of ['Emma, Jane', 'The Harbour']) {
+      await p.run(`[...document.querySelectorAll('[aria-label^="${book}"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+      await p.tap(/^Mark as finished$/);
+      await wait(900);
+    }
+    await p.tap(/^Back to the library$/);
+    await p.tap(/^Finished, 2 books$/);
+    await p.sees(/Jane Austen · Local · Purchased · Finished/);
+    await p.picture('badges-finished');
+    await p.tap(/^Back to the library$/);
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await wait(2500);
+    await p.tap(/^Close player$/);
+    await p.sees(/Purchased\s+The Test Book/);
+    await wait(800);
+    await p.picture('badges-listening');
+  },
   'player: play, skip, pause': async (p) => {
     await p.go('');
     await p.tap(/^The Test Book, Jane Tester/);

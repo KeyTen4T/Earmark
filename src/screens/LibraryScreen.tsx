@@ -192,6 +192,7 @@ function LibraryScreenView(props: {
     load();
     return onSyncApplied(load);
   }, []);
+  const isBought = (b: TBTorrent) => isPurchased(bought, b.hash);
   const aside = useCallback((b: TBTorrent) => isSetAside(setAside[b.hash?.toLowerCase() ?? ''], progress[b.id]), [setAside, progress]);
   const isHidden = useCallback((b: TBTorrent) => hiddenHashes.includes(b.hash?.toLowerCase()), [hiddenHashes]);
   const setBookHidden = (b: TBTorrent, hide: boolean) => {
@@ -576,7 +577,7 @@ function LibraryScreenView(props: {
     }
     if (x.kind === 'gone') {
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, ${notInLibrary()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x.hash} onPress={showGone} onMenu={showGone} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, ${notInLibrary()}`, ratedText(x.meta.rating), ...spokenMarks(false, isPurchased(bought, x.hash))].filter(Boolean).join(', ')} rating={x.meta.rating} purchased={isPurchased(bought, x.hash)} item={x.hash} onPress={showGone} onMenu={showGone} />;
     }
     if (x.kind === 'elsewhere') {
       return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
@@ -585,7 +586,7 @@ function LibraryScreenView(props: {
     const metric = metrics.get(x.book.id);
     if (!metric) return null;
     const rating = metric.finished ? m(x.book).rating : undefined;
-    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating), x.book.local && 'local'].filter(Boolean).join(', ')} rating={rating} download={metric.download} local={x.book.local}
+    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating), ...spokenMarks(x.book.local, isBought(x.book))].filter(Boolean).join(', ')} rating={rating} download={metric.download} local={x.book.local} purchased={isBought(x.book)}
       fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} item={x.book} onPress={openBook} onMenu={menuBook} />;
   };
 
@@ -632,14 +633,14 @@ function LibraryScreenView(props: {
         <View style={{ paddingHorizontal: 20, maxWidth: wide ? 720 : undefined }}>
           {e.kind === 'book' ? (
             <FadeIn index={row.index}>
-              <FinishedRow book={e.book} meta={m(e.book)} finishedAt={e.finishedAt}
+              <FinishedRow book={e.book} meta={m(e.book)} purchased={isBought(e.book)} finishedAt={e.finishedAt}
                 onOpen={() => { onOpen(e.book); player.open(e.book, m(e.book), { autoplay: true }); }}
                 onMenu={() => setMenu(e.book)}
                 onRate={(star) => rate(e.book, star)} />
             </FadeIn>
           ) : e.kind === 'gone' ? (
             <FadeIn index={row.index}>
-              <GoneRow meta={e.meta} finishedAt={e.finishedAt}
+              <GoneRow meta={e.meta} purchased={isPurchased(bought, e.hash)} finishedAt={e.finishedAt}
                 onMenu={() => setGoneMenu({ hash: e.hash, meta: e.meta })}
                 onRate={(star) => rateGone(e.hash, star).catch(saveFailed)} />
             </FadeIn>
@@ -657,7 +658,7 @@ function LibraryScreenView(props: {
           if (x.kind === 'saved') return <SavedCard key={x.id} book={x.book} col={col} index={i} tv={isTV} onPress={props.onOpenSaved} />;
           const metric = metrics.get(x.book.id);
           return metric ? (
-            <LibraryCard key={x.id} book={x.book} metric={metric} col={col} index={i} tv={isTV} onPress={openBook} onMenu={menuBook} />
+            <LibraryCard key={x.id} book={x.book} metric={metric} purchased={isBought(x.book)} col={col} index={i} tv={isTV} onPress={openBook} onMenu={menuBook} />
           ) : null;
         })}
       </View>
@@ -745,7 +746,7 @@ function LibraryScreenView(props: {
         // The card's width is set here, not on the Tap: its button would otherwise be as wide as the page.
         <FadeIn style={{ marginHorizontal: 20, marginBottom: 26, maxWidth: 640 }}>
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
-          accessibilityLabel={[metrics.get(hero.id)?.label, hero.local && 'local'].filter(Boolean).join(', ')} accessibilityHint="Long press for options"
+          accessibilityLabel={[metrics.get(hero.id)?.label, ...spokenMarks(hero.local, isBought(hero))].filter(Boolean).join(', ')} accessibilityHint="Long press for options"
           style={{ borderRadius: R.xl, overflow: 'hidden' }}>
           <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
             fallback={<LinearGradient colors={[isDarkTheme() ? paletteFor(titleOf(hero))[1] : accentWash(0.22), C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
@@ -756,7 +757,7 @@ function LibraryScreenView(props: {
               <View>
                 <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
                 {/* Above the cover's own shadow, which Android would otherwise draw over it. */}
-                {hero.local ? <LocalMark style={{ elevation: 11 }} /> : null}
+                <CoverMarks local={hero.local} purchased={isBought(hero)} style={{ elevation: 11 }} />
               </View>
               <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                 <View style={wide ? { paddingRight: 28 } : undefined}>
@@ -801,7 +802,7 @@ function LibraryScreenView(props: {
                   <Bar value={b.progress ?? 0} height={3} />
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                     {st.notMoving ? <Ionicons name="alert-circle-outline" size={13} color={C.sub} /> : null}
-                    <Text numberOfLines={1} style={[T.small, { flex: 1 }, st.notMoving && { color: C.sub }]}>{b.progress ? `${Math.round(b.progress * 100)}% · ` : ''}{st.text}</Text>
+                    <Text numberOfLines={1} style={[T.small, { flex: 1 }, st.notMoving && { color: C.sub }]}>{[...bookMarks(b.local, isBought(b)), b.progress ? `${Math.round(b.progress * 100)}%` : '', st.text].filter(Boolean).join(' · ')}</Text>
                   </View>
                 </View>
               </Tap>
@@ -812,7 +813,7 @@ function LibraryScreenView(props: {
               <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
               <View style={{ flex: 1, gap: 3 }}>
                 <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
-                <Text style={T.small}>{b.download_state} · tap for options</Text>
+                <Text style={T.small}>{[...bookMarks(b.local, isBought(b)), b.download_state, 'tap for options'].join(' · ')}</Text>
               </View>
             </Tap>
           ))}
@@ -837,18 +838,21 @@ function LibraryScreenView(props: {
   const footer = open === 'hidden' ? (
     <View style={{ maxWidth: wide ? 720 : undefined }}>
       {hiddenBooks.length ? null : <Text style={[T.body, { textAlign: 'center', marginTop: 30 }]}>No hidden books.</Text>}
-      {hiddenBooks.map((b) => (
+      {hiddenBooks.map((b) => {
+        const under = [isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text, ...bookMarks(b.local, isBought(b))].filter(Boolean).join(' · ');
+        return (
         <Tap key={b.id} onPress={() => setMenu(b)} onMenu={() => setMenu(b)} style={{ marginHorizontal: 20, marginTop: 8, padding: 12, borderRadius: R.md, backgroundColor: C.surface, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
           <Cover title={titleOf(b)} uri={m(b).cover} size={44} radius={8} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text numberOfLines={1} style={[T.title, bookFont(16)]}>{titleOf(b)}</Text>
-            {(isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text) ? <Text numberOfLines={1} style={T.small}>{isReady(b) ? authorOf(b) : prepStatus(b, Date.now()).text}</Text> : null}
+            {under ? <Text numberOfLines={1} style={T.small}>{under}</Text> : null}
           </View>
           <Tap onPress={() => { setBookHidden(b, false); toast('Moved back to library'); }} hitSlop={8} scaleTo={0.85} accessibilityLabel={`Unhide ${titleOf(b)}`} style={{ padding: 6 }}>
             <Ionicons name="eye-outline" size={20} color={C.accent} />
           </Tap>
         </Tap>
-      ))}
+        );
+      })}
     </View>
   ) : null;
 
@@ -1033,8 +1037,8 @@ const ratedText = (rating?: number) => (rating != null ? `rated ${rating} out of
  * One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options.
  * Memoised: the callbacks are given `item`, so they can stay the same and a download redraws only its own cover.
  */
-const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, fraction, rating, saved, download, local, item, onPress: press, onMenu: menu }: {
-  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean;
+const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, fraction, rating, saved, download, local, purchased, item, onPress: press, onMenu: menu }: {
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean; purchased?: boolean;
   item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
 }) {
   const onPress = () => press(item);
@@ -1051,8 +1055,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
             <Ionicons name="bookmark" size={12} color={C.accent} />
           </View>
         ) : null}
-        {Platform.OS !== 'web' && download && !isComplete(download) ? <DownloadMark rec={download} /> : null}
-        {local ? <LocalMark /> : null}
+        <CoverMarks local={local} purchased={purchased} download={download && !isComplete(download) ? download : undefined} />
       </View>
       {/* A remote gets a button to land on for what is a long press elsewhere. */}
       {isTV && onMenu && onMenu !== onPress ? (
@@ -1066,7 +1069,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
     </Tap>
   );
 }) as <T>(props: {
-  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean;
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean; purchased?: boolean;
   item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
 }) => React.ReactElement;
 
@@ -1096,9 +1099,10 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
  * One book in the grid. Memoised with stable props (the precomputed metrics object, stable callbacks)
  * so an unrelated Library state change does not re-render every card.
  */
-const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, tv, onPress, onMenu }: {
+const LibraryCard = React.memo(function LibraryCard({ book, metric, purchased, col, index, tv, onPress, onMenu }: {
   book: TBTorrent;
   metric: BookMetrics;
+  purchased: boolean;
   col: number;
   index: number;
   tv: boolean;
@@ -1113,7 +1117,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
   );
   return (
     <FadeIn index={index} style={{ width: col, marginBottom: 18 }}>
-      <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={metric.label} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
+      <Tap haptic onPress={() => onPress(book)} onMenu={() => onMenu(book)} accessibilityLabel={[metric.label, ...spokenMarks(book.local, purchased)].join(', ')} accessibilityHint="Long press for options" hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={tv ? { padding: CARD_PAD } : undefined}>
         <View>
           <Cover title={metric.title} uri={metric.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
           {metric.playing && (
@@ -1121,7 +1125,7 @@ const LibraryCard = React.memo(function LibraryCard({ book, metric, col, index, 
               <Ionicons name="volume-high" size={12} color={C.accentInk} /><Text style={{ color: C.accentInk, fontSize: 11, fontWeight: '800' }}>Now playing</Text>
             </View>
           )}
-          {Platform.OS !== 'web' && dl ? <DownloadMark rec={dl} /> : null}
+          <CoverMarks local={book.local} purchased={purchased} download={dl} />
         </View>
         <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{metric.title}</Text>
         {/* Elsewhere a long press or right-click opens the options; a remote gets a button to land on. */}
@@ -1223,20 +1227,39 @@ function BlankShelf({ shelf, onAdd, onDiscover }: { shelf: ShelfKey; onAdd: () =
   );
 }
 
-/** A small, non-layout-affecting badge on a cover: progress while downloading, a tick when done. */
-/** On the cover of a book stored on this device, in the corner the download mark leaves free. */
-function LocalMark({ style }: { style?: ViewStyle }) {
+/** What a book is marked with, for where its cover is too small for a badge. */
+const bookMarks = (local?: boolean, purchased?: boolean): string[] => [local && 'Local', purchased && 'Purchased'].filter((x): x is string => !!x);
+const spokenMarks = (local?: boolean, purchased?: boolean) => bookMarks(local, purchased).map((x) => x.toLowerCase());
+
+/**
+ * The badges along the top of a cover: the download on the left, Local and Purchased on the right, one above the other when a
+ * book is both. Where the two sides don't fit next to each other, the right one moves to a line below.
+ */
+function CoverMarks({ local, purchased, download, style }: { local?: boolean; purchased?: boolean; download?: DownloadBook; style?: ViewStyle }) {
+  const marks = bookMarks(local, purchased);
+  const rec = Platform.OS !== 'web' ? download : undefined;
+  if (!marks.length && !rec) return null;
   return (
-    <View style={[{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }, style]}>
-      <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>Local</Text>
+    <View pointerEvents="none" style={[{ position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }, style]}>
+      {rec ? <DownloadMark rec={rec} /> : null}
+      {marks.length ? (
+        <View style={{ marginLeft: 'auto', alignItems: 'flex-end', gap: 4 }}>
+          {marks.map((mark) => (
+            <View key={mark} style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
+              <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
 
+/** Progress while downloading, a tick when done. */
 function DownloadMark({ rec }: { rec: DownloadBook }) {
   const { text, icon, color } = downloadStatus(rec);
   return (
-    <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+    <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
       <Ionicons name={icon} size={12} color={color} />
       <Text style={{ color, fontSize: 11, fontWeight: '700' }}>{text}</Text>
     </View>
@@ -1244,9 +1267,10 @@ function DownloadMark({ rec }: { rec: DownloadBook }) {
 }
 
 /** One book on the finished shelf: cover, title, author, finish date and a tappable star rating. */
-function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
+function FinishedRow({ book, meta, purchased, finishedAt, onOpen, onMenu, onRate }: {
   book: TBTorrent;
   meta: BookMeta;
+  purchased: boolean;
   finishedAt?: number;
   onOpen: () => void;
   onMenu: () => void;
@@ -1258,6 +1282,8 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
   if (author) bits.push(author);
   if (finishedAt) bits.push(`finished ${formatFinishedDate(finishedAt)}`);
   if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
+  const marks = bookMarks(book.local, purchased);
+  bits.push(...spokenMarks(book.local, purchased));
   return (
     <Tap haptic onPress={onOpen} onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
@@ -1265,9 +1291,9 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
       <Cover title={title} uri={meta.cover} size={56} radius={R.sm} />
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={1} style={[T.title, bookFont(15)]}>{title}</Text>
-        {author || finishedAt ? (
-          <Text numberOfLines={1} style={T.small}>
-            {[author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
+        {author || finishedAt || marks.length ? (
+          <Text numberOfLines={marks.length ? 2 : 1} style={T.small}>
+            {[author, ...marks, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
           </Text>
         ) : null}
         {/* Each star is wider than its glyph, for the finger; pull the row left so the first lines up with the text. */}
@@ -1286,8 +1312,9 @@ function FinishedRow({ book, meta, finishedAt, onOpen, onMenu, onRate }: {
  * A finished book whose torrent has left TorBox: cover, title, author, finish date and stars remain
  * from its synced metadata. Tapping does nothing (not playable); the stars and options still work.
  */
-function GoneRow({ meta, finishedAt, onMenu, onRate }: {
+function GoneRow({ meta, purchased, finishedAt, onMenu, onRate }: {
   meta: BookMeta;
+  purchased: boolean;
   finishedAt?: number;
   onMenu: () => void;
   onRate: (star: number) => void;
@@ -1299,6 +1326,8 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
   if (meta.rating != null) bits.push(`rated ${meta.rating} out of 5`);
   const away = hasAccount() ? `Not in ${debridName()}` : 'Not here';
   bits.push(away);
+  const marks = bookMarks(false, purchased);
+  bits.push(...spokenMarks(false, purchased));
   return (
     <Tap onMenu={onMenu} accessibilityLabel={bits.join(', ')} accessibilityHint="Long press for options"
       hoverStyle={{ backgroundColor: C.hover, borderRadius: R.lg }}
@@ -1311,9 +1340,9 @@ function GoneRow({ meta, finishedAt, onMenu, onRate }: {
             <Text style={{ color: C.sub, fontSize: 10, fontWeight: '700' }}>{away}</Text>
           </View>
         </View>
-        {meta.author || finishedAt ? (
-          <Text numberOfLines={1} style={T.small}>
-            {[meta.author, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
+        {meta.author || finishedAt || marks.length ? (
+          <Text numberOfLines={marks.length ? 2 : 1} style={T.small}>
+            {[meta.author, ...marks, finishedAt ? `Finished ${formatFinishedDate(finishedAt)}` : ''].filter(Boolean).join(' · ')}
           </Text>
         ) : null}
         <View style={{ marginLeft: -8, marginTop: -4, marginBottom: -6 }}>
