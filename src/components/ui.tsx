@@ -5,6 +5,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint, isDarkTheme } from '../theme';
 import { smallCover } from '../cover-size';
+import { forgetSeen, isSeen, markSeen } from '../seen-pictures';
 import { touch } from '../touch';
 import { shouldAnimateProgress } from '../player/visibility';
 import { isTV, useLayout } from '../layout';
@@ -206,18 +207,20 @@ function TVInput({ style, autoFocus, onBlur, onSubmitEditing, ...props }: React.
 /**
  * One picture that fades in once it has loaded. Give it `key={uri}`: a new picture then starts with its own fade.
  * Resetting a shared fade in an effect instead could run after a cached picture had already loaded, which stopped
- * the fade at its start and left the cover invisible.
+ * the fade at its start and left the cover invisible. One that has been shown before is there at once.
  */
 export function FadeInImage({ uri, duration, style, onShown, ...rest }: { uri: string; duration: number; onShown?: () => void } & Omit<React.ComponentProps<typeof Animated.Image>, 'source' | 'onLoad'>) {
-  const fade = useRef(new Animated.Value(0)).current;
+  const known = useRef(isSeen(uri)).current;
+  const fade = useRef(new Animated.Value(known ? 1 : 0)).current;
   return (
-    <Animated.Image {...rest} source={{ uri }} style={[style, { opacity: fade }]}
-      onLoad={() => Animated.timing(fade, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => { if (finished) onShown?.(); })} />
+    // `fadeDuration` is Android's own fade, which would come on top of this one.
+    <Animated.Image {...rest} source={{ uri }} fadeDuration={0} style={[style, { opacity: fade }]}
+      onLoad={() => { markSeen(uri); if (known) { onShown?.(); return; } Animated.timing(fade, { toValue: 1, duration, useNativeDriver: true }).start(({ finished }) => { if (finished) onShown?.(); }); }} />
   );
 }
 
 /** `small` asks for a smaller picture where there is one. Not for a library book's cover, which is loaded large on its shelf anyway. */
-export function Cover({ title, uri: full, size, small, radius = R.md, style, accessible = false }: { title: string; uri?: string; size: number; small?: boolean; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
+export function Cover({ title, uri: full, size, small, radius = R.md, style, accessible = false, onReady }: { /** The picture, or the placeholder that stands in for it, is on screen. */ onReady?: () => void; title: string; uri?: string; size: number; small?: boolean; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
   const uri = full && small ? smallCover(full, size * PixelRatio.get()) : full;
   const [a, b] = paletteFor(title);
   const clean = prettyName(title);
@@ -225,9 +228,10 @@ export function Cover({ title, uri: full, size, small, radius = R.md, style, acc
   const [failedUri, setFailedUri] = React.useState<string>();
   // The placeholder stays up while the image loads and until the fade-in finishes, then it is dropped
   // so a transparent PNG cannot show it through. Both are kept per uri, so a new one starts over.
-  const [shownUri, setShownUri] = React.useState<string>();
+  const [shownUri, setShownUri] = React.useState(() => (isSeen(uri) ? uri : undefined));
   const failed = !!uri && failedUri === uri;
   const showPlaceholder = !uri || failed || shownUri !== uri;
+  useEffect(() => { if (!uri || failed) onReady?.(); }, [uri, failed]);
   return (
     <View accessible={accessible} accessibilityElementsHidden={!accessible} importantForAccessibility={accessible ? 'auto' : 'no-hide-descendants'}
       style={[{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: C.elevated }, style]}>
@@ -243,7 +247,7 @@ export function Cover({ title, uri: full, size, small, radius = R.md, style, acc
         </View>
       )}
       {!!uri && !failed && (
-        <FadeInImage key={uri} uri={uri} duration={280} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailedUri(uri)} onShown={() => setShownUri(uri)} />
+        <FadeInImage key={uri} uri={uri} duration={280} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => { forgetSeen(uri); setFailedUri(uri); }} onShown={() => { setShownUri(uri); onReady?.(); }} />
       )}
     </View>
   );

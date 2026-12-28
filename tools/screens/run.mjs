@@ -137,8 +137,10 @@ const checks = {
     no((await p.names()).includes('Pause'), 'the mini player is not there, or the book stopped');
     await p.tap(/^The Test Book, Jane Tester/);
     await p.offers(/^Close player$/);
-    await wait(700);
+    await wait(900);
     await p.picture('player-again');
+    const seen = await p.run(`(()=>{let o=1; for(let e=document.querySelector('[aria-label="Close player"]'); e; e=e.parentElement) o*=+getComputedStyle(e).opacity; return o})()`);
+    no(seen > 0.99, `the player opened but stayed see-through (${seen})`);
     const top = await p.run(`document.querySelector('[aria-label="Close player"]').getBoundingClientRect().top`);
     no(top >= 0 && top < 80, `it opened again out of place (${top})`);
     await p.tap(/^Close player$/);

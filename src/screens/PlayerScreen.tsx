@@ -72,12 +72,20 @@ function spotOf(view: View | null, page: View | null, done: (s: Spot | null) => 
   view.measureLayout(page, (x, y, w) => done(spotAt(x, y, w)), () => done(null));
 }
 
+/** One glide for both ways, quick off the mark and soft at the end. */
+const GLIDE = { duration: 380, easing: Easing.bezier(0.25, 0.1, 0.1, 1), useNativeDriver: true };
+/** The player opens after this even if it was never told that it is ready. */
+const OPEN_ANYWAY_MS = 400;
+
 /**
+ * Opening the phone's player is closing it backwards: its cover grows out of the mini player's while the page fades in
+ * around it. The page is built first, unseen, and only then moves: building it takes a few frames, which showed as jitter.
+ *
  * Closing the phone's player: pulled down it follows the finger, and let go it gives way while its cover flies into the
  * mini player's. The arrow and Back close it the same way. Without a cover on screen (reading along) it slides off below.
  */
-function usePullDown({ visible, drawn, height, coverScale, onClose }: {
-  visible: boolean; drawn: boolean; height: number; /** How large the cover is drawn: it shrinks while paused. */ coverScale: number; onClose: () => void;
+function usePullDown({ on, visible, drawn, height, coverScale, onClose }: {
+  on: boolean; visible: boolean; drawn: boolean; height: number; /** How large the cover is drawn: it shrinks while paused. */ coverScale: number; onClose: () => void;
 }) {
   const calm = useCalm();
   const drag = useRef(new Animated.Value(0)).current; // how far the page is pulled down
@@ -89,6 +97,8 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
   const rest = useRef<Spot | null>(null);
   const mini = useRef<Spot | null>(null);
   const leaving = useRef(false);
+  const there = useRef(new Animated.Value(0)).current; // 0 while the page is being built
+  const waiting = useRef<Set<'window' | 'cover'> | null>(null); // what the opening still waits for; null once it has begun
   const pulledAt = useRef(0);
   const now = useRef({ height, coverScale, onClose, calm });
   now.current = { height, coverScale, onClose, calm };
@@ -96,10 +106,48 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
   // Back in place once it is gone, or as it opens again.
   useLayoutEffect(() => {
     if (!visible && drawn) return;
+    drag.stopAnimation();
+    fly.stopAnimation();
     drag.setValue(0);
     fly.setValue(0);
     leaving.current = false;
-  }, [visible, drawn]);
+    if (!visible) return;
+    const plain = !on || now.current.calm;
+    there.setValue(plain ? 1 : 0);
+    waiting.current = plain ? null : new Set(['window', 'cover']);
+    if (plain) return;
+    const id = setTimeout(() => rise(), OPEN_ANYWAY_MS);
+    return () => clearTimeout(id);
+  }, [visible, drawn, on]);
+
+  const rise = useRef(() => {
+    if (!waiting.current || leaving.current) return;
+    waiting.current = null;
+    measure(() => {
+      if (leaving.current) return;
+      const way = art.current && wayTo(0);
+      if (way) fly.setValue(1); else drag.setValue(now.current.height);
+      there.setValue(1);
+      Animated.timing(way ? fly : drag, { ...GLIDE, toValue: 0 }).start();
+    });
+  }).current;
+  /** The window is up, or the cover has its picture. With both, one more frame lets the page be drawn before it moves. */
+  const ready = useRef((what: 'window' | 'cover') => {
+    waiting.current?.delete(what);
+    if (what === 'window' && !art.current) waiting.current?.clear(); // reading along: there is no cover to wait for
+    if (waiting.current?.size === 0) requestAnimationFrame(() => requestAnimationFrame(() => rise()));
+  }).current;
+
+  /** Aims the cover, on a page pulled down this far, at the mini player's. False when either's place is unknown. */
+  const wayTo = (pulled: number): boolean => {
+    const from = rest.current, mine = mini.current;
+    const way = flight(from && { x: from.x, y: from.y + pulled, size: from.size * now.current.coverScale }, mine && { ...mine, size: MINI_COVER });
+    if (!way) return false;
+    to.x.setValue(way.x);
+    to.y.setValue(way.y);
+    to.shrink.setValue(way.scale - 1);
+    return true;
+  };
 
   const measure = (done?: () => void) => {
     rest.current = mini.current = null;
@@ -115,16 +163,12 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
     const go = () => {
       if (begun) return;
       begun = true;
-      const from = art.current && rest.current;
-      const way = flight(from && { x: from.x, y: from.y + pulled, size: from.size * now.current.coverScale }, mini.current && { ...mini.current, size: MINI_COVER });
-      if (!way) {
+      there.setValue(1);
+      if (!art.current || !wayTo(pulled)) {
         Animated.timing(drag, { toValue: now.current.height, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(end);
         return;
       }
-      to.x.setValue(way.x);
-      to.y.setValue(way.y);
-      to.shrink.setValue(way.scale - 1);
-      Animated.timing(fly, { toValue: 1, duration: 380, easing: Easing.bezier(0.25, 0.1, 0.1, 1), useNativeDriver: true }).start(end);
+      Animated.timing(fly, { ...GLIDE, toValue: 1 }).start(end);
     };
     if (pulled > 0 && mini.current && (rest.current || !art.current)) return go();
     setTimeout(go, 150); // it closes even if the measuring never answers
@@ -145,16 +189,18 @@ function usePullDown({ visible, drawn, height, coverScale, onClose }: {
   })).current;
 
   const parts = useRef({
-    /** Everything but the cover fades out as it flies. */
-    fade: fly.interpolate({ inputRange: [0, 0.7], outputRange: [1, 0], extrapolate: 'clamp' }),
+    // Everything but the cover fades out as it flies: the text and buttons at once, then the page behind them. The other
+    // way round when opening, so the player's text never lies over the Library's.
+    fade: fly.interpolate({ inputRange: [0, 0.35], outputRange: [1, 0], extrapolate: 'clamp' }),
+    backFade: fly.interpolate({ inputRange: [0.25, 0.9], outputRange: [1, 0], extrapolate: 'clamp' }),
     /** The plain page behind the player: it hides the app as the player opens, and is gone at the first pull. */
-    behind: Animated.multiply(drag.interpolate({ inputRange: [0, 1], outputRange: [1, 0], extrapolate: 'clamp' }),
-      fly.interpolate({ inputRange: [0, 0.01], outputRange: [1, 0], extrapolate: 'clamp' })),
+    behind: Animated.multiply(there, Animated.multiply(drag.interpolate({ inputRange: [0, 1], outputRange: [1, 0], extrapolate: 'clamp' }),
+      fly.interpolate({ inputRange: [0, 0.01], outputRange: [1, 0], extrapolate: 'clamp' }))),
     cover: [{ translateX: Animated.multiply(fly, to.x) }, { translateY: Animated.multiply(fly, to.y) }, { scale: Animated.add(1, Animated.multiply(fly, to.shrink)) }],
   }).current;
   /** In a browser, letting go of the mouse after a pull is also a click on what is under it; that one is ignored. */
   const unlessPulled = (press: () => void) => () => { if (Date.now() - pulledAt.current > 100) press(); };
-  return { drag, art, page, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
+  return { drag, there, ready, art, page, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
 }
 
 /** Its own tag, so leaving car mode does not end it, nor the other way round. */
@@ -260,11 +306,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const [whoSpot, setWhoSpot] = useState<WhoSpot | null>(null);
   const [clipNote, setClipNote] = useState<string | null>(null); // the clip whose note the sheet opens on
   const clip = useClipButton();
-  // Motion (1.3.42): the player rises into place, a press of play sends out a ring, a skip says how far it went.
+  // Motion (1.3.42): on a wide screen the player rises into place, a press of play sends out a ring, a skip says how far it went.
   const calm = useCalm();
+  const pulls = !wide && !isTV; // a phone's player can be pulled down, and opens its own way
   const rise = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!visible || calm) return;
+    if (!visible || calm || pulls) return;
     rise.setValue(0);
     Animated.spring(rise, { toValue: 1, speed: 14, bounciness: 4, useNativeDriver: true }).start();
   }, [visible]);
@@ -343,7 +390,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   useEffect(() => {
     if (!visible || !p.book) return;
     getHcToken().then((t) => setHcOn(!!t));
-    getLink(p.book.id).then((l) => setHcLink(l ?? null));
+    // The same link again must not redraw the player, which is on its way in just now.
+    getLink(p.book.id).then((l) => setHcLink((prev) => (prev && l && JSON.stringify(prev) === JSON.stringify(l) ? prev : l ?? null)));
   }, [visible, p.book?.id]);
 
   useEffect(() => {
@@ -529,9 +577,18 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // Car mode is a separate full-screen layer, so the fade is suspended while it is up. Not on a TV:
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
   // neither, so the controls would be gone for good.
-  const pull = usePullDown({ visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
+  const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
+  // Made once: a new one on each redraw would take the place of one that is moving, which shows as a stutter.
+  const pageMoves = useRef({
+    opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }),
+    transform: [
+      { translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }), pull.drag) },
+      { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+    ],
+  }).current;
   const chromeActive = visible && (reading || showingText) && sheet === null && !carMode && !isTV;
   const { hidden: chromeHidden, collapsed: chromeCollapsed, opacity: chromeOpacity, poke: chromePoke, revealedAt } = useIdleChrome(chromeActive);
+  const chromeFade = useRef(Animated.multiply(chromeOpacity, pull.fade)).current;
 
   // The touch that reveals the chrome must not also seek (paragraphs are tap-to-seek). `touchHidden`
   // records whether the chrome was hidden when this touch began, before `poke` reveals it, and
@@ -613,7 +670,6 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // The top row is the same in both layouts; on desktop there is no chapters button, because
   // the chapter list lives in the right pane, not a sheet.
   const menuButton = <IconButton label="More for this book" name="ellipsis-horizontal" onPress={() => setSheet('menu')} size={22} />;
-  const pulls = !twoPane && !wide && !isTV; // a phone's player can be pulled down
   const closePage = pulls ? pull.close : onClose;
   const headerRow = (desktop: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -766,7 +822,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // so the text fills the screen. When Read is off nothing changes.
   const singleBody = (
     <>
-      <Animated.View {...(pulls ? pull.pan : {})} style={{ opacity: Animated.multiply(chromeOpacity, pull.fade), display: chromeCollapsed ? 'none' : 'flex' }}>
+      <Animated.View {...(pulls ? pull.pan : {})} style={{ opacity: chromeFade, display: chromeCollapsed ? 'none' : 'flex' }}>
         {headerRow(wide)}
       </Animated.View>
       {reading ? (
@@ -778,7 +834,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <Animated.View style={{ transform: pull.cover }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
               <Tap onPress={pull.unlessPulled(() => setSheet('menu'))} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
-                <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} />
+                <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} onReady={() => pull.ready('cover')} />
                 <SnowCap inset={R.lg} h={12} seed={2} />
               </Tap>
             </Animated.View>
@@ -788,7 +844,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           <Animated.View style={{ opacity: pull.fade }}>{titleRow}</Animated.View>
         </>
       )}
-      <Animated.View style={{ opacity: Animated.multiply(chromeOpacity, pull.fade), display: chromeCollapsed ? 'none' : 'flex' }}>
+      <Animated.View style={{ opacity: chromeFade, display: chromeCollapsed ? 'none' : 'flex' }}>
         {controls(wide, reading)}
       </Animated.View>
     </>
@@ -838,7 +894,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   );
 
   return (
-    <Modal visible={visible} animationType={calm ? 'slide' : 'fade'} onRequestClose={closePage} statusBarTranslucent transparent={pulls}>
+    <Modal visible={visible} animationType={calm ? 'slide' : pulls ? 'none' : 'fade'} onShow={() => pull.ready('window')} onRequestClose={closePage} statusBarTranslucent transparent={pulls}>
       <View style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg }}>
       {pulls ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, opacity: pull.behind }]} /> : null}
       {/* Any touch anywhere in the player is input for the immersive reading timer. This bubbling
@@ -846,15 +902,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
           usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
           that keeps the chrome hidden. */}
       <Animated.View ref={pull.page} collapsable={false}
-        style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg, opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }), transform: [
-          { translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }), pull.drag) },
-          { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
-        ] }}
+        style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg, opacity: pulls ? pull.there : pageMoves.opacity, transform: pageMoves.transform }}
         onTouchStart={onRootTouchStart}
       >
         {/* Darker behind the chapter list, and darkest behind the read-along text. */}
         {/* Kept as one finished picture on Android, so moving it costs nothing. */}
-        <Animated.View pointerEvents="none" renderToHardwareTextureAndroid={pulls} style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.fade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
+        <Animated.View pointerEvents="none" renderToHardwareTextureAndroid={pulls} style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.backFade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
           fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         </Animated.View>
