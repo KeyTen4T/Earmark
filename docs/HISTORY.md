@@ -17,6 +17,9 @@ in the private `KeyTen4T/Earmark-private`.
   - `follow` hangs on the player's status reports, as timers stop on a locked phone. It is quiet while a file or seek is on its way, and never touches playback or the sync.
   - Plugin: `earmark_follow.lua`, off until switched on. It asks every 5 s in a subprocess with the ETag (304 costs nothing of GitHub's limit), so KOReader never stands still. A Date header has whole seconds:
     `core.clock` narrows the difference between the clocks with each answer. A paragraph over two pages turns by the share of its text on the first.
+  - The user tried it on their Pixel 7 and Kindle: "It works!", but late. The phone's clock was 2.2 s ahead of real time (it sets itself only now and then), so all it said was late by that. Now the phone
+    narrows its difference to GitHub's clock too (`narrowAhead`, four `/rate_limit` calls as a book opens; a browser hides the Date header and trusts its clock). Also asked every 2 s instead of 5, and shown 0.3 s early for the e-ink screen.
+  - Underlined, not shaded: the user's wish (KOReader's own `underscore`).
   - Pages turned while following are not reading. After a pause, `seen` is put 10 s later, so reading on isn't answered with "which place?".
   - Also fixed: KOReader saves a book's settings after `CloseDocument`, when the plugin had dropped its state, so pages read before the first successful sync were forgotten.
   - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. The whole of it together was not yet seen.

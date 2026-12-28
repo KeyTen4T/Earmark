@@ -7,7 +7,7 @@ import { atOnce } from '../src/slices';
 import { parseEpub } from '../src/readalong/epub';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { checkOf, parseFromReader, parseToReader, withBook, type BookForReader } from '../src/kindle/format';
-import { liveFrom, movedLive, mustTell, type Live, type Playing } from '../src/kindle/live';
+import { liveFrom, middle, movedLive, narrowAhead, mustTell, type Ahead, type Live, type Playing } from '../src/kindle/live';
 import { audioAt, firstWord, paragraphAt, paragraphHeard, placeSteps, probesOf } from '../src/kindle/places';
 
 const page = (body: string) => strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`);
@@ -141,4 +141,15 @@ test('the reader is told when something other than time passing happened', () =>
   const moved = movedLive(live, later(40, { playing: false })) as Live;
   assert.ok(moved.lines === live.lines && !mustTell(moved, later(400, { playing: false, time: moved.time })));
   assert.equal(movedLive(live, later(0, { file: 8 })), null);
+});
+
+test('how far a clock is off is known better with each answer, and anew once it was set', () => {
+  const off = -2224; // this phone is ahead of GitHub
+  let range: Ahead | null = null;
+  const ask = (at: number, by = off) => { range = narrowAhead(range, Math.floor((at + 150 + by) / 1000) * 1000, at, at + 300); return range; };
+  for (const at of [1_000_000, 1_001_430, 1_002_900, 1_004_310]) { const [least, most] = ask(at); assert.ok(least <= off && off <= most); }
+  assert.ok(Math.abs(middle(range) - off) < 350, String(range));
+  ask(1_010_000, 60_000);
+  assert.ok(Math.abs(middle(range) - 60_000) < 700);
+  assert.equal(middle(null), 0);
 });

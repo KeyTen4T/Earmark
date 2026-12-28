@@ -44,6 +44,19 @@ const OFF_S = 1.5;
 const timeNow = (p: Pick<Playing, 'time' | 'at' | 'rate' | 'playing'>, now: number): number =>
   p.playing ? p.time + (Math.max(0, now - p.at) / 1000) * p.rate : p.time;
 
+/** How far GitHub's clock is ahead of this device's (ms, negative when behind): at least and at most. */
+export type Ahead = [least: number, most: number];
+/**
+ * Narrowed with each answer, as its Date has whole seconds only. One that doesn't fit means that a clock was set, and starts again.
+ * The reader does the same (core.clock), so both count on one clock: a phone's can be seconds off, and all it says would be late by that.
+ */
+export function narrowAhead(range: Ahead | null, date: number, sent: number, got: number): Ahead {
+  const least = date - got, most = date + 1000 - sent;
+  if (!range || Math.max(range[0], least) > Math.min(range[1], most)) return [least, most];
+  return [Math.max(range[0], least), Math.min(range[1], most)];
+}
+export const middle = (range: Ahead | null): number => (range ? Math.round((range[0] + range[1]) / 2) : 0);
+
 /** Whether what the reader was told last no longer describes the player. */
 export function mustTell(told: Live | null, now: Playing): boolean {
   if (!told) return now.playing; // a book that is only open is nothing to follow

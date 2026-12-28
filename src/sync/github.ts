@@ -104,6 +104,12 @@ export async function readFiles(token: string, id: string, signal?: AbortSignal)
   return Object.fromEntries(Object.entries<any>(files).filter(([, f]) => typeof f?.content === 'string' && !f.truncated).map(([k, f]) => [k, f.content]));
 }
 
+/** GitHub's time in whole seconds (ms), or null where the answer's headers don't show it: a browser hides them. Costs nothing of the limit. */
+export async function githubTime(token: string): Promise<number | null> {
+  const at = Date.parse((await call(token, '/rate_limit', { cache: 'no-store' })).headers?.get?.('date') ?? '');
+  return Number.isFinite(at) ? at : null;
+}
+
 /** Changes this one file; the gist's others stay as they are. */
 export async function writeFile(token: string, id: string, name: string, content: string, signal?: AbortSignal): Promise<void> {
   const res = await call(token, `/gists/${id}`, { method: 'PATCH', body: JSON.stringify({ files: { [name]: { content } } }) }, signal);

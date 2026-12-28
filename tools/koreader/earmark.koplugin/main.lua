@@ -283,7 +283,7 @@ function Earmark:addToMainMenu(menu_items)
             { text = _("Sync this book now"), enabled_func = function() return self.state ~= nil end, callback = function() self:sync("menu") end },
             {
                 text = _("Follow the audiobook"),
-                help_text = _("While a book plays in Earmark on another device, the paragraph being read out is highlighted here and the pages turn by themselves. Wi-Fi and the screen stay on meanwhile."),
+                help_text = _("While a book plays in Earmark on another device, the paragraph being read out is underlined here and the pages turn by themselves. Wi-Fi and the screen stay on meanwhile."),
                 checked_func = function() return G_reader_settings:isTrue("earmark_follow") end,
                 callback = function() self:toggleFollow() end,
             },

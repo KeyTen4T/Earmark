@@ -1,4 +1,4 @@
--- Follows the audiobook while it plays on another device: highlights the paragraph being read out and turns the pages.
+-- Follows the audiobook while it plays on another device: underlines the paragraph being read out and turns the pages.
 -- What to show comes from Earmark (src/kindle/live.ts): when each of the next paragraphs starts, and where the player was at
 -- one moment. The time in between is kept here; GitHub is only asked whether something else happened.
 local Device = require("device")
@@ -6,6 +6,7 @@ local Event = require("ui/event")
 local Geom = require("ui/geometry")
 local NetworkMgr = require("ui/network/manager")
 local PluginShare = require("pluginshare")
+local Size = require("ui/size")
 local UIManager = require("ui/uimanager")
 local ffiutil = require("ffi/util")
 local json = require("json")
@@ -15,9 +16,10 @@ local core = require("earmark_core")
 local gist = require("earmark_gist")
 local request = require("earmark_request")
 
-local ASK_S = 5         -- between two questions while there is something to follow
+local ASK_S = 2         -- between two questions while there is something to follow
 local ASK_IDLE_S = 30   -- once nothing has played for IDLE_S
 local IDLE_S = 600
+local LEAD_S = 0.3      -- an e-ink screen takes about this long to show a change
 local TROUBLE_S = 20
 local ANSWER_S = 40     -- a question that takes longer is given up
 
@@ -117,6 +119,7 @@ end
 
 function Follow:answered(answer)
     if not self.active then return end
+    local before = self:now() - socket.gettime() * 1000
     if answer.date and answer.sent then self.clock = core.clock(self.clock, core.http_time(answer.date), answer.sent, answer.got) end
     if answer.status == 200 then
         self.etag = answer.etag
@@ -125,6 +128,8 @@ function Follow:answered(answer)
         G_reader_settings:delSetting("earmark_gist") -- made anew by Earmark, perhaps
     elseif answer.status ~= 304 then
         return self:askIn(TROUBLE_S)
+    elseif self:playing() and math.abs(self:now() - socket.gettime() * 1000 - before) > 50 then
+        self:show() -- the clock is known better now: what is due next is due at another moment
     end
     if self:playing() then self.played_at = socket.gettime() end
     self:askIn(socket.gettime() - self.played_at > IDLE_S and ASK_IDLE_S or ASK_S)
@@ -157,7 +162,7 @@ end
 -- ---- Showing ----
 
 function Follow:now()
-    return (socket.gettime() + (self.clock and (self.clock[1] + self.clock[2]) / 2 or 0)) * 1000
+    return (socket.gettime() + (self.clock and (self.clock[1] + self.clock[2]) / 2 or 0) + LEAD_S) * 1000
 end
 
 function Follow:show()
@@ -178,7 +183,7 @@ function Follow:show()
     if live.playing then
         local next_at = live.lines[n + 1] and live.lines[n + 1][1] or live["until"] + 21
         if turn and turn < next_at then next_at = turn end
-        UIManager:scheduleIn(math.max(0.1, (next_at - time) / live.rate + 0.05), self.show_task)
+        UIManager:scheduleIn(math.max(0.1, (next_at - time) / live.rate + 0.01), self.show_task)
     end
 end
 
@@ -276,13 +281,16 @@ function Follow:mark(mark)
     -- Only the part of the screen that changes, and without the flash of a page turn.
     local boxes = self:boxes(was)
     for _, b in ipairs(self:boxes(mark)) do boxes[#boxes + 1] = b end
-    if #boxes > 0 then UIManager:setDirty(self.ui.dialog, "ui", Geom.boundingBox(boxes)) end
+    if #boxes == 0 then return end
+    local area = Geom.boundingBox(boxes)
+    area.h = area.h + 2 * Size.line.thick -- the line is just below the text
+    UIManager:setDirty(self.ui.dialog, "ui", area)
 end
 
 --- Called by KOReader for every page it draws.
 function Follow:paintTo(bb, x, y)
     for _, b in ipairs(self:boxes(self.marked)) do
-        bb:darkenRect(x + b.x, y + b.y, b.w, b.h, 0.2)
+        self.ui.view:drawHighlightRect(bb, x, y, b, "underscore") -- as KOReader draws an underlined passage
     end
 end
 

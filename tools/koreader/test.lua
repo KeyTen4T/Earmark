@@ -79,6 +79,7 @@ local clock, later, slept = 0, {}, nil
 fakes["socket"] = { gettime = function() return clock end }
 fakes["device"] = { isKindle = function() return true end }
 fakes["pluginshare"] = {}
+fakes["ui/size"] = { line = { thick = 2 } }
 fakes["ui/geometry"] = { boundingBox = function(b) return b[1] end }
 fakes["ui/network/manager"].isConnected = function() return online end
 fakes["ui/uimanager"].setDirty = function() end
@@ -313,25 +314,27 @@ local function follow(at)
         getPageFromXPointer = function(_, xp) return page_of(xp) end, getCurrentPage = function() return page_of(place) end, getVisiblePageCount = function() return 1 end,
         getPageXPointer = function(_, n) return P(math.floor((n - 1) / 2) + 2, n % 2 == 1 and 1 or 11) end,
         getTextFromXPointers = function(_, a, b) return ("x"):rep(100 * (b:match("p%[(%d+)") - a:match("p%[(%d+)"))) end,
-        getScreenBoxesFromPositions = function(_, a) return page_of(a) == page_of(place) and { { x = 0, y = 0, w = 1, h = 1, from = a } } or {} end,
+        getScreenBoxesFromPositions = function(_, a) return page_of(a) == page_of(place) and { { x = 0, y = 5, w = 100, h = 20, from = a } } or {} end,
     }
     local ui = {
         menu = { registerToMainMenu = function() end }, rolling = { getLastProgress = function() return place end }, document = doc, dialog = dialog,
         doc_settings = { readSetting = function(_, k) return kept[k] end, saveSetting = function(_, k, v) kept[k] = v end }, link = { addCurrentLocationToStack = function() end },
-        view = { view_modules = {}, registerViewModule = function(v, k, m) v.view_modules[k] = m end },
+        view = { view_modules = {}, registerViewModule = function(v, k, m) v.view_modules[k] = m end,
+            drawHighlightRect = function(_, _, _, _, rect, how) drawn[#drawn + 1] = how .. " " .. rect.from end },
     }
     plugin = Earmark:new{ ui = ui }
     ui.handleEvent = function(_, e) plugin:onPageUpdate(); place = e.args[1] end
     shown = {}
     plugin:onReaderReady()
     return {
-        plugin = plugin, page = function() return page_of(place) end, turn = function(xp) plugin:onPageUpdate(); place = xp end,
+        plugin = plugin, page = function() return page_of(place) end,
+        drawn = function() drawn = {}; ui.view.view_modules.earmark_follow:paintTo({}, 0, 0); return table.concat(drawn, ",") end, turn = function(xp) plugin:onPageUpdate(); place = xp end,
         lit = function() local m = ui.view.view_modules.earmark_follow; return m and m.marked and m.marked.from end,
     }
 end
 test("highlights what is read out, and turns the page with it", function()
     clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); pass(4)
-    assert(b.lit() == P(3, 8) and b.page() == 3 and slept == true)
+    assert(b.lit() == P(3, 8) and b.page() == 3 and slept == true and b.drawn() == "underscore " .. P(3, 8))
     pass(10); assert(b.lit() == P(3, 9) and b.page() == 3)
     pass(20); assert(b.lit() == P(3, 11) and b.page() == 4)
     assert(not b.plugin:hasRead(), "going along is not reading")
