@@ -29,7 +29,7 @@ To update the plugin later, copy the folder over the old one and restart KOReade
 
 ## Getting the book onto the Kindle
 
-With your own read-along server (`tools/readalong/server`, version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs Earmark 1.3.61 or later, and `earmark.koplugin` copied to the Kindle again.
+With your own [read-along server](docs/READALONG-SERVER.md) (version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs Earmark 1.3.61 or later, and `earmark.koplugin` copied to the Kindle again.
 
 1. In Earmark, hold a book and choose **Send to Kindle**. The server fetches the EPUB its read-along was made from out of TorBox. A book without a read-along has its EPUB picked by name, and Earmark asks first whether it is the right one.
 2. Open KOReader with Wi-Fi on. The book downloads by itself, next to your other books (in KOReader's home folder), and a line on the screen says so. If KOReader was open already, that takes up to a minute in the file list and up to five with a book open.

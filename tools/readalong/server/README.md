@@ -12,7 +12,13 @@ See `../SERVER-DESIGN.md` for why it exists and `../README.md` for the tool itse
 - `Dockerfile`, `docker-compose.yml` — the container and its caps.
 - `test_pickup.py`, `test_server.py` — offline tests (fake tool, fake GitHub API; no network).
 
-## Deploy (on the Oracle server, from the repo)
+New to this? Start with [what the server is for and what it needs](../../../docs/READALONG-SERVER.md).
+
+## Deploy (on your server, from a copy of this repository)
+
+`docker-compose.yml` assumes Nginx Proxy Manager in Docker, on a network called `nginx-proxy-manager_default`, and opens no port
+of its own. With another proxy, change the network's name there. To use it on your home network without a proxy, take both
+`networks` parts out and add `ports: ["8080:8080"]` to the service; the address is then `http://<its IP>:8080/readalong`.
 
 ```sh
 cd tools/readalong
