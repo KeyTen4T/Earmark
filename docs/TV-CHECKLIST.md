@@ -1,6 +1,6 @@
 # One evening with a TV
 
-Nearly everything on the "Not yet seen for real" list in `CLAUDE.md` is about a TV. This goes through it with a remote, in
+Nearly everything on the "Not yet seen for real" list in `STATUS.md` is about a TV. This goes through it with a remote, in
 about 40 minutes. Note what fails, with the step's number; a photo of the screen helps. Update the app first
 (Settings → Check for updates).
 
