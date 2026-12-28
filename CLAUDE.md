@@ -140,7 +140,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
   stops before the listener's spot, and claims are checked against the text (`src/quiz.ts`, `src/previously.ts`).
 - **Files in a picked folder** (Android): write with `copyInto` (`src/surround.ts`); expo-file-system's `copy` fails there.
 - **Downloads** live in a folder the user can open. Delete only files the record or its `shared.json` names, never the folder's other contents, and an original only after its
-  copy is saved as the one to play. expo-file-system can't create files there: use `src/downloads/shared-folder.ts`. A file with `saved` keeps that name. Versions up to 1.3.57 don't see moved books.
+  copy is saved as the one to play. expo-file-system can't create files there: use `src/downloads/shared-folder.ts`. A file with `saved` keeps that name. Names there go through `plain` (`state.ts`): a `[` in one makes every `File` call throw. Versions up to 1.3.57 don't see moved books.
 - **Unfinished downloads**: `kept` in a file's record is what is certainly on disk (`syncFile` first), and only that much is resumed from; the final size must still match. No connection means
   waiting (`hold`), never a failure. The JS loop downloads; Android's job (`EarmarkJob.kt`) only keeps it alive, or starts it again without a screen (`runDownloads`), so nothing there may need the UI.
 - **Notifications** go through `src/background.ts`, and only while the app is closed; open, it is a toast. Permission is asked once, at the first download or added book.

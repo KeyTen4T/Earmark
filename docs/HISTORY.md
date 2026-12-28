@@ -21,6 +21,8 @@ in the private `KeyTen4T/Earmark-private`.
   - A Downloads page (Library's "…" menu, and Settings), a download button in the player's menu, and "Use mobile data" in the "Will download on Wi-Fi" message.
   - Tried on an emulated phone (Android 15) with a made-up TorBox: swiped away, killed partway (back in a second, went on from 33.7 of 50.4 MB, the file identical in the end), a cut connection,
     Wi-Fi off and on, one book on mobile data, both notifications, removing one partway, playing from the page. Android 13 and older, a TV, a restart and a real account were not tried.
+  - A book whose file or folder name holds `[ ] { } ^` or a backtick never downloaded since 1.3.58 ("Illegal character in path", found by the user with a file ending "[Opus 5.1ch Encode].opus"):
+    expo-file-system leaves those in a file's address and Android's `URI` refuses them. `plain` (`src/downloads/state.ts`) now writes brackets as round ones and drops the rest. Checked on the emulator.
   - Known: the "is downloaded" notification stays if the book is removed before it is tapped or swiped away.
 - **1.3.59: smoother** (27 Dec), the "smoothness set" the user picked from a list of ideas, then tuned over five test builds on their Pixel 7.
   - The phone's player closes by pulling it down, by 1/3.5 of the screen however fast the finger was (a short flick closed it by accident). Its cover flies into the mini player's,

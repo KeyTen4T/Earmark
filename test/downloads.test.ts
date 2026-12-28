@@ -246,6 +246,19 @@ test('downloads: a folder name is readable and no other book has it', () => {
   assert.equal(sharedFolderName('100% #1', undefined, {}, () => false), '100 1');
 });
 
+test('downloads: names in the shared folder hold no sign Android refuses in a file address', () => {
+  const file = 'HP/Harry Potter and the Philosopher’s Stone [Opus 5.1ch Encode].opus';
+  const one = (name: string) => sharedNames(createBook({ id: 1, hash: 'h', name: 'B', files: [{ id: 5, name, size: 1 }] }))[5];
+  assert.equal(one(file), 'Harry Potter and the Philosopher’s Stone (Opus 5.1ch Encode).opus');
+  assert.equal(sharedFolderName('Dune [Unabridged]', '{Frank} Herbert', {}, () => false), '(Frank) Herbert - Dune (Unabridged)');
+  for (let c = 32; c < 127; c++) {
+    const sign = String.fromCharCode(c);
+    for (const name of [one(`a${sign}b.mp3`), sharedFolderName(`a${sign}b`, undefined, {}, () => false)]) {
+      assert.match(name, /^[A-Za-z0-9 _\-!.~'()*,;:$&+=@]+$/, `the sign ${sign}`);
+    }
+  }
+});
+
 test('downloads: files on two discs with one name stay in order', () => {
   const b = createBook({ id: 1, hash: 'h', name: 'B', files: [{ id: 5, name: 'B/CD1/01.mp3', size: 1 }, { id: 9, name: 'B/CD2/01.mp3', size: 1 }] });
   assert.deepEqual(sharedNames(b), { 5: '01 - 01.mp3', 9: '02 - 01.mp3' });

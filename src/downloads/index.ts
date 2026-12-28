@@ -120,8 +120,10 @@ function noteProgress(key: string): void {
 function tellEnd(book: DownloadBook): void {
   const done = book.status === 'complete';
   const text = done ? `“${workTitle}” is downloaded` : `“${workTitle}” stopped downloading`;
-  if (appOpen()) toast(done ? text : `${text}: ${book.error ?? 'unknown error'}`, done ? 'ok' : 'err');
-  else notify(`download:${book.hash}`, text, done ? 'Ready to play, also without a connection.' : `${book.error ?? 'Unknown error'}. Open Earmark to try again.`);
+  // Android's own errors run to several lines of code. The Downloads page has them whole.
+  const why = !book.error || /exception|hostfunction/i.test(book.error) ? 'Something went wrong on this device' : book.error;
+  if (appOpen()) toast(done ? text : `${text}: ${why}`, done ? 'ok' : 'err');
+  else notify(`download:${book.hash}`, text, done ? 'Ready to play, also without a connection.' : `${why}. Open Earmark to try again.`);
 }
 
 // ---- Public read API ----

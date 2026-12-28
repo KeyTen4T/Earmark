@@ -128,8 +128,11 @@ export function remove(downloads: Downloads, hash: string): Downloads {
 /** What a book's folder holds, kept in the app's own storage too, so its files are found if the list is lost. */
 export type SharedNote = { folder: string; names: Record<number, string> };
 
-/** Signs that mean something in a file's address are left out, as not everything that reads one undoes them. */
-const plain = (name: string) => name.replace(/[%#]+/g, ' ');
+/**
+ * Signs that mean something in a file's address are left out, as not everything that reads one undoes them. The rest
+ * here expo-file-system leaves as they are in an address, and Android then refuses the file.
+ */
+const plain = (name: string) => name.replace(/[[{]/g, '(').replace(/[\]}]/g, ')').replace(/[%#^`]+/g, ' ');
 
 /** A readable folder name that no other book has; `exists` says what else is there. */
 export function sharedFolderName(title: string, author: string | undefined, downloads: Downloads, exists: (name: string) => boolean): string {
