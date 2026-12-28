@@ -4,7 +4,9 @@ Moved out of `CLAUDE.md` on 27 Dec 2026, so it isn't loaded on every call. Searc
 
 ## Releases, newest first, with the files they are about
 
-- **Current release: 1.3.60** (versionCode 69): downloads resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
+- **Current release: 1.3.61** (versionCode 70): a Kindle with KOReader gets books sent from Earmark (`src/kindle/send.ts`, `tools/readalong/server/pickup.py`, `earmark_books.lua`, `earmark_watch.lua`), underlines along with the audio
+  (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) and accepts another copy of the same edition; on the desktop the player opens and closes in one spot.
+  1.3.60: downloads resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
   (`src/background.ts`, `src/ready-watch.ts`, `EarmarkJob.kt`, `DownloadsSheet.tsx`), and books with `[` in a file name can be downloaded.
   1.3.59: the phone's player is pulled down to close and its cover flies to and from the mini player (`PullPage.kt`, `usePullDown`), and panels slide away.
   1.3.58: a download is kept once, in a folder other apps can open (`src/downloads/shared-folder.ts`).
@@ -47,7 +49,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 
 Take a line off once the user or a real device has shown it to work.
 
-- Not released (branch `desktop-player-consistency`): the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).
+- 1.3.61: the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).
 - 1.3.60: its parts one by one on a real phone (the user tried test builds with their own account: "it works", without saying which parts), another service than TorBox, Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
   at the times Android picks itself (on the emulator it was made to run). Tried on an emulated Android 15 phone with a made-up TorBox.
 - 1.3.59: closing by a pull run by Android itself, on a phone (the user tried the pull up to the build before: "works great"), a pull while reading along on any device,
@@ -60,8 +62,8 @@ Take a line off once the user or a real device has shown it to work.
 - 1.3.55: several EPUB servers syncing between two real devices, one of them on an older version.
 - 1.3.55: the direct EPUB sources (`scrapers/ebooks-*.json`) on a TV or the desktop app (the user tried them on the phone: "it works", without saying which parts).
 - 1.3.55: EPUBs by direct download through TorBox, with a real account (written from TorBox's documentation).
-- Not released: "Send to Kindle" works on real devices, downloading by itself included (43 seconds after sending, 28 Dec); what looking for books costs in battery is not yet seen.
-- Not released: highlighting along on a Kindle (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) with the phone locked for long, from the desktop app, and on any devices but the user's Pixel 7 and Kindle (there, 28 Dec: "it's in step"). Kindle sync itself works there too.
+- 1.3.61: "Send to Kindle" works on real devices, downloading by itself included (43 seconds after sending, 28 Dec); what looking for books costs in battery is not yet seen.
+- 1.3.61: highlighting along on a Kindle (`src/kindle/live.ts`, `follow.ts`, `earmark_follow.lua`) with the phone locked for long, and on any devices but the user's Pixel 7 and Kindle (there, 28 Dec: "it's in step"). Kindle sync itself works there too.
 - 1.3.54: the Linux phone packages on a real phone (sound, on-screen keyboard, lock screen, playing with the screen off); automatic backups on Android (the folder picker, writing and thinning out; the desktop part only with a made-up bridge and unit tests),
   and an update to Earmark's own signing key on a real phone or TV (tried on an Android 15 emulator).
 - A TV evening through `docs/TV-CHECKLIST.md`, which covers most of what follows.

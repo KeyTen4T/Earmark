@@ -9,9 +9,9 @@ This file loads on every call: keep it short. Elsewhere, to be searched rather t
 - `docs/BUILDING.md`: **read it before** testing in the app, on an emulator or a phone, building or releasing.
 - `tools/readalong/STATUS.md`: only for read-along work.
 
-## Now (27 Dec 2026)
+## Now (28 Dec 2026)
 
-- **Current release: 1.3.60** (versionCode 69). Start new work from `main`.
+- **Current release: 1.3.61** (versionCode 70). Start new work from `main`.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).

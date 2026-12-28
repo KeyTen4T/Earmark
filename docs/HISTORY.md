@@ -11,7 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Not released yet: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
+- **Current release: 1.3.61** (28 Dec): this entry and the three below.
+- **1.3.61: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
   - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,
     not when the download starts: Wi-Fi may break off. After 7 days it goes anyway. The code travels in a header, as proxies log addresses.
   - The app (`src/kindle/send.ts`) sends hash and file id and puts address, code and size in `earmark-books.json` of the Kindle's gist. The EPUB is the read-along's; any other is confirmed by name first.
@@ -21,8 +22,9 @@ in the private `KeyTen4T/Earmark-private`.
   - Later that day on the live server, a Pixel 7 and a real Kindle: the book arrived and the server deleted its copy, but it was not offered by itself, as KOReader was already open and only looked when starting, waking,
     connecting, or opening a book. `earmark_watch.lua` now asks once a minute among the files and every five minutes in a book, beside KOReader like following does. The user wants the battery spared: never turn Wi-Fi on or
     keep the Kindle awake for it, and nothing is asked asleep.
-  - Then, at the user's wish, no question any more and no folder of its own: it downloads by itself into KOReader's home folder, in a process beside KOReader, and doesn't open. Three tries, then only by hand. Checked in LuaJIT only.
-- **Not released yet: a Kindle highlights along with the audio** (28 Dec, branch `kindle-live-highlight`), asked for by the user: whole paragraphs, no words or sentences.
+  - Then, at the user's wish, no question any more and no folder of its own: it downloads by itself into KOReader's home folder, in a process beside KOReader, and doesn't open. Three tries, then only by hand. Checked in LuaJIT, then by the user on their Kindle.
+  - The user saw no underline with the installed desktop app: that was the released 1.3.60, which only sends the place. With a build of this branch it underlined from the desktop too.
+- **1.3.61: a Kindle highlights along with the audio** (28 Dec, branch `kindle-live-highlight`), asked for by the user: whole paragraphs, no words or sentences.
   - No constant link: `src/kindle/live.ts` puts the start of each paragraph for the next half hour in `earmark-live.json` (same gist, only Earmark writes it), with where the player was at one moment.
     The Kindle keeps the time from there. It is told again only for a pause, a skip, another speed or file, or when under 5 minutes of lines are left; at most every 4 s (`src/kindle/follow.ts`).
   - `follow` hangs on the player's status reports, as timers stop on a locked phone. It is quiet while a file or seek is on its way, and never touches playback or the sync.
@@ -34,17 +36,16 @@ in the private `KeyTen4T/Earmark-private`.
   - Pages turned while following are not reading. After a pause, `seen` is put 10 s later, so reading on isn't answered with "which place?".
   - Also fixed: KOReader saves a book's settings after `CloseDocument`, when the plugin had dropped its state, so pages read before the first successful sync were forgotten.
   - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. Then by the user on their Pixel 7 and Kindle: "it's in step", after the clock fix. Not tried: the phone locked for long, the desktop app.
-- **Not released yet: another copy of the same edition on the Kindle** (28 Dec, same branch). On the user's Kindle the very same text was refused: its paragraphs were numbered 2 further on, 7 elsewhere.
+- **1.3.61: another copy of the same edition on the Kindle** (28 Dec, same branch). On the user's Kindle the very same text was refused: its paragraphs were numbered 2 further on, 7 elsewhere.
   - The plugin tries the exact paths first, then looks for each probe up to 30 paragraphs around (`core.match_near`), at least 4 of 5 found; `state.off` remembers how far on the last one was, `Earmark:locate` starts there.
   - The page sent back names its text's `check`; the app takes the nearest paragraph with it (`paragraphNear`). Versions without that land a few paragraphs off, as the numbers are corrected by `off` too.
   - An EPUB compared and refused is remembered (`not_these`) until "Sync this book now". Copies with another structure (converted by calibre, say) are still refused.
   - Tried in KOReader's engine on the Kindle with that file (recognised, the place found by its text) and the American edition (refused; 3 of 5 probes are in it); 16 ms.
-- **Not released yet: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
+- **1.3.61: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
   In a wide window the caret that closes the player stands exactly where the bar's caret opened it (`PLAYER_CARET_SPOT` in `Chrome.tsx`, used by both), and the page keeps that strip free.
   It comes first on the page, so the keyboard still starts on it. `Tap` puts a position on its inner view only, so the button sits in a positioned box.
   While reading along, a wide window no longer hides the player after 6 s; the phone layout (also a desktop window under 900 wide) still does. The TV is unchanged.
   Looked for the same mismatch elsewhere: no other page is opened by one caret and closed by another. Checked in headless Chrome (a new check in `tools/screens/run.mjs`), not in Electron.
-- **Current release: 1.3.60** (27 Dec): the entry below.
 - **1.3.60: the downloads set** (27 Dec), four things the user asked for, tried by them in test builds on their Pixel 7 ("it works").
   - A download resumes where it stopped and goes on with Earmark closed, with a progress notification. The download loop stays in JavaScript, as it knows all the debrid services; Android 14 and
     newer keeps it alive with a user-initiated job (4201), older versions with a foreground service. If Android ends the app, the job starts the loop again without a screen.

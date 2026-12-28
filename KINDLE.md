@@ -27,7 +27,7 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 
 ## Getting the book onto the Kindle
 
-With your own read-along server (`tools/readalong/server`, version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
+With your own read-along server (`tools/readalong/server`, version 1.2.0 or later, on https) Earmark can put the right EPUB on the Kindle. This needs Earmark 1.3.61 or later, and `earmark.koplugin` copied to the Kindle again.
 
 1. In Earmark, hold a book and choose **Send to Kindle**. The server fetches the EPUB its read-along was made from out of TorBox. A book without a read-along has its EPUB picked by name, and Earmark asks first whether it is the right one.
 2. Open KOReader with Wi-Fi on. The book downloads by itself, next to your other books (in KOReader's home folder), and a line on the screen says so. If KOReader was open already, that takes up to a minute in the file list and up to five with a book open.
@@ -37,7 +37,7 @@ A download that breaks off is tried three times; Tools → Earmark → **Get boo
 
 ## Underlining along with the audio
 
-While a book plays in Earmark, on a phone or a computer, the Kindle can underline the paragraph being read out and turn the pages. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
+While a book plays in Earmark, on a phone or a computer, the Kindle can underline the paragraph being read out and turn the pages. This needs Earmark 1.3.61 or later, and `earmark.koplugin` copied to the Kindle again.
 
 1. On the Kindle, with the book open and Wi-Fi on: Tools → Earmark → **Follow the audiobook**.
 2. Play the book in Earmark. The Kindle joins in within about ten seconds, and hears of a pause or a skip about three seconds after it.
