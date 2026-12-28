@@ -80,7 +80,8 @@ let idle: (() => void)[] = [];
 /** Says what the downloads need now, when that changed. */
 function tellAndroid(): void {
   if (!ready || Platform.OS === 'web') return;
-  const { need, any } = wanted(state, net);
+  // Without an account nothing can be fetched: the queue waits for one, and Android has nothing to keep alive.
+  const { need, any } = token ? wanted(state, net) : { need: 'none' as const, any: false };
   const say = `${need} ${any}`;
   if (say !== told) {
     told = say;
@@ -180,9 +181,23 @@ export const bookOf = (b: DownloadBook): TBTorrent => ({
 
 /** Loads the persisted queue, reconciles it with disk and resumes a book that was running at exit. */
 export function initDownloads(t: string): Promise<void> {
+  const changed = token !== t;
   token = t;
   if (Platform.OS === 'web') { ready = true; return Promise.resolve(); }
+  if (changed && initPromise) void initPromise.then(accountChanged);
   return (initPromise ??= initOnce());
+}
+
+/** Signed out: what was downloading goes back in the queue. Signed in: the queue goes on. */
+function accountChanged(): void {
+  const active = activeBook(state);
+  if (!token && active) {
+    setState(upsert(state, hold(active)));
+    persistNow();
+    stopTransfer(active.hash);
+  }
+  tellAndroid();
+  pump();
 }
 
 async function ensureLoaded(): Promise<void> {
@@ -609,7 +624,7 @@ export function markFileForRedownload(hash: string | undefined, fileId: number):
 // ---- Download loop ----
 
 function pump(): void {
-  if (Platform.OS === 'web' || running) return;
+  if (Platform.OS === 'web' || running || !token) return;
   if (activeBook(state)) return;
   const queued = nextQueued(state, net);
   if (!queued) return;

@@ -98,12 +98,12 @@ let scanning: Promise<void> | null = null;
 /** Looks for new books in the folders picked before. One that can't be read now (a card taken out) changes nothing. */
 export const rescanLocal = (): Promise<void> => (scanning ??= (async () => {
   await ready();
-  const removed = new Set(await loadLocalRemoved());
   for (const root of await loadLocalFolders()) {
     try {
       const desktop = bridge();
       const dir = desktop ? null : new Directory(root);
       const p = desktop ? await desktop.scan(root) : { name: dir!.name, files: await listFolder(dir!) };
+      const removed = new Set(await loadLocalRemoved()); // only now: one may have been taken off during the look
       await store(groupBooks(p.files, p.name, Date.now()).filter((b) => !removed.has(b.hash)));
     } catch (e) { console.warn('Could not look in a folder:', e); }
   }

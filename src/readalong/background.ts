@@ -71,7 +71,9 @@ async function processOne(hash: string, jobId: string): Promise<void> {
 
 /** Check every remembered job once. Called when the app starts and returns to the foreground. */
 export async function reconcilePendingJobs(): Promise<void> {
-  for (const [hash, { jobId }] of Object.entries(await loadPendingJobs())) await processOne(hash, jobId);
+  for (const [hash, { jobId }] of Object.entries(await loadPendingJobs())) {
+    try { await processOne(hash, jobId); } catch (e) { console.warn('Could not check on a read-along', e); } // the others still get their turn
+  }
 }
 
 /** Check the remembered job for one book. Called when the player opens a book. */

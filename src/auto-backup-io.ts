@@ -66,7 +66,13 @@ async function backUp(from: AutoBackup): Promise<AutoBackup> {
 export async function runAutoBackup(): Promise<AutoBackup> {
   await loaded.catch(() => {});
   return inTurn(async () => {
-    if (!backupDue(state, Date.now()) || !isLibraryKnown()) return state;
+    if (!backupDue(state, Date.now())) return state;
+    if (!isLibraryKnown()) {
+      // Usually only offline for now. Said all the same: days of it is a backup that has stopped.
+      const error = 'Your library couldn’t be loaded, so no backup was made';
+      if (state.error !== error) await store({ ...state, error }).catch(() => {});
+      return state;
+    }
     try { return await backUp(state); } catch (e: any) {
       await store({ ...state, error: e?.message ?? 'The backup could not be saved' }).catch(() => {});
       return state;

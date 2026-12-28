@@ -204,7 +204,7 @@ export function readElsewhereFields(v: Record<string, unknown>): ReadElsewhere |
 }
 
 /** Validates a read-along record's shape; returns null (dropped) when it is malformed. */
-function readalongRecord(v: Record<string, unknown>): ReadalongRecord | null {
+export function readalongRecord(v: Record<string, unknown>): ReadalongRecord | null {
   if (!isObj(v.epub) || !Array.isArray(v.files)) return null;
   const e = v.epub;
   if (typeof e.hash !== 'string' || typeof e.paragraphsSha1 !== 'string') return null;

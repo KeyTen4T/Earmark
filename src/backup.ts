@@ -7,6 +7,7 @@
 
 import { restorePurchased } from './purchased';
 import { restampSetAside } from './set-aside';
+import { publicAddress } from './scrapers/home-network';
 import { isHttpUrl, listServers, parseEbookServers, type EbookServer } from './readalong/ebook-servers';
 import { emptyDoc, hcLinkFields, parseDoc, mergeDocs, SYNC_VERSION, type SyncDoc, type Stamped } from './sync/merge';
 import { validateScraper, type ScraperDef } from './scrapers/engine';
@@ -219,6 +220,14 @@ export function parseImportFile(raw: unknown): ImportFile {
   if (raw.kind === 'backup') return parseBackup(raw);
   if (raw.kind === 'setup') return parseSetup(raw);
   throw new Error('This file is not an Earmark backup or setup file');
+}
+
+/** The EPUB servers on a home network that importing this file would add to those that are here (`have`: their addresses). */
+export function homeServersIn(file: ImportFile, have: string[]): string[] {
+  const urls = file.kind === 'setup'
+    ? [file.data.ebookSearchUrl, ...file.data.ebookServers.map((s) => s.url)]
+    : [file.data.ebookSearchUrl, ...listServers({ first: file.data.sync.ebookSearch.value, saved: file.data.sync.ebookServers }).map((s) => s.url)];
+  return [...new Set(urls)].filter((u) => !!u && !have.includes(u) && !publicAddress(u));
 }
 
 export function parseBackupText(text: string): BackupFile {

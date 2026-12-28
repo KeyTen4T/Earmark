@@ -926,6 +926,25 @@ class GistTestCase(unittest.TestCase):
             self.assertIn(key, got)
         self.assertEqual(got["readalong"][AUDIO_HASH.lower()]["value"], record)
 
+    def test_two_books_published_at_once_both_stay(self):
+        client = self.client()
+        read = client._read_doc
+
+        def slow():
+            out = read()
+            time.sleep(0.05)
+            return out
+
+        client._read_doc = slow
+        record = {"epub": {"hash": EPUB_HASH}, "files": [], "created": 7}
+        keys = [c * 40 for c in "abcd"]
+        threads = [threading.Thread(target=client.publish, args=(k, record)) for k in keys]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(self.fake.get_doc()["readalong"]), keys)
+
     def test_recheck_rewrites_missing_entry(self):
         record = {"epub": {"hash": EPUB_HASH}, "files": [], "created": 7, "timing": 2}
         client = self.client(delays=(0.15, 0.3))

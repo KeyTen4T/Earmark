@@ -107,6 +107,40 @@ test('Real-Debrid: adding picks the audio files, replaces a dead copy and never 
   assert.ok(!again.some((c) => c.path.endsWith('/addMagnet')));
 });
 
+test('a dead copy of a book marked as bought is left alone, also when the marks can’t be read', async () => {
+  const reply = (c: Call) => {
+    if (c.path.includes('/torrents?')) return [{ id: 'D1', filename: 'Dune', hash: H, status: 'dead', progress: 0, bytes: 1 }];
+    if (c.path.endsWith('/addMagnet')) return { id: 'N1' };
+    if (c.path.endsWith('/info/N1')) return { status: 'waiting_files_selection', files: [{ id: 1, path: '/a.mp3' }] };
+    return null;
+  };
+  const asked: string[] = [];
+  try {
+    for (const answer of [async () => false, async () => { throw new Error('unreadable'); }]) {
+      debrid.setRemovalGuard((h) => { asked.push(h); return answer(); });
+      const calls = await withApi(reply, async () => { await debrid.addMagnet(RD, `magnet:?xt=urn:btih:${H}`); });
+      assert.ok(calls.some((c) => c.path.endsWith('/addMagnet')));
+      assert.ok(!calls.some((c) => c.method === 'DELETE'));
+    }
+    assert.deepEqual(asked, [H, H]);
+  } finally { debrid.setRemovalGuard(async () => true); }
+});
+
+test('removing a book held twice: one copy that fails doesn’t keep the other, and is asked for again alone', async () => {
+  let refuse = true;
+  const calls = await withApi((c) => {
+    if (c.path.includes('/torrents?')) return ['A1', 'A2'].map((id) => ({ id, filename: 'Dune', hash: H, bytes: 1, progress: 0, status: 'dead' }));
+    if (c.method === 'DELETE') return refuse && c.path.endsWith('/A1') ? bad(503, { error: 'x', error_code: 1 }) : null;
+    throw new Error(c.path);
+  }, async () => {
+    const [b] = await debrid.listBooks(RD).then((l) => (l.length ? l : debrid.listTorrents(RD)));
+    await assert.rejects(debrid.deleteTorrent(RD, b.id));
+    refuse = false;
+    await debrid.deleteTorrent(RD, b.id);
+  });
+  assert.deepEqual(calls.filter((c) => c.method === 'DELETE').map((c) => c.path.slice(-2)), ['A1', 'A2', 'A1']);
+});
+
 test('a refused key and a dead connection read differently', async () => {
   for (const [id, body] of [['realdebrid', { error: 'bad_token', error_code: 8 }], ['alldebrid', { status: 'error', error: { code: 'AUTH_BAD_APIKEY', message: 'x' } }],
     ['premiumize', { status: 'error', code: 'auth_required', message: 'Not logged in' }], ['debridlink', { success: false, error: 'badToken' }]] as const) {

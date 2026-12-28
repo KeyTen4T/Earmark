@@ -91,7 +91,9 @@ async function loadDesktop(audioHash: string, record: ReadalongRecord, onDownloa
   const bridge = readalongBridge();
   if (!bridge) throw new Error('Read-along viewing is only available on the desktop app and on Android.');
   const saved = await bridge.readEpub(audioHash);
-  if (saved && saved.length) return (await parseParagraphSource(saved, record.epub.paragraphsSha1)).source;
+  if (saved && saved.length) {
+    try { return (await parseParagraphSource(saved, record.epub.paragraphsSha1)).source; } catch { /* a damaged copy: a new one replaces it */ }
+  }
   onDownload?.();
   return (await parseParagraphSource(await bridge.fetchEpub(await epubUrl(record), audioHash), record.epub.paragraphsSha1)).source;
 }
@@ -102,16 +104,14 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
   const saved = await savedEpub(audioHash);
   // Parse a saved copy at most once: the same text answers the hash check and is then shown.
   let savedParsed: { source: ParagraphSource; actualSha1: string } | null = null;
-  let savedError: unknown = null;
   let parseFailed = false;
   const parseSaved = async () => {
     if (savedParsed) return savedParsed;
     if (!saved || parseFailed) return null;
     try {
       savedParsed = await parseParagraphSource(saved.bytes, sha1);
-    } catch (e) {
-      parseFailed = true;
-      savedError = e;
+    } catch {
+      parseFailed = true; // damaged: a new download replaces it
     }
     return savedParsed;
   };
@@ -121,9 +121,10 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
     const check = checkSavedCopy(saved.source, want, sha1, () => parsed?.actualSha1 ?? null);
     if (check.fits) {
       const parsed = await parseSaved();
-      if (!parsed) throw savedError;
-      if (check.writeNote) await writeSavedEpubNote(audioHash, want);
-      return parsed.source;
+      if (parsed) {
+        if (check.writeNote) await writeSavedEpubNote(audioHash, want);
+        return parsed.source;
+      }
     }
   }
   let bytes: Uint8Array;
@@ -134,7 +135,6 @@ async function loadAndroid(audioHash: string, record: ReadalongRecord, onDownloa
     if (saved && sha1) {
       const parsed = await parseSaved();
       if (parsed) return parsed.source;
-      throw savedError;
     }
     throw e;
   }
@@ -193,7 +193,8 @@ export async function fetchEpubBytes(
   if (Platform.OS === 'android') {
     const want = epubSource(torrent.hash ?? '', file.id);
     const saved = await savedEpub(audioHash);
-    return saved?.source === want ? saved.bytes : downloadAndroid(url, audioHash, want, onDownload);
+    const whole = saved?.source === want && await parseParagraphSource(saved.bytes, '').then(() => true, () => false);
+    return whole ? saved!.bytes : downloadAndroid(url, audioHash, want, onDownload);
   }
   throw new Error('Building on the server needs the Android app or the desktop app.');
 }

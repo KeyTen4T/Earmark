@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDoc, SYNC_VERSION } from '../src/sync/merge';
 import {
+  homeServersIn,
   BACKUP_VERSION, SETUP_VERSION, SECRET_KEYS, buildBackup, buildSetup, parseBackup, parseBackupText,
   parseSetup, parseImportFile, parseImportFileText, backupSummary, setupSummary, mergeBackupData, mergeSetupData,
   replaceDoc, type BackupData, type SetupData,
@@ -379,4 +380,13 @@ test('setup: an EPUB server keeps its source file', () => {
   const server = { url: source.search.url, name: 'Site', source };
   const back = parseSetup(JSON.parse(JSON.stringify(buildSetup(setupData({ ebookSearchUrl: '', ebookServers: [server] }), '1.3.55'))));
   assert.deepEqual(back.data.ebookServers, [server]);
+});
+
+test('an imported file’s new EPUB servers on the home network are named, known and public ones are not', () => {
+  const home = 'http://192.168.1.5:9117/search', nas = 'http://nas/search';
+  const setup = buildSetup(setupData({ ebookServers: [{ url: 'https://ebooks.example/search', name: 'e' }, { url: home, name: 'h' }, { url: nas, name: 'n' }] }), '1.3.61');
+  assert.deepEqual(homeServersIn(setup, [nas]), [home]);
+  const sync = { ...emptyDoc(), ebookSearch: { value: nas, updated: 1 }, ebookServers: { [home]: { value: { name: 'h' }, updated: 1 }, 'http://10.0.0.1/x': { value: null, updated: 1 } } };
+  assert.deepEqual(homeServersIn(buildBackup(data({ sync }), '1.3.61'), []).sort(), [home, nas].sort());
+  assert.deepEqual(homeServersIn(buildBackup(data(), '1.3.61'), []), []);
 });

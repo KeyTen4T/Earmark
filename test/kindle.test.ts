@@ -7,7 +7,7 @@ import { atOnce } from '../src/slices';
 import { parseEpub } from '../src/readalong/epub';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { checkOf, parseFromReader, parseToReader, withBook, withWaiting, type BookForReader } from '../src/kindle/format';
-import { liveFrom, middle, movedLive, narrowAhead, mustTell, type Ahead, type Live, type Playing } from '../src/kindle/live';
+import { liveFrom, middle, movedLive, narrowAhead, mustTell, textRetryMs, type Ahead, type Live, type Playing } from '../src/kindle/live';
 import { audioAt, firstWord, paragraphAt, paragraphHeard, paragraphNear, placeSteps, probesOf } from '../src/kindle/places';
 
 const page = (body: string) => strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`);
@@ -173,4 +173,8 @@ test('books waiting for the reader: sent again replaces, expired ones go, junk i
   assert.deepEqual(ids(text), ['a:1', 'b:2']);
   assert.deepEqual(ids(withWaiting(text, 'b', book('3', 400), 150)), ['b:3']);
   assert.deepEqual(ids(withWaiting('nonsense', 'a', book('4', 9), 0)), ['a:4']);
+});
+
+test('a book whose text can’t be loaded is tried less and less often', () => {
+  assert.deepEqual([1, 2, 3, 50].map(textRetryMs), [30_000, 60_000, 120_000, 30 * 60_000]);
 });

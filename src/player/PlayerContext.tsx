@@ -212,6 +212,8 @@ const GLANCE = 600;
 
 /** A book from this device whose file does not open. */
 const LOCAL_GONE = 'This file can’t be opened. It may have been moved, renamed or deleted.';
+/** A book that is neither here nor in a connected account. Trying again can't help, so nothing does. */
+const NO_ACCOUNT = 'This book isn’t on this device, and no account is connected. Connect one in Settings to play it.';
 
 export function PlayerProvider({ token, children }: { token: string; children: React.ReactNode }) {
   const [s, setS] = useState<PlayerState>({
@@ -221,6 +223,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     recovering: false, local: false, rate: 1, error: '', sleep: null, fading: false, sleepFade: true, skipBack: 15, skipForward: 30, seekStep: 5, surround: 'auto', rewindAfterPause: true, jump: null,
   });
   const st = useRef(s);
+  // The status listener is made once and keeps the functions of that render, so the key is read from here.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   // Whether React is currently drawing. While the app is backgrounded the refs keep advancing but
   // setState is held back (see patch) so no Animated nodes are mounted with no frames to draw them.
   const appActive = useRef(AppState.currentState !== 'background');
@@ -695,7 +700,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           seekPending: st.current.seekPending,
         }, reportedNow, Date.now());
         skipped = jump.jumped;
-        if (jump.jumped) { setSeekBase(jump.target); if (night.current) night.current = touchNight(night.current, { ...moment(), position: reportedNow }); }
+        // A recovery right after it must go on from the new spot, not from before the jump.
+        if (jump.jumped) { lastGoodPosition.current = jump.target; lastProgressAt.current = Date.now(); setSeekBase(jump.target); if (night.current) night.current = touchNight(night.current, { ...moment(), position: reportedNow }); }
       }
       const pend = pending.current;
       if (pend && status.isLoaded && (status.duration ?? 0) > 0) {
@@ -811,6 +817,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
 
       if (status.didJustFinish) {
         const c = st.current;
+        cancelRecovery(); // it played to its end after all, and the next file must not load as a repair of this one
         pausedAt.current = null; // a finished chapter (or book) is an end, not a pause
         const hasNext = c.index < c.chapters.length - 1;
         noteEnding(!hasNext);
@@ -900,12 +907,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       // A finished chapter plays from disk with no link and no network. Anything else streams.
       const local = opts?.forceStream ? null : localUriFor(c.book.hash, c.chapters[i].id);
       if (!local && c.book.local) throw new Error(LOCAL_GONE);
+      if (!local && !tokenRef.current) throw new Error(NO_ACCOUNT);
       localChapter.current = !!local;
       patch({ local: !!local });
       hadPlayer = !!player.current;
       const p = ensurePlayer(); // before the link, so making it costs no extra time
       // A link that was waiting may be the one that just failed, so a retry always gets a new one.
-      const link = local ? null : await streamLinks.get(token, c.book.id, c.chapters[i].id, recovering.current || !!unloaded.current || !!opts?.newLink);
+      const link = local ? null : await streamLinks.get(tokenRef.current, c.book.id, c.chapters[i].id, recovering.current || !!unloaded.current || !!opts?.newLink);
       if (my !== loadToken.current) return; // a newer request superseded this one
       const url = local ?? link!.url;
       if (link) linkTime.current = link.at;
@@ -921,7 +929,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
       if (!recovering.current) {
         void probeChapters(c.book, c.chapters[i], url, !!local);
         // The files on either side are the likeliest to be picked next.
-        for (const f of [c.chapters[i + 1], c.chapters[i - 1]]) if (f && !localUriFor(c.book.hash, f.id)) streamLinks.warm(token, c.book.id, f.id);
+        for (const f of [c.chapters[i + 1], c.chapters[i - 1]]) if (f && tokenRef.current && !localUriFor(c.book.hash, f.id)) streamLinks.warm(tokenRef.current, c.book.id, f.id);
       }
       showOnLockScreen(p, c, i);
       // Fallback in case no "loaded" status arrives (some formats report late).
@@ -938,6 +946,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     } catch (e: any) {
       if (my === loadToken.current) {
         pending.current = null;
+        const error = e?.message ?? 'Could not load chapter';
+        const hopeless = error === NO_ACCOUNT;
         const again = recovering.current;
         if (again && !unloaded.current) awaitingSource.current = false; // the player holds this very file
         else {
@@ -947,12 +957,12 @@ export function PlayerProvider({ token, children }: { token: string; children: R
           p?.pause();
           if (p && hadPlayer) showOnLockScreen(p, c, i);
         }
-        const error = e?.message ?? 'Could not load chapter';
+        if (hopeless) cancelRecovery();
         patch({ loading: false, playing: false, error });
         // A recovery reload that can't even fetch a link lines up the next attempt. So does a file reached by listening
         // on: the phone may be locked, with nobody to tap "retry". One opened by hand must not start talking minutes later.
         if (again) recovering.current = false;
-        if (again || (opts?.keepTrying && wantPlaying.current)) {
+        if (!hopeless && (again || (opts?.keepTrying && wantPlaying.current))) {
           scheduleRecovery();
           if (unloaded.current) patch({ error }); // trying again hides it, but here a tap can help
         } else wantPlaying.current = false;
@@ -971,8 +981,8 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const key = `${c.book.id}:${next.id}`;
     if (warmed.current === key) return;
     warmed.current = key;
-    if (localUriFor(c.book.hash, next.id)) return;
-    void streamLinks.get(token, c.book.id, next.id)
+    if (!tokenRef.current || localUriFor(c.book.hash, next.id)) return;
+    void streamLinks.get(tokenRef.current, c.book.id, next.id)
       .then((link) => (Platform.OS === 'android' ? preload({ uri: link.url }) : undefined))
       .catch(() => {}); // the change of file then asks for what it needs itself
   };
@@ -1481,6 +1491,9 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     persist(true, done);
     checking.current = null;
     // A file still loading must not start once the book is closed, nor bring the lock screen controls back.
+    // Neither may a book that was only just being opened.
+    openToken.current++;
+    opening.current = false;
     loadToken.current++;
     pending.current = null;
     awaitingSource.current = false;

@@ -9,7 +9,7 @@ import { Tap, Sheet, Lingering, Button, Chip, toast, saveFailed, IconName, IconB
 import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, pickEbookServerFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
-import { backupSummary, setupSummary, type ImportFile } from '../backup';
+import { backupSummary, homeServersIn, setupSummary, type ImportFile } from '../backup';
 import { usePlayerActions, usePlayerPrefs } from '../player/PlayerContext';
 import { homePermit, homeServer, permittedHome, setHomePermits } from '../scrapers/home-network';
 import { SourceEditor } from '../components/SourceEditor';
@@ -286,11 +286,20 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
     } catch (e: any) { toast(e?.message ?? 'Could not read that file', 'err'); }
   };
 
+  /** A file can come from anyone, and an EPUB server on the home network is asked by this device. Your own backup may well have one. */
+  const homeServersOk = async (file: ImportFile): Promise<boolean> => {
+    const home = homeServersIn(file, ebookServers.map((s) => s.url));
+    return !home.length || confirmAction(home.length === 1 ? 'Add a server on your home network?' : 'Add servers on your home network?',
+      `This file adds ${home.length === 1 ? 'an EPUB server' : 'EPUB servers'} at ${home.join(', ')}. Earmark would search there from this device. Only go on if you know ${home.length === 1 ? 'it' : 'them'}.`,
+      'Import');
+  };
+
   const applyImport = async (mode: 'merge' | 'replace') => {
     if (!importData || importData.kind !== 'backup') return;
     if (mode === 'replace' && !(await confirmAction('Replace all data on this device?',
       `This overwrites progress, ratings and the rest on this device${syncStatus.connected ? ', and — with sync on — on your other devices' : ''}.`,
       'Replace'))) return;
+    if (!(await homeServersOk(importData))) return;
     setBackupBusy(mode);
     try {
       const s = backupSummary(importData);
@@ -310,6 +319,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
   // A setup file only adds: the sources and EPUB servers it carries that are not here.
   const addSetup = async () => {
     if (!importData || importData.kind !== 'setup' || backupBusy) return;
+    if (!(await homeServersOk(importData))) return;
     setBackupBusy('setup');
     try {
       const have = new Set(userScrapers.map((s) => s.id));

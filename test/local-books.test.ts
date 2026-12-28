@@ -51,6 +51,16 @@ test('local books: a folder that gets another chapter is still the same book', (
   assert.deepEqual(mergeFound(known, groupBooks([f('Dune/1.mp3'), f('Dune/3.mp3')], 'X', 9)), []);
 });
 
+test('local books: a folder split in two stays one known book and one new one', () => {
+  const known = groupBooks([f('Dune/1.mp3'), f('Dune/2.mp3')], 'X', 1);
+  const uri = (n: number) => known[0].files[n].uri;
+  const half = (hash: string, n: number) => ({ ...known[0], hash: hash.repeat(40), files: [{ ...known[0].files[n], uri: uri(n) }] });
+  const out = mergeFound(known, [half('a', 0), half('b', 1)]);
+  assert.deepEqual(out.map((b) => b.hash), [known[0].hash, 'b'.repeat(40)]);
+  // One found under its own hash keeps its record, whichever comes first.
+  assert.deepEqual(mergeFound(known, [half('a', 0), known[0]]).map((b) => b.hash), ['a'.repeat(40)]);
+});
+
 test('local books: their own shelf until they are played', () => {
   const books = [{ id: 1, local: true }, { id: 2 }];
   assert.deepEqual(sortShelves(books, {}).device, [books[0]]);

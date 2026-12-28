@@ -58,6 +58,8 @@ class GistClient:
         self._now = now or (lambda: int(time.time() * 1000))
         self._gist_id: str | None = None
         self._lock = threading.Lock()
+        # Held from reading the document to writing it back: a re-check in between two would undo a publish.
+        self._writing = threading.Lock()
         self._timers: list[threading.Timer] = []
 
     # -- HTTP ---------------------------------------------------------------------------
@@ -172,13 +174,14 @@ class GistClient:
         updated = self._now()
 
         def _do():
-            gid, doc = self._read_doc()
-            readalong = doc.get("readalong")
-            if not isinstance(readalong, dict):
-                readalong = {}
-            readalong[key] = {"value": record, "updated": updated}
-            doc["readalong"] = readalong
-            self._write_doc(gid, doc)
+            with self._writing:
+                gid, doc = self._read_doc()
+                readalong = doc.get("readalong")
+                if not isinstance(readalong, dict):
+                    readalong = {}
+                readalong[key] = {"value": record, "updated": updated}
+                doc["readalong"] = readalong
+                self._write_doc(gid, doc)
 
         self._with_retries(_do, f"gist write for {key}")
         log.info("wrote readalong[%s] to the sync gist", key)
@@ -207,15 +210,16 @@ class GistClient:
 
     def _recheck(self, key: str, record: dict, updated: int) -> None:
         try:
-            gid, doc = self._read_doc()
-            readalong = doc.get("readalong") if isinstance(doc.get("readalong"), dict) else {}
-            entry = readalong.get(key)
-            if isinstance(entry, dict) and _as_ms(entry.get("updated")) >= updated:
-                return  # still present and at least as new as ours
-            new_updated = self._now()
-            readalong[key] = {"value": record, "updated": new_updated}
-            doc["readalong"] = readalong
-            self._write_doc(gid, doc)
+            with self._writing:
+                gid, doc = self._read_doc()
+                readalong = doc.get("readalong") if isinstance(doc.get("readalong"), dict) else {}
+                entry = readalong.get(key)
+                if isinstance(entry, dict) and _as_ms(entry.get("updated")) >= updated:
+                    return  # still present and at least as new as ours
+                new_updated = self._now()
+                readalong[key] = {"value": record, "updated": new_updated}
+                doc["readalong"] = readalong
+                self._write_doc(gid, doc)
             log.info("re-wrote readalong[%s] (it was missing or older)", key)
         except Exception as e:  # noqa: BLE001 - a re-check must never crash
             log.warning("readalong re-check for %s failed: %s", key, e)

@@ -25,7 +25,7 @@ import { dropServer, listServers, parseEbookServers, putServer, serverId, type E
 import { mergeStamped } from './sync/merge';
 import { storedTheme, type ThemeName } from './theme';
 import { currentTask, serial } from './write-queue';
-import { forgetDebrid, rememberService, setDebridStore } from './debrid';
+import { forgetDebrid, rememberService, setDebridStore, setRemovalGuard } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
 import { carryProgress } from './progress-carry';
 import type { TBTorrent } from './torbox';
@@ -192,7 +192,9 @@ export async function saveProgress(torrentId: number, p: Progress, unlessNewer =
 /** Moves places saved under ids a book no longer has (another debrid service, or added again) to its present one. */
 export async function carryOverProgress(books: TBTorrent[], meta: Record<string, BookMeta>): Promise<Record<string, Progress>> {
   return serial(async () => {
+    const failed = readFailures();
     const all = await loadProgress();
+    if (readFailures() !== failed) throw new Error('The saved places couldn’t be read'); // that is not "none": writing now would drop them
     const next = carryProgress(books, all, (hash) => meta[hash]?.torrentIds);
     if (next !== all) await setJSON('progress', next);
     return next;
@@ -256,6 +258,7 @@ export async function mayRemove(hash: string): Promise<boolean> {
   if (corrupt) throw new Error('The purchased marks couldn’t be read, so nothing was removed.');
   return !isPurchased(parsePurchased(value), hash);
 }
+setRemovalGuard(mayRemove);
 
 // ---- Offline downloads (device-local; deliberately absent from the sync document) ----
 export const loadDownloads = () => getJSON<Downloads>('downloads', {});
@@ -330,8 +333,8 @@ export const saveMeta = (hash: string, m: BookMeta) => saveMetaMany({ [hash]: m 
 const metaKey = (m: BookMeta) => { const { coverChecked, detailsChecked, ...rest } = m; return JSON.stringify(rest, Object.keys(rest).sort()); };
 const metaChanged = (before: BookMeta | undefined, after: BookMeta) => metaKey(before ?? {}) !== metaKey(after);
 
-/** Merges several books' metadata in one write; returns the full updated map. */
-export async function saveMetaMany(patch: Record<string, BookMeta>) {
+/** Merges several books' metadata in one write; returns the full updated map. `onlyBlanks`: what a book has by now stays. */
+export async function saveMetaMany(patch: Record<string, BookMeta>, onlyBlanks = false) {
   return serial(async () => {
     const all = await loadMeta();
     const stamps = await loadStamps();
@@ -340,7 +343,7 @@ export async function saveMetaMany(patch: Record<string, BookMeta>) {
     for (const [hash, m] of Object.entries(patch)) {
       const key = hash.toLowerCase();
       const before = all[key];
-      const after = { ...before, ...m };
+      const after = onlyBlanks ? { ...m, ...before } : { ...before, ...m };
       all[key] = after;
       if (metaChanged(before, after)) { stamps.meta[key] = now; changed = true; }
     }

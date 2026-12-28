@@ -116,11 +116,12 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   // EPUB reloads the text: a reload rebuilds the list, and the reader could lose their place.
   const recordRef = useRef(record); recordRef.current = record;
   const textKey = `${record.epub.hash}:${record.epub.fileId}:${record.epub.paragraphsSha1}`;
+  const loadRun = useRef(0); // only the newest load may show anything: Retry starts one beside the effect's
   const load = useCallback(() => {
+    const my = ++loadRun.current;
     // A file that was never part of the build has no anchors: there is nothing to read along to, so
     // don't download the EPUB just to show the message.
-    if (!hasAnchors) { setSource(null); setError(''); setPhase('ready'); return () => {}; }
-    let cancelled = false;
+    if (!hasAnchors) { setSource(null); setError(''); setPhase('ready'); return; }
     setPhase('loading');
     setError('');
     setCurrent(null);
@@ -131,20 +132,19 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
     lastOffset.current = -1;
     prependFrom.current = null;
     growLock.current = false;
-    loadParagraphs(audioHash, recordRef.current, () => { if (!cancelled) setPhase('downloading'); })
-      .then((s) => { if (!cancelled) { setSource(s); setPhase('ready'); } })
+    loadParagraphs(audioHash, recordRef.current, () => { if (my === loadRun.current) setPhase('downloading'); })
+      .then((s) => { if (my === loadRun.current) { setSource(s); setPhase('ready'); } })
       .catch((e: unknown) => {
-        if (cancelled) return;
+        if (my !== loadRun.current) return;
         setSource(null);
         setError(e instanceof Error ? e.message : 'Could not open the EPUB.');
         setPhase('error');
       });
-    return () => { cancelled = true; };
   }, [audioHash, textKey, hasAnchors]);
 
   useEffect(() => {
-    const cancel = load();
-    return () => { cancel(); };
+    load();
+    return () => { loadRun.current++; };
   }, [load]);
 
   // Ignore the layout scroll events that follow the list appearing.

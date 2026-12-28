@@ -93,6 +93,15 @@ test('a preset file gives its server, unless it is for audiobooks or can’t be 
   assert.throws(() => providerToScraper(preset()), /under EPUB servers/); // the other way round
 });
 
+test('a file link never reaches this device or the home network, also not through a redirect', async () => {
+  let asked = 0;
+  const f = (url: string) => (async () => { asked++; return { ok: true, status: 200, url, text: async () => 'x' }; }) as unknown as typeof fetch;
+  for (const link of ['http://192.168.1.2/a.json', 'http://localhost:8080/a.json', 'http://nas/a.json']) await assert.rejects(readRemoteFile(link, f(link)), /home network/);
+  assert.equal(asked, 0);
+  await assert.rejects(readRemoteFile('https://x.example/a.json', f('http://10.0.0.1/a.json')), /home network/);
+  assert.equal(await readRemoteFile('https://x.example/a.json', f('https://y.example/a.json')), 'x');
+});
+
 test('a file on GitHub is asked of its API when the raw address fails, but not when the file is missing', async () => {
   const raw = 'https://raw.githubusercontent.com/who/what/main/dir/a.json', api = 'https://api.github.com/repos/who/what/contents/dir/a.json?ref=main';
   assert.equal(githubApi(raw), api);

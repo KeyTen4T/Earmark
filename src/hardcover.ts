@@ -536,6 +536,12 @@ async function deleteRead(id: number) {
   if (r.delete_user_book_read?.error) throw new Error(r.delete_user_book_read.error);
 }
 
+/** A read's new end. One that began after that day loses its beginning, which can't be right. */
+const endsOn = (reads: ReadDates[], id: number, date: string) => {
+  const started = reads.find((r) => r.id === id)?.started_at;
+  return { finished_at: date, ...(started && started.slice(0, 10) > date ? { started_at: null } : {}) };
+};
+
 /**
  * Hardcover dates a book today when it becomes Read. For one read earlier that is wrong, so the day given replaces it;
  * without one, the read Hardcover just made is deleted, and one that was open before only loses its end. `before` is
@@ -545,11 +551,10 @@ async function redateRead(userBookId: number, before: ReadDates[], date?: string
   for (let i = 0; i < 4; i++) {
     const after = await readDates(userBookId);
     const fresh = undatedReads(before, after);
-    for (const id of fresh.reopen) await updateReadProgress(id, { finished_at: date ?? null });
+    for (const id of fresh.reopen) await updateReadProgress(id, date ? endsOn(after, id, date) : { finished_at: null });
     for (const id of fresh.remove) {
-      if (!date) { await deleteRead(id); continue; }
-      const started = after.find((r) => r.id === id)?.started_at;
-      await updateReadProgress(id, { finished_at: date, ...(started && started.slice(0, 10) > date ? { started_at: null } : {}) });
+      if (!date) await deleteRead(id);
+      else await updateReadProgress(id, endsOn(after, id, date));
     }
     if (fresh.reopen.length || fresh.remove.length) return;
     await new Promise((done) => setTimeout(done, 700)); // Hardcover may add the read a moment later
@@ -576,9 +581,10 @@ export async function markHardcoverBookRead(bookId: number, rating?: number | nu
       await setBookStatus(userBookId, STATUS.READ);
       if (when !== 'today') await redateRead(userBookId, before, when.date);
     } else if (when !== 'today' && when.date) {
-      const to = readToDate(await readDates(userBookId), when.date, { edit: !!when.edit, was: when.was });
+      const reads = await readDates(userBookId);
+      const to = readToDate(reads, when.date, { edit: !!when.edit, was: when.was });
       if (to === 'insert') await insertRead(userBookId, when.date);
-      else if (to) await updateReadProgress(to.update, { finished_at: when.date });
+      else if (to) await updateReadProgress(to.update, endsOn(reads, to.update, when.date));
     }
   } else {
     const ins = await gql<{ insert_user_book?: { error?: string | null; user_book?: { id: number } | null } }>(

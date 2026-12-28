@@ -9,7 +9,7 @@ import { loadKindleGist, loadReadalongEffective } from '../storage';
 import { getSyncToken } from '../sync';
 import { githubTime, writeFile } from '../sync/github';
 import { loadText } from './index';
-import { LIVE_FILE, liveFrom, middle, movedLive, mustTell, narrowAhead, type Ahead, type Live, type Playing } from './live';
+import { LIVE_FILE, liveFrom, middle, movedLive, mustTell, narrowAhead, textRetryMs, type Ahead, type Live, type Playing } from './live';
 
 /** A change must have lasted this long: skipping on and on is told once. */
 const SETTLE_MS = 400;
@@ -34,13 +34,16 @@ let waiting: (() => void) | null = null;
 let sending = false;
 let notBefore = 0;
 let ahead: Ahead | null = null;
+/** The book whose text can't be loaded, and how often in a row that went wrong. */
+let textless = { key: '', times: 0 };
 let compared = 0;
 let comparing: Promise<void> = Promise.resolve();
 
 /** Every status report of the player, and null once the book is closed. Costs next to nothing without an e-reader. */
 export function follow(report: Report | null): void {
   if (!report) {
-    if (told?.playing && latest) { latest = { ...latest, playing: false, at: Date.now() }; plan(); } else latest = null;
+    // Also when "playing" is still on its way: the pause follows it.
+    if (latest && (told?.playing || sending)) { latest = { ...latest, playing: false, at: Date.now() }; plan(); } else latest = null;
     return;
   }
   if (known?.hash !== report.hash || Date.now() - looked.at > LOOK_AGAIN_MS) void look(report.hash);
@@ -52,6 +55,8 @@ export function follow(report: Report | null): void {
   if (mustTell(told, latest)) plan();
 }
 
+const textKey = (k: { hash: string; record: ReadalongRecord }) => `${k.hash}|${k.record.created}|${k.record.epub.paragraphsSha1}`;
+
 /** Whether there is a reader to tell, and what this book is timed by. Looked up again now and then: both can change. */
 async function look(hash: string): Promise<void> {
   if (looking || (looked.hash === hash && Date.now() - looked.at < LOOK_AGAIN_MS)) return;
@@ -61,6 +66,12 @@ async function look(hash: string): Promise<void> {
     const record = gist ? await loadReadalongEffective(hash) : null;
     if (known?.gist !== gist || known?.record.created !== record?.created || known?.record.epub.paragraphsSha1 !== record?.epub.paragraphsSha1) told = null;
     known = gist && record ? { hash, gist, record } : null;
+    if (known && textless.times && textless.key !== textKey(known)) { // another book, or a new read-along: no reason to wait
+      textless = { key: '', times: 0 };
+      notBefore = Math.min(notBefore, Date.now() + APART_MS);
+      waiting?.();
+      waiting = null;
+    }
     const token = getSyncToken();
     if (known && token) void compareClocks(token); // so that it is known by the time something plays
   } catch { /* looked at again later */ } finally { looked = { hash, at: Date.now() }; looking = false; }
@@ -102,7 +113,15 @@ async function send(): Promise<void> {
     let live = movedLive(told, now);
     const clocks = compareClocks(token);
     if (!live) {
-      const { places, wordToPara } = await loadText(book.hash, book.record);
+      const text = await loadText(book.hash, book.record).catch(() => null);
+      if (!text) {
+        const key = textKey(book);
+        textless = { key, times: textless.key === key ? textless.times + 1 : 1 };
+        notBefore = Date.now() + textRetryMs(textless.times);
+        return;
+      }
+      textless = { key: '', times: 0 };
+      const { places, wordToPara } = text;
       live = liveFrom(book.record, wordToPara, places, now);
     }
     if (!live) { notBefore = Date.now() + AFTER_TROUBLE_MS; return; } // music, or a part that isn't timed

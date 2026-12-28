@@ -1,5 +1,6 @@
 // Reads a source or preset file from a link. Pure (no react-native/expo imports).
 import { fetchWithTimeout } from '../fetch-timeout';
+import { publicAddress } from './home-network';
 
 /** GitHub's page about a file is not the file: this is where that is. Other addresses stay as they are. */
 export const fileAddress = (raw: string): string =>
@@ -12,14 +13,19 @@ export function githubApi(url: string): string | null {
 }
 
 /** The text behind a link. GitHub's raw files often answer 503 for minutes while its API has them, so that is asked next. */
+const AT_HOME = 'That link goes to this device or your home network. Earmark only reads files from the internet.';
+
 export async function readRemoteFile(link: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   const url = fileAddress(link), api = githubApi(url);
+  if (!publicAddress(url)) throw new Error(AT_HOME);
   const get = async (u: string, headers?: Record<string, string>) => {
     const res = await fetchWithTimeout(u, { headers }, 20_000, fetchImpl);
+    if (res.url && !publicAddress(res.url)) throw Object.assign(new Error(AT_HOME), { atHome: true }); // sent on to it
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
     return res.text();
   };
   try { return await get(url); } catch (e: any) {
+    if (e?.atHome) throw e;
     // A missing or private file is just as missing there. No status at all: the request itself failed.
     const passing = !e?.status || e.status === 429 || e.status >= 500;
     if (api && passing) {

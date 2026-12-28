@@ -68,6 +68,18 @@ test('validateJobSummary accepts a queue response and rejects malformed ones', (
   assert.throws(() => validateJobSummary(null), /unexpected response/);
 });
 
+test('a finished record is checked down to its anchors, and keeps what a valid one has', () => {
+  const done = (r: unknown) => validateJob({ id: 'abc', status: 'done', record: r }).record;
+  const full = { ...record, timing: 2, files: [{ ...record.files[0], covered: [[0, 5]] }] };
+  assert.deepEqual(done(record), record);
+  assert.deepEqual(done(full), full);
+  const file = record.files[0];
+  for (const broken of [
+    { ...record, epub: { ...record.epub, fileId: 'x' } }, { ...record, files: [null] }, { ...record, files: [{ ...file, anchors: [[0, 0]] }] },
+    { ...record, files: [{ ...file, anchors: [['0', 0, 0]] }] }, { ...record, files: [{ ...file, covered: [[1]] }] }, { ...record, created: undefined },
+  ]) assert.throws(() => done(broken), /malformed record/);
+});
+
 test('validateJob normalises a job and rejects a malformed one', () => {
   const job = validateJob({ id: 'abc', status: 'building', done: 3, total: 10, matched: 2, error: null, record });
   assert.equal(job.status, 'building');

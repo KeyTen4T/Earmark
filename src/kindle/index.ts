@@ -78,8 +78,13 @@ export async function applyReader(doc: SyncDoc, files: ReaderFiles | null, books
   return progress === doc.progress ? doc : { ...doc, progress };
 }
 
+/** One at a time: two syncs that both wrote what they had read before would undo each other. */
+let writing: Promise<void> = Promise.resolve();
+
 /** Tells the reader where the book listened to last is. Never fails. */
-export async function writeReader(token: string, doc: SyncDoc, files: ReaderFiles, books: Map<string, TBTorrent>, now: boolean): Promise<void> {
+export const writeReader = (...what: Parameters<typeof tellReader>): Promise<void> => (writing = writing.then(() => tellReader(...what)));
+
+async function tellReader(token: string, doc: SyncDoc, files: ReaderFiles, books: Map<string, TBTorrent>, now: boolean): Promise<void> {
   try {
     if (!now && Date.now() - lastTold < TELL_MS) return;
     const [hash, spot] = Object.entries(doc.progress)
@@ -93,7 +98,10 @@ export async function writeReader(token: string, doc: SyncDoc, files: ReaderFile
     const place = para === null ? undefined : places.paragraphs[para];
     if (!place) return;
     const meta = doc.meta[hash]?.value;
-    const next = withBook(files.to, hash, {
+    // Read again: finding the text can take minutes, and another device may have written meanwhile.
+    const to = parseToReader((await readFiles(token, files.gist))[TO_READER]);
+    if ((to.books[hash]?.at ?? 0) >= spot.updated) return;
+    const next = withBook(to, hash, {
       title: displayTitle(book.name, meta ?? undefined), author: displayAuthor(book.name, meta ?? undefined), epub: record.epub.paragraphsSha1,
       probes: probesOf(places), xp: place[0], check: place[1], at: spot.updated,
     });

@@ -8,6 +8,9 @@ import { firstWord, probesOf, type Places } from './places';
 /** Beside TO_READER in the same gist; only Earmark writes it. */
 export const LIVE_FILE = 'earmark-live.json';
 
+/** How long to wait before a book's text is asked for again, after so many failures in a row: half a minute, doubling to half an hour. */
+export const textRetryMs = (failures: number): number => Math.min(30 * 60_000, 30_000 * 2 ** Math.max(0, failures - 1));
+
 /** Second the paragraph starts at, its path, and `checkOf` its text. */
 export type Line = [t: number, xp: string, check: number];
 export type Live = {

@@ -13,7 +13,7 @@ import type { EbookServer } from './ebook-servers';
 import { isReady, isStuck, type TBTorrent, type TBFile } from '../torbox';
 import { parseEpub, paragraphsSha1 } from './epub';
 import { fromAnchorsJson, type ReadalongRecord } from './anchors';
-import { readalongBridge, type ReadalongAnchorsJson } from './desktop';
+import { readalongBridge, type ReadalongAnchorsJson, type ReadalongEvent } from './desktop';
 import { cleanName, largestEpub } from './scope';
 import { prettyName } from '../theme';
 import { clearReadalongPartial, getApiKey, loadActiveEbookServers, saveReadalong, saveReadalongPartial, changePendingJobs, type BookMeta } from '../storage';
@@ -235,7 +235,12 @@ export async function buildReadalong(
   const epubHash = epubTorrent.hash.toLowerCase();
   // The tool's `partial` events arrive as parsed anchors.json; fold each into a device-local partial
   // so the player picks it up while the build is still running.
+  const live = () => { try { check(); return true; } catch { return false; } };
+  // "Done" is only said once the record is saved: the sheet reads it at that moment.
+  let done: ReadalongEvent | null = null;
   const off = bridge.onEvent((ev) => {
+    if (!live()) return; // the tool's last words after a cancel
+    if (ev.event === 'done') { done = ev; return; }
     job.applyJobEvent(ev);
     if (ev.event === 'partial' && ev.json) {
       const record = fromAnchorsJson(ev.json, { hash: epubHash, fileId: epubFile.id });
@@ -249,10 +254,12 @@ export async function buildReadalong(
   } finally {
     off();
   }
+  check();
 
   // The record points at the EPUB torrent (not the audiobook) so the phone can fetch the same file.
   const record = fromAnchorsJson(anchors, { hash: epubHash, fileId: epubFile.id });
   await saveReadalong(book.hash, record);
+  if (done && live()) job.applyJobEvent(done);
   return record;
 }
 
@@ -325,8 +332,8 @@ export async function runReadalong(
     const { torrent, file } = await ensureEpubInTorbox(candidate, check);
     return await buildReadalong(book, fileIds, torrent, file, start, check);
   } catch (e) {
-    // Nothing more is coming for this build. (Not when another one has already taken over.)
-    if (run === currentRun || job.getJob().status === 'cancelled') await clearReadalongPartial(book.hash);
+    // Nothing more is coming for this build. (Not when another one for this book has already taken over.)
+    if (run === currentRun || job.getJob().status === 'cancelled' || job.getJobBook() !== book.hash.toLowerCase()) await clearReadalongPartial(book.hash);
     if (run === currentRun && job.getJob().status !== 'cancelled') job.failed(errorMessage(e));
     throw e;
   }

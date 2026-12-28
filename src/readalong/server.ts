@@ -7,6 +7,7 @@
 // on its own never pulls in platform code.
 
 import type { ReadalongRecord } from './anchors';
+import { readalongRecord } from '../sync/merge';
 import { fetchWithTimeout } from '../fetch-timeout';
 
 /** The job lifecycle the server reports (see server.py's statuses). */
@@ -195,13 +196,21 @@ function nullableNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function isReadalongRecord(value: unknown): value is ReadalongRecord {
-  if (!value || typeof value !== 'object') return false;
-  const r = value as Record<string, any>;
-  return !!r.epub && typeof r.epub === 'object'
-    && typeof r.epub.hash === 'string'
-    && Array.isArray(r.files)
-    && typeof r.created === 'number';
+/** The server's record, checked as strictly as one that comes by sync, or null. Only here can it also be a part of one. */
+function serverRecord(value: unknown): ReadalongRecord | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, any>;
+  if (typeof raw.created !== 'number') return null;
+  const record = readalongRecord(raw);
+  if (!record) return null;
+  const files: ReadalongRecord['files'] = [];
+  for (const [i, f] of record.files.entries()) {
+    const covered = raw.files[i].covered;
+    if (covered === undefined || covered === null) { files.push(f); continue; }
+    if (!Array.isArray(covered) || !covered.every((r) => Array.isArray(r) && r.length === 2 && r.every((n) => typeof n === 'number'))) return null;
+    files.push({ ...f, covered });
+  }
+  return { ...record, files, ...(raw.partial === true ? { partial: true as const } : {}) };
 }
 
 /** Validate the `{id, position, status}` returned when a job is queued or cancelled. Throws on a
@@ -227,8 +236,8 @@ export function validateJob(raw: unknown): ServerJob {
   if (!isJobStatus(o.status)) {
     throw new ServerError(0, 'The read-along server returned an unknown job status.');
   }
-  const record = o.status === 'done' ? o.record : null;
-  if (o.status === 'done' && !isReadalongRecord(record)) {
+  const record = o.status === 'done' ? serverRecord(o.record) : null;
+  if (o.status === 'done' && !record) {
     throw new ServerError(0, 'The read-along server finished but returned a malformed record.');
   }
   return {
@@ -369,7 +378,7 @@ export async function getJobPartial(id: string, opts: RequestOptions = {}): Prom
     if (e instanceof ServerError && e.status === 404) return null;
     throw e;
   }
-  return isReadalongRecord(body) ? (body as ReadalongRecord) : null;
+  return serverRecord(body);
 }
 
 // --------------------------------------------------------------------------------------

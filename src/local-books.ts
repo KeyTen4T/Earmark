@@ -82,10 +82,13 @@ function commonName(files: FoundFile[]): string {
  */
 export function mergeFound(known: LocalBook[], found: LocalBook[]): LocalBook[] {
   const out: LocalBook[] = [];
+  // Each stored book goes to one that was found: a folder split in two must not end up as twice the same book.
+  const taken = new Set(known.filter((k) => found.some((f) => f.hash === k.hash)).map((k) => k.hash));
   for (const f of found) {
     const uris = new Set(f.files.map((x) => x.uri));
-    const had = known.find((k) => k.hash === f.hash) ?? known.find((k) => k.files.some((x) => uris.has(x.uri)));
+    const had = known.find((k) => k.hash === f.hash) ?? known.find((k) => !taken.has(k.hash) && k.files.some((x) => uris.has(x.uri)));
     if (!had) { out.push(f); continue; }
+    taken.add(had.hash);
     let next = Math.max(0, ...had.files.map((x) => x.id));
     const files = f.files.map((x) => {
       const old = had.files.find((o) => o.uri === x.uri) ?? had.files.find((o) => last(o.name) === last(x.name) && o.size === x.size);

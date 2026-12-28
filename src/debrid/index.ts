@@ -1,6 +1,6 @@
 // The account calls the app uses, whichever debrid service the stored key belongs to. TorBox's own are in ../torbox;
 // the others implement `DebridService`, and here their entries get the numeric ids the rest of the app works with.
-// Pure: storage is handed in with `setDebridStore`.
+// Pure: storage is handed in with `setDebridStore` and `setRemovalGuard`.
 import * as torbox from '../torbox';
 import { looksLikeAudiobook, isStuck, type TBTorrent } from '../torbox';
 import { hashFromMagnet } from '../scrapers/bencode';
@@ -20,6 +20,10 @@ function other(token: string): { api: DebridService; key: string } | null {
   const { service, key } = splitKey(token);
   return service === 'torbox' ? null : { api: OTHERS[service], key };
 }
+
+/** Asked before a torrent the app replaces is removed: false for a book marked as bought. */
+let mayRemove: (hash: string) => Promise<boolean> = async () => true;
+export function setRemovalGuard(ask: (hash: string) => Promise<boolean>): void { mayRemove = ask; }
 
 type Known = { torrent: TBTorrent; native: string; natives: string[] };
 let known = new Map<number, Known>();
@@ -105,7 +109,9 @@ export async function addMagnet(token: string, magnet: string, name?: string): P
   if (had && !isStuck(had.torrent)) return { torrent_id: had.torrent.id, hash: had.torrent.hash, name: had.torrent.name };
   const res = await o.api.add(o.key, magnet, name);
   running = null; // a listing already under way would not have it
-  if (had) for (const old of had.natives) if (old !== res.native) await o.api.remove(o.key, old).catch(() => {}); // the dead copies it replaces
+  // The dead copies it replaces. Marked as bought, or the marks can't be read: they stay.
+  const replaced = had?.natives.filter((old) => old !== res.native) ?? [];
+  if (replaced.length && await mayRemove(had!.torrent.hash).catch(() => false)) for (const old of replaced) await o.api.remove(o.key, old).catch(() => {});
   return { torrent_id: res.hash ? idFromHash(res.hash) : undefined, hash: res.hash, name: res.name };
 }
 
@@ -113,9 +119,15 @@ export async function deleteTorrent(token: string, id: number): Promise<void> {
   const o = other(token);
   if (!o) return torbox.deleteTorrent(token, id);
   const hit = await find(token, id);
-  for (const native of hit.natives) await o.api.remove(o.key, native);
+  // One copy that can't be removed doesn't keep the others, and trying again asks only for what is left.
+  const left: string[] = [];
+  let failure: unknown;
+  for (const native of hit.natives) try { await o.api.remove(o.key, native); } catch (e) { left.push(native); failure ??= e; }
   running = null;
-  known.delete(id);
+  if (!left.length) { known.delete(id); return; }
+  hit.natives = left;
+  if (!left.includes(hit.native)) hit.native = left[0];
+  throw failure;
 }
 
 export async function reannounceTorrent(token: string, id: number): Promise<void> {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, View, Text, KeyboardAvoidingView, ScrollView, Platform, Linking } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +18,10 @@ export function SetupScreen({ onDone, onCancel }: { onDone: (key: string) => voi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
+  // Checking a key can take a while. Backing out meanwhile means no.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+
   useEscape(onCancel, true);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { onCancel(); return true; });
@@ -30,6 +34,7 @@ export function SetupScreen({ onDone, onCancel }: { onDone: (key: string) => voi
     setBusy(true); setErr('');
     try {
       await verifyKey(k);
+      if (!here.current) return;
       await setApiKey(k);
       onDone(k);
     } catch (e: any) {
