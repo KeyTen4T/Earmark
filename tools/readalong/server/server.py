@@ -800,8 +800,9 @@ class ReadalongServer:
                              cls_done=int(event.get("done") or 0),
                              cls_total=int(event.get("total") or 0))
         elif kind == "error":
-            self.store.finish(job_id, FAILED, error=str(event.get("message") or "build failed"))
-            log.info("job %s -> failed: %s", job_id, event.get("message"))
+            message = self._redact(str(event.get("message") or "build failed"))
+            self.store.finish(job_id, FAILED, error=message)
+            log.info("job %s -> failed: %s", job_id, message)
         elif kind == "partial":
             self._store_partial(job_id, event)
         elif kind == "done":
@@ -882,8 +883,8 @@ class ReadalongServer:
         message = f"readalong.py exited with code {returncode}"
         tail = self._stderr_tail(stderr_path)
         if tail:
-            message = f"{message}: {tail}"
-        self.store.finish(job_id, FAILED, error=self._redact(message))
+            message = self._redact(f"{message}: {tail}")
+        self.store.finish(job_id, FAILED, error=message)
         log.info("job %s failed: %s", job_id, message)
 
     def _stderr_tail(self, path: str, limit: int = 500) -> str:

@@ -125,7 +125,12 @@ function clean(workDir) {
 function cleanAll(root) {
   let names = [];
   try { names = fs.readdirSync(root); } catch { return; }
-  for (const name of names) clean(path.join(root, name));
+  for (const name of names) {
+    const dir = path.join(root, name);
+    clean(dir);
+    // Only here: later on, one of these may be a download that is still being written.
+    try { for (const f of fs.readdirSync(dir)) if (/^book\.epub\.\d+\.part$/.test(f)) fs.rmSync(path.join(dir, f), { force: true }); } catch { /* not a folder */ }
+  }
 }
 
 function normalizeFileIds(fileIds) {

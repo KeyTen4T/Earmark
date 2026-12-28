@@ -129,10 +129,12 @@ export type Review = { username: string; rating?: number; text: string; likes: n
 export function plainText(raw: string): string {
   let s = String(raw ?? '');
   s = s.replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>|<\/h[1-6]>/gi, '\n');
-  s = s.replace(/<[^>]*>/g, '');
+  // Anyone can write a review: thousands of brackets that are never closed must not each search all that follows.
+  const end = s.lastIndexOf('>') + 1;
+  s = s.slice(0, end).replace(/<[^>]*>/g, '') + s.slice(end);
   s = decodeEntities(s);
-  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ''); // images
-  s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // links keep their text
+  s = s.replace(/!\[[^\]]{0,1000}\]\([^)]{0,2000}\)/g, ''); // images
+  s = s.replace(/\[([^\]]{0,1000})\]\([^)]{0,2000}\)/g, '$1'); // links keep their text
   s = s.replace(/`{1,3}([^`]*)`{1,3}/g, '$1'); // inline and fenced code
   s = s.replace(/(\*\*|__)(.*?)\1/g, '$2'); // bold
   s = s.replace(/(\*|_)(.*?)\1/g, '$2'); // italic

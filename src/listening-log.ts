@@ -217,7 +217,8 @@ export function parseListeningHours(raw: unknown): ListeningHours {
     if (!dev || !isObj(years)) continue;
     for (const [y, list] of Object.entries(years)) {
       if (!/^\d{4}$/.test(y) || !Array.isArray(list) || list.length !== 24) continue;
-      (out[dev] ??= {})[y] = list.map((s) => Math.max(0, num(s)));
+      if (!Object.hasOwn(out, dev)) out[dev] = {}; // a device called `__proto__` must not reach every object there is
+      out[dev][y] = list.map((s) => Math.max(0, num(s)));
     }
   }
   return out;

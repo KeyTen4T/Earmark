@@ -98,3 +98,11 @@ test('cards appear only with something to say', () => {
   assert.equal(reviewYear(at(2026, 12, 22)), 2026);
   assert.deepEqual([dayName('2026-10-07'), hourName(0), hourName(12), hourName(22)], ['7 October', 'midnight', 'noon', '10 pm']);
 });
+
+test('a device with the name of an object’s insides reaches no other object', () => {
+  const day = Array(24).fill(1);
+  parseListeningHours(JSON.parse(JSON.stringify({ x: { 2026: day } }).replace('"x"', '"__proto__"')));
+  parseListeningHours({ constructor: { 2026: day } });
+  assert.equal(({} as any)[2026], undefined);
+  assert.equal((Object as any)[2026], undefined);
+});

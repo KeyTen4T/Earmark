@@ -24,6 +24,7 @@ test('closing the desktop app during a build ends the tool and leaves no key or 
     // What a crash left is removed at the next start, and the text kept.
     fs.writeFileSync(path.join(workDir, 'config.json'), '{}');
     fs.writeFileSync(path.join(workDir, 'book.epub'), 'x');
+    fs.writeFileSync(path.join(workDir, 'book.epub.1.part'), 'x');
     cleanAll(root);
     assert.deepEqual(fs.readdirSync(workDir).sort(), ['book.epub', 'paragraphs.json']);
     cleanAll(path.join(root, 'missing'));

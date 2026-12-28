@@ -10,7 +10,7 @@ die()  { printf '\n\033[1;31m✗ %s\033[0m\n' "$*"; exit 1; }
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDK="$HOME/Android/Sdk"
-CMDLINE_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+CMDLINE_URL="${CMDLINE_URL:-https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip}"
 NVM_URL="https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh"
 BASHRC="$HOME/.bashrc"
 

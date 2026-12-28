@@ -108,3 +108,10 @@ test('ratings: malformed review rows are dropped rather than guessed at', () => 
     null, 42, {}, { user: {} }, { user: { username: 'noText' }, likes_count: 4 },
   ] }), []);
 });
+
+test('a review of nothing but opened brackets is read in no time', () => {
+  const start = Date.now();
+  for (const piece of ['<', '[', '![', '[a](', '[]']) plainText(piece.repeat(50_000));
+  assert.ok(Date.now() - start < 3000);
+  assert.equal(plainText('5 < 6 and [see](https://a.example/x_(y)) <i>so</i>'), '5 so');
+});

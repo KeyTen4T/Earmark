@@ -32,6 +32,8 @@ end
 local function writeToken(token)
     local f = io.open(TOKEN_FILE, "w")
     if not f then return false end
+    -- On a computer with several users only this one may read it. A Kindle's storage has no such rights and ignores it.
+    os.execute("chmod 600 '" .. TOKEN_FILE:gsub("'", "'\\''") .. "' 2>/dev/null")
     f:write((token:gsub("%s+", "")))
     f:close()
     return true
