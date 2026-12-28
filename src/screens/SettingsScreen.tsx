@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, THEMES, THEME_ORDER, themeAvailable, badgeColor } from '../theme';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
-import { Tap, Sheet, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
+import { Tap, Sheet, Lingering, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
 import type { ScraperDef } from '../scrapers/engine';
 import { pickScraperFiles, pickEbookServerFiles, fetchScrapers, parseScrapers, EXAMPLE_SCRAPER } from '../scrapers/importer';
 import { makeBackupFile, requireLibrary, makeSetupFile, pickImportFile, applyBackupFile, applySetupFile, exportBackupFile } from '../backup-io';
@@ -617,7 +617,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
       </Animated.ScrollView>
       <StickyBar y={y} title="Settings" />
 
-      {editing && (
+      <Lingering>{editing && (
         <SourceEditor source={editing.source} isNew={editing.isNew} readOnly={builtinIds.has(editing.source.id) && !editing.isNew}
           takenIds={all.map((x) => x.id).filter((id) => editing.isNew || id !== editing.source.id)}
           onClose={() => setEditing(null)} onSave={saveSource} homeAllowed={homePermits >= 0 && !!permittedHome(editing.source)} onAllowHome={allowHome} onDuplicate={duplicateSource}
@@ -626,7 +626,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             if (!(await confirmAction(`Remove ${source.name}?`, 'This removes the source from this device. Books already in your library stay.', 'Remove'))) return;
             onScrapers(userScrapers.filter((x) => x.id !== source.id)); void saveHomePermit(source.id, null).then(setHomePermits); setEditing(null); toast('Source removed');
           }} />
-      )}
+      )}</Lingering>
 
       <Sheet visible={!!importMode} onClose={() => setImportMode(null)} title={importMode === 'url' ? 'Import from URL' : 'Paste scraper JSON'}>
         <View style={{ paddingHorizontal: 20, gap: 12 }}>

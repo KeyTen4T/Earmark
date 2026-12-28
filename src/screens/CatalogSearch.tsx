@@ -311,7 +311,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
               <Animated.View style={{ width: heroSize, opacity: dim, transform: [{ scale }] }}>
               <Tap onPress={() => openDetail(b)} scaleTo={0.97} hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={isTV ? { padding: CARD_PAD } : undefined}>
                 <View>
-                  <Cover title={b.title} uri={b.cover} size={isTV ? heroSize - CARD_PAD * 2 : HERO_SIZE} radius={R.md} />
+                  <Cover small title={b.title} uri={b.cover} size={isTV ? heroSize - CARD_PAD * 2 : HERO_SIZE} radius={R.md} />
                   <View style={{ position: 'absolute', left: 8, bottom: 8, minWidth: 30, height: 30, paddingHorizontal: 8, borderRadius: 15, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: C.accentInk, fontWeight: '800', fontSize: 14 }}>{i + 1}</Text>
                   </View>
@@ -394,7 +394,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
           <FadeIn index={index} style={listCols > 1 ? { flex: 1 } : undefined}>
           <Tap onPress={() => openDetail(b)} scaleTo={0.98} hoverStyle={{ backgroundColor: C.hover }} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10 }}>
             {showingChart ? <Text style={{ width: 26, textAlign: 'center', color: C.faint, fontWeight: '800', fontSize: 15 }}>{index + HERO_COUNT + 1}</Text> : null}
-            <Cover title={b.title} uri={b.cover} size={64} radius={10} />
+            <Cover small title={b.title} uri={b.cover} size={64} radius={10} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text numberOfLines={2} style={[T.title, bookFont(15)]}>{b.title}</Text>
               {b.author ? <Text numberOfLines={1} style={T.body}>{b.author}</Text> : null}

@@ -8,7 +8,7 @@ import { Scrubber } from './Scrubber';
 import { useChapterSpan } from './BookStrip';
 import { CoverBackdrop } from './CoverBackdrop';
 import { SIDEBAR_WIDTH, isTV } from '../layout';
-import { usePlayer, usePlayerTick } from '../player/PlayerContext';
+import { usePlayback, usePlayer, usePlayerTick } from '../player/PlayerContext';
 
 export type Tab = 'library' | 'search' | 'sources';
 /** A full-player sheet the desktop bar can ask to open straight away. */
@@ -58,11 +58,24 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void
   );
 }
 
+/** The mini player's cover, for the big one to land on as the player closes. */
+export const miniCover = React.createRef<View>();
+export const MINI_COVER = 46;
+
+/** The mini player's progress line, by itself: it is all that has to be drawn again as the book plays. */
+function MiniProgress() {
+  const t = usePlayerTick();
+  return (
+    <View style={{ height: 2, backgroundColor: tint(0.08) }}>
+      <View style={{ height: 2, width: pct(t.duration > 0 ? t.position / t.duration : 0), backgroundColor: C.accent }} />
+    </View>
+  );
+}
+
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
+  const t = usePlayback(); // the playhead is MiniProgress's
   if (!p.book) return null;
-  const frac = t.duration > 0 ? t.position / t.duration : 0;
   return (
     <FadeIn y={40}>
     <Tap onPress={onOpen} scaleTo={0.98} style={{
@@ -71,7 +84,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
     }}>
       <CoverBackdrop uri={p.meta.cover} top={0.68} bottom={0.76} />
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 }}>
-        <Cover title={p.displayTitle} uri={p.meta.cover} size={46} radius={10} />
+        <View ref={miniCover} collapsable={false}><Cover title={p.displayTitle} uri={p.meta.cover} size={MINI_COVER} radius={10} /></View>
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ ...bookFont(14), color: C.text }}>{p.displayTitle}</Text>
           <Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>
@@ -87,9 +100,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
           </Pop>
         </Tap>
       </View>
-      <View style={{ height: 2, backgroundColor: tint(0.08) }}>
-        <View style={{ height: 2, width: pct(frac), backgroundColor: C.accent }} />
-      </View>
+      <MiniProgress />
     </Tap>
     </FadeIn>
   );
@@ -147,11 +158,17 @@ export function Sidebar({ tab, onChange, onAdd }: { tab: Tab; onChange: (t: Tab)
   );
 }
 
+/** The desktop bar's seek bar, which follows the playhead so the bar does not have to. */
+function BarScrubber() {
+  const p = usePlayer();
+  const span = useChapterSpan();
+  return <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />;
+}
+
 /** Desktop now-playing bar across the bottom of the window. On a TV it is one slim row. */
 export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void }) {
   const p = usePlayer();
-  const t = usePlayerTick();
-  const span = useChapterSpan();
+  const t = usePlayback();
   if (!p.book) return null;
   const small = isTV;
   const cover = small ? 44 : 58;
@@ -189,13 +206,13 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>{transport}</View>
             <View style={{ flex: 1, minWidth: 120 }}>
-              <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />
+              <BarScrubber />
             </View>
           </View>
         ) : (
           <View style={{ flex: 1, maxWidth: 720, alignSelf: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: -4 }}>{transport}</View>
-            <Scrubber position={span.into} duration={span.length} start={span.start} onSeek={p.seek} step={p.seekStep} />
+            <BarScrubber />
           </View>
         )}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, Image, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, Image, ActivityIndicator, useWindowDimensions, PixelRatio } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T } from '../theme';
 import { Tap, Sheet, Button, toast, Input } from './ui';
+import { smallCover } from '../cover-size';
 import { TBTorrent } from '../torbox';
 import { BookMeta, saveMeta } from '../storage';
 import { COVER_SOURCES, CoverOption, coverQuery } from '../covers';
@@ -110,7 +111,7 @@ function CoverTile({ option, size, current, onPress }: { option: CoverOption; si
   return (
     <Tap onPress={onPress} scaleTo={0.95} accessibilityLabel={option.label ? `Use cover: ${option.label}` : 'Use this cover'} accessibilityState={{ selected: current }} style={{ width: size }}>
       <View style={{ width: size, height: size, borderRadius: R.sm, overflow: 'hidden', backgroundColor: C.elevated, borderWidth: current ? 3 : 0, borderColor: C.accent }}>
-        <Image source={{ uri: option.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover"
+        <Image source={{ uri: smallCover(option.uri, size * PixelRatio.get()) }} style={{ width: '100%', height: '100%' }} resizeMode="cover"
           onError={() => setFailed(true)} onLoad={(e) => { const s = e.nativeEvent.source; if (s && s.width < 10) setFailed(true); }} />
         {current ? (
           <View style={{ position: 'absolute', top: 6, right: 6, backgroundColor: C.accent, borderRadius: 12, padding: 2 }}>

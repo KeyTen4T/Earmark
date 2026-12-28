@@ -448,7 +448,7 @@ function ResultRow({ r, cached, favourite, state, onAdd, onPress }: { r: SearchR
   const byline = [r.author, r.narrator ? `read by ${r.narrator}` : ''].filter(Boolean).join('  ·  ');
   return (
     <Tap onPress={onPress} scaleTo={0.98} hoverStyle={{ backgroundColor: C.hover }} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10 }}>
-      <Cover title={r.title} uri={r.cover} size={64} radius={10} />
+      <Cover small title={r.title} uri={r.cover} size={64} radius={10} />
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={2} style={[T.title, bookFont(15)]}>{r.title}</Text>
         {byline ? (

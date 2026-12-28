@@ -1,4 +1,5 @@
 // Opens every main screen in Chrome with a made-up account and uses it:  node tools/screens/run.mjs [web folder] [folder for pictures]
+// ONLY=<pattern> runs just the checks whose "phone: name" or "window: name" matches.
 // Needs Google Chrome or Chromium (CHROME=/path/to/it) and a web export. Exits with 1 when something is wrong.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { serve } from './site.mjs';
 
 const [web = 'dist', shots] = process.argv.slice(2);
+const only = new RegExp(process.env.ONLY ?? '');
 const chrome = [process.env.CHROME, 'google-chrome', 'chromium', 'chromium-browser'].find((c) => c && !spawnSync(c, ['--version']).error);
 if (!chrome) { console.error('No Chrome found: set CHROME to its path.'); process.exit(1); }
 
@@ -56,6 +58,17 @@ async function open(port, width, height) {
       await run(`(()=>{const e=[...document.querySelectorAll('[role=button],button,[role=tab],[role=switch],input[type=checkbox]')].filter(e=>e.getClientRects().length&&${re}.test(e.getAttribute('aria-label')||e.innerText.trim())).pop(); e.click()})()`);
       await wait(450);
     },
+    /** Presses at a spot, moves down by `dy` in steps and lets go; `held` runs just before that. */
+    pull: async (x, y, dy, held) => {
+      const mouse = (type, at, buttons) => cdp('Input.dispatchMouseEvent', { type, x, y: at, button: 'left', buttons, clickCount: 1 });
+      await mouse('mousePressed', y, 1);
+      for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', y + (dy * i) / 10, 1); await wait(20); }
+      await held?.();
+      await wait(150); // held still, so it is no flick
+      await mouse('mouseMoved', y + dy, 1);
+      await mouse('mouseReleased', y + dy, 0);
+    },
+    size: (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 }),
     picture: async (name) => {
       if (!shots) return;
       fs.mkdirSync(shots, { recursive: true });
@@ -101,6 +114,56 @@ const checks = {
     if ((await p.names()).includes('Chapters') && !(await p.names()).some((n) => /^Chapter 5, /.test(n))) await p.tap(/^Chapters$/); // beside the player in a wide window
     await p.tap(/^Chapter 5, /);
     await p.sees(/Chapter 5 of 12/);
+  },
+  'the player closes by pulling it down': async (p) => {
+    await p.go('');
+    if (await p.run('innerWidth') > 700) return; // a phone's gesture
+    const isOpen = async () => (await p.names()).includes('Close player');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await wait(700);
+    await p.pull(200, 300, 60);
+    await wait(600);
+    no(await isOpen(), 'a short pull closed it');
+    await p.pull(200, 300, 260, () => p.picture('player-pulled'));
+    await wait(120);
+    await p.picture('player-landing');
+    await wait(900);
+    no(!(await isOpen()), 'a long pull did not close it');
+    no((await p.names()).includes('Pause'), 'the mini player is not there, or the book stopped');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Close player$/);
+    await wait(700);
+    await p.picture('player-again');
+    const top = await p.run(`document.querySelector('[aria-label="Close player"]').getBoundingClientRect().top`);
+    no(top >= 0 && top < 80, `it opened again out of place (${top})`);
+    await p.tap(/^Close player$/);
+    await wait(700);
+    no(!(await isOpen()), 'the arrow did not close it');
+  },
+  'a panel made only while open slides away': async (p) => {
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.tap(/^More for this book$/);
+    await p.tap(/^Edit details and cover$/);
+    await p.sees(/Edit details/);
+    await wait(500);
+    const [soon, later] = await p.run(`(async()=>{const has=()=>/Edit details/.test(document.body.innerText); const w=(ms)=>new Promise(r=>setTimeout(r,ms));
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await w(60); const a=has(); await w(700); return [a,has()]})()`);
+    no(soon, 'it vanished at once');
+    no(!later, 'it never went away');
+  },
+  'the book menu scrolls on a short screen': async (p) => {
+    await p.go('');
+    await p.size(await p.run('innerWidth'), 420);
+    await p.offers(/^The Test Book, Jane Tester/);
+    await p.run(`[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await p.offers(/^Remove from TorBox$/);
+    await wait(500);
+    const bottom = await p.run(`(()=>{const e=[...document.querySelectorAll('[role=button],button')].filter(e=>/^Remove from TorBox$/.test(e.getAttribute('aria-label')||e.innerText.trim())).pop();
+      let s=e; while(s&&!(s.scrollHeight>s.clientHeight+1&&/auto|scroll/.test(getComputedStyle(s).overflowY))) s=s.parentElement; if(!s) return 'nothing scrolls'; s.scrollTop=9999; return e.getBoundingClientRect().bottom})()`);
+    await p.picture('library-menu-short');
+    no(typeof bottom === 'number' && bottom <= 420, `the last option is out of reach (${bottom})`);
   },
   'starting over offers the way back': async (p) => {
     const menu = `[...document.querySelectorAll('[aria-label^="The Test Book, Jane"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`;
@@ -354,7 +417,7 @@ try {
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await wait(100);
   await wait(200);
   const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
-  const jobs = [['phone', 412, 900], ['window', 1200, 900]].flatMap(([size, w, h]) => Object.entries(checks).map(([name, check]) => async () => {
+  const jobs = [['phone', 412, 900], ['window', 1200, 900]].flatMap(([size, w, h]) => Object.entries(checks).filter(([name]) => only.test(`${size}: ${name}`)).map(([name, check]) => async () => {
     const p = await open(port, w, h);
     const picture = p.picture;
     p.picture = (n) => picture(`${size}-${n}`);

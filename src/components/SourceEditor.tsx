@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Modal, Platform, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T } from '../theme';
-import { Tap, Button, IconButton, toast, useKeyboardHeight, Input, FocusSwitch, ToastHost } from './ui';
+import { Tap, Button, IconButton, toast, useKeyboardHeight, Input, FocusSwitch, ToastHost, useLeaving } from './ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import { runSearch, ScraperDef, SearchResult, SearchTrace } from '../scrapers/engine';
@@ -68,13 +68,14 @@ export function SourceEditor({ source, readOnly, isNew, takenIds, homeAllowed, o
     if (dirty && !readOnly) toast('Changes discarded');
     onClose();
   };
-  useEscape(close, true);
+  const leaving = useLeaving();
+  useEscape(close, !leaving);
 
   const input = { backgroundColor: C.surface, color: C.text, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 12 } as const;
   const tr = test?.trace;
 
   return (
-    <Modal visible animationType="slide" onRequestClose={close} statusBarTranslucent>
+    <Modal visible={!leaving} animationType="slide" onRequestClose={close} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={{ flex: 1, paddingTop: insets.top + 6, width: '100%', maxWidth: 860, alignSelf: 'center' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 4 }}>

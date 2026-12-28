@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, PanResponder, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, useWindowDimensions, Alert, Switch } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, PanResponder, PixelRatio, Platform, ScrollView, Pressable, PressableProps, StyleProp, ViewStyle, Text, TextInput, View, Modal, StyleSheet, ActivityIndicator, Keyboard, useWindowDimensions, Alert, Switch } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, paletteFor, prettyName, audioTags, pct, bookFont, tint, isDarkTheme } from '../theme';
+import { smallCover } from '../cover-size';
 import { touch } from '../touch';
 import { shouldAnimateProgress } from '../player/visibility';
 import { isTV, useLayout } from '../layout';
@@ -215,7 +216,9 @@ export function FadeInImage({ uri, duration, style, onShown, ...rest }: { uri: s
   );
 }
 
-export function Cover({ title, uri, size, radius = R.md, style, accessible = false }: { title: string; uri?: string; size: number; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
+/** `small` asks for a smaller picture where there is one. Not for a library book's cover, which is loaded large on its shelf anyway. */
+export function Cover({ title, uri: full, size, small, radius = R.md, style, accessible = false }: { title: string; uri?: string; size: number; small?: boolean; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
+  const uri = full && small ? smallCover(full, size * PixelRatio.get()) : full;
   const [a, b] = paletteFor(title);
   const clean = prettyName(title);
   const initials = clean.split(/\s+/).filter((w) => /^[a-z0-9]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
@@ -392,13 +395,43 @@ export function useKeyboardHeight() {
   return h;
 }
 
+const LeavingCtx = React.createContext(false);
+/** True inside a {@link Lingering} whose panel was closed: it plays its way out and is then gone. */
+export const useLeaving = () => React.useContext(LeavingCtx);
+
+/** Longer than any panel takes to close. */
+const LINGER_MS = 350;
+
+/**
+ * Keeps a panel that is only made while open (`{open && <Panel />}`) long enough for it to slide away. Any Sheet
+ * inside closes by itself; each opening starts the panel afresh.
+ */
+export function Lingering({ children }: { children: React.ReactNode }) {
+  const on = !!children;
+  const last = useRef<React.ReactNode>(null);
+  const opening = useRef(0);
+  const was = useRef(false);
+  if (on) { if (!was.current) opening.current++; last.current = children; }
+  was.current = on;
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (on || !last.current) return;
+    const id = setTimeout(() => { last.current = null; redraw((n) => n + 1); }, LINGER_MS);
+    return () => clearTimeout(id);
+  }, [on]);
+  if (!last.current) return null;
+  return <LeavingCtx.Provider value={!on}><React.Fragment key={opening.current}>{last.current}</React.Fragment></LeavingCtx.Provider>;
+}
+
 /** Bottom sheet built on Modal, with a dimmed backdrop that closes it. Lifts itself above the keyboard. */
 /** `book` marks a title that is the name of a book, which is set in the book font. */
-export function Sheet({ visible, onClose, title, book, children }: { visible: boolean; onClose: () => void; title?: string; book?: boolean; children: React.ReactNode }) {
+export function Sheet({ visible: wanted, onClose, title, book, children }: { visible: boolean; onClose: () => void; title?: string; book?: boolean; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { wide, dialogWidth } = useLayout();
   const kb = useKeyboardHeight();
+  const leaving = useLeaving();
+  const visible = wanted && !leaving;
   const maxHeight = kb ? height - kb - insets.top - 12 : height * 0.8;
   useEscape(onClose, visible);
 

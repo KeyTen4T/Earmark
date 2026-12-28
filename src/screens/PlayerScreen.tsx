@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Modal, FlatList, ScrollView, useWindowDimensions, ActivityIndicator, Image, Animated, Platform, AppState } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, Modal, FlatList, ScrollView, useWindowDimensions, ActivityIndicator, Image, Animated, Easing, PanResponder, Platform, AppState, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -8,7 +8,7 @@ import { C, R, T, paletteFor, fmtTime, bookFont, accentWash, accentOnWash, hcWas
 import { CoverBackdrop } from '../components/CoverBackdrop';
 import { Ring, RiseNote, SlideText, useCalm } from '../components/motion';
 import { SnowCap, SnowDome, SnowDrift, Snowfall } from '../components/Festive';
-import { Tap, Cover, Sheet, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
+import { Tap, Cover, Sheet, Lingering, haptic, Button, IconButton, toast, Bar, Pop, FadeIn, SkipIcon, Input, AudioBadges, FocusSwitch, confirmAction, ToastHost } from '../components/ui';
 import { Scrubber } from '../components/Scrubber';
 import { usePlayback, usePlayer, usePlayerTick } from '../player/PlayerContext';
 import { chapterNumbers, chapterRows, fileRows, fmtLength } from '../chapter-names';
@@ -60,7 +60,91 @@ import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
 import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
 import { CarMode } from './CarMode';
-import type { PlayerBarSheet } from '../components/Chrome';
+import { MINI_COVER, miniCover, type PlayerBarSheet } from '../components/Chrome';
+import { closesPlayer, flight, isPullDown, type Spot } from '../player/dismiss';
+
+/** Where a square view is on the screen, or null when it can't be told. */
+function spotOf(view: View | null, done: (s: Spot | null) => void) {
+  if (!view) return done(null);
+  view.measureInWindow((x, y, w, h) => done(w > 0 ? { x: x + w / 2, y: y + h / 2, size: w } : null));
+}
+
+/**
+ * Closing the phone's player: pulled down it follows the finger, and let go it gives way while its cover flies into the
+ * mini player's. The arrow and Back close it the same way. Without a cover on screen (reading along) it slides off below.
+ */
+function usePullDown({ visible, drawn, height, coverScale, onClose }: {
+  visible: boolean; drawn: boolean; height: number; /** How large the cover is drawn: it shrinks while paused. */ coverScale: number; onClose: () => void;
+}) {
+  const calm = useCalm();
+  const drag = useRef(new Animated.Value(0)).current; // how far the page is pulled down
+  const fly = useRef(new Animated.Value(0)).current; // 0 to 1 as the cover goes to the mini player
+  const to = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), shrink: new Animated.Value(0) }).current;
+  const art = useRef<View>(null);
+  const rest = useRef<Spot | null>(null); // the cover's place before the pull: a moving view can't be measured reliably
+  const leaving = useRef(false);
+  const pulledAt = useRef(0);
+  const now = useRef({ height, coverScale, onClose, calm });
+  now.current = { height, coverScale, onClose, calm };
+
+  // Back in place once it is gone, or as it opens again.
+  useLayoutEffect(() => {
+    if (!visible && drawn) return;
+    drag.setValue(0);
+    fly.setValue(0);
+    leaving.current = false;
+  }, [visible, drawn]);
+
+  const leave = useRef((pulled: number) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (now.current.calm) return now.current.onClose();
+    const end = () => now.current.onClose();
+    let begun = false;
+    const go = (mini: Spot | null) => {
+      if (begun) return;
+      begun = true;
+      const from = art.current && rest.current;
+      const way = flight(from && { x: from.x, y: from.y + pulled, size: from.size * now.current.coverScale }, mini && { ...mini, size: MINI_COVER });
+      if (!way) {
+        Animated.timing(drag, { toValue: now.current.height, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(end);
+        return;
+      }
+      to.x.setValue(way.x);
+      to.y.setValue(way.y);
+      to.shrink.setValue(way.scale - 1);
+      Animated.timing(fly, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(end);
+    };
+    setTimeout(() => go(null), 150); // it closes even if the measuring never answers
+    const toMini = () => spotOf(miniCover.current, go);
+    if (pulled > 0) toMini();
+    else spotOf(art.current, (s) => { rest.current = s; toMini(); });
+  }).current;
+
+  const back = () => Animated.spring(drag, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => !leaving.current && isPullDown(g.dx, g.dy),
+    onPanResponderGrant: () => spotOf(art.current, (s) => { rest.current = s; }),
+    onPanResponderMove: (_e, g) => { if (!leaving.current) drag.setValue(Math.max(0, g.dy)); },
+    onPanResponderRelease: (_e, g) => {
+      pulledAt.current = Date.now();
+      if (closesPlayer(g.dy, g.vy, now.current.height)) { haptic(); leave(Math.max(0, g.dy)); } else back();
+    },
+    onPanResponderTerminate: () => { if (!leaving.current) back(); },
+  })).current;
+
+  const parts = useRef({
+    /** Everything but the cover fades out as it flies. */
+    fade: fly.interpolate({ inputRange: [0, 0.7], outputRange: [1, 0], extrapolate: 'clamp' }),
+    /** The plain page behind the player: it hides the app as the player opens, and is gone at the first pull. */
+    behind: Animated.multiply(drag.interpolate({ inputRange: [0, 1], outputRange: [1, 0], extrapolate: 'clamp' }),
+      fly.interpolate({ inputRange: [0, 0.01], outputRange: [1, 0], extrapolate: 'clamp' })),
+    cover: [{ translateX: Animated.multiply(fly, to.x) }, { translateY: Animated.multiply(fly, to.y) }, { scale: Animated.add(1, Animated.multiply(fly, to.shrink)) }],
+  }).current;
+  /** In a browser, letting go of the mouse after a pull is also a click on what is under it; that one is ignored. */
+  const unlessPulled = (press: () => void) => () => { if (Date.now() - pulledAt.current > 100) press(); };
+  return { drag, art, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
+}
 
 /** Its own tag, so leaving car mode does not end it, nor the other way round. */
 const READING_AWAKE_TAG = 'earmark-read-along';
@@ -434,6 +518,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // Car mode is a separate full-screen layer, so the fade is suspended while it is up. Not on a TV:
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
   // neither, so the controls would be gone for good.
+  const pull = usePullDown({ visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
   const chromeActive = visible && (reading || showingText) && sheet === null && !carMode && !isTV;
   const { hidden: chromeHidden, collapsed: chromeCollapsed, opacity: chromeOpacity, poke: chromePoke, revealedAt } = useIdleChrome(chromeActive);
 
@@ -517,9 +602,11 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // The top row is the same in both layouts; on desktop there is no chapters button, because
   // the chapter list lives in the right pane, not a sheet.
   const menuButton = <IconButton label="More for this book" name="ellipsis-horizontal" onPress={() => setSheet('menu')} size={22} />;
+  const pulls = !twoPane && !wide && !isTV; // a phone's player can be pulled down
+  const closePage = pulls ? pull.close : onClose;
   const headerRow = (desktop: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <IconButton label="Close player" name="chevron-down" onPress={onClose} size={26} />
+      <IconButton label="Close player" name="chevron-down" onPress={pull.unlessPulled(closePage)} size={26} />
       <View style={{ alignItems: 'center', flex: 1 }}>
         <Text style={[T.label, { color: tint(0.65) }]}>Now playing</Text>
         <SlideText value={`${p.fileName ? `${p.fileName} · ` : ''}Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}
@@ -668,25 +755,29 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // so the text fills the screen. When Read is off nothing changes.
   const singleBody = (
     <>
-      <Animated.View style={{ opacity: chromeOpacity, display: chromeCollapsed ? 'none' : 'flex' }}>
+      <Animated.View {...(pulls ? pull.pan : {})} style={{ opacity: Animated.multiply(chromeOpacity, pull.fade), display: chromeCollapsed ? 'none' : 'flex' }}>
         {headerRow(wide)}
       </Animated.View>
       {reading ? (
         <View style={{ flex: 1, marginBottom: 8 }}>{readalongView()}</View>
       ) : (
         <>
-          <View style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
+          <View {...(pulls ? pull.pan : {})} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
+            <View ref={pull.art} collapsable={false}>
+            <Animated.View style={{ transform: pull.cover }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
-              <Tap onPress={() => setSheet('menu')} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
+              <Tap onPress={pull.unlessPulled(() => setSheet('menu'))} scaleTo={0.98} accessibilityLabel="More for this book" style={{ shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, shadowOffset: { width: 0, height: 16 }, elevation: 24, borderRadius: R.lg }}>
                 <Cover title={p.displayTitle} uri={p.meta.cover ?? hcLink?.image} size={art} radius={R.lg} />
                 <SnowCap inset={R.lg} h={12} seed={2} />
               </Tap>
             </Animated.View>
+            </Animated.View>
+            </View>
           </View>
-          {titleRow}
+          <Animated.View style={{ opacity: pull.fade }}>{titleRow}</Animated.View>
         </>
       )}
-      <Animated.View style={{ opacity: chromeOpacity, display: chromeCollapsed ? 'none' : 'flex' }}>
+      <Animated.View style={{ opacity: Animated.multiply(chromeOpacity, pull.fade), display: chromeCollapsed ? 'none' : 'flex' }}>
         {controls(wide, reading)}
       </Animated.View>
     </>
@@ -736,22 +827,25 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   );
 
   return (
-    <Modal visible={visible} animationType={calm ? 'slide' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <Modal visible={visible} animationType={calm ? 'slide' : 'fade'} onRequestClose={closePage} statusBarTranslucent transparent={pulls}>
+      <View style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg }}>
+      {pulls ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, opacity: pull.behind }]} /> : null}
       {/* Any touch anywhere in the player is input for the immersive reading timer. This bubbling
           onTouchStart never takes the responder, so scrolling the text and pressing buttons work as
           usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
           that keeps the chrome hidden. */}
       <Animated.View
-        style={{ flex: 1, backgroundColor: C.bg, opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }), transform: [
-          { translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }) },
+        style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg, opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1], extrapolate: 'clamp' }), transform: [
+          { translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [70, 0] }), pull.drag) },
           { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
         ] }}
         onTouchStart={onRootTouchStart}
       >
         {/* Darker behind the chapter list, and darkest behind the read-along text. */}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.fade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
           fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
+        </Animated.View>
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
         <SafeAreaView edges={['top']} style={twoPane
@@ -824,20 +918,20 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => setSheet('details')} />
           </ScrollView>
         </Sheet>
-        {sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} onCover={() => setSheet('cover')} book={p.book} meta={p.meta} onSaved={onMeta} />}
-        {sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}
-        {sheet === 'quiz' && <LiveQuiz onClose={() => setSheet(null)} book={p.book} meta={p.meta} />}
+        <Lingering>{sheet === 'details' && <DetailsEditor onClose={() => setSheet(null)} onCover={() => setSheet('cover')} book={p.book} meta={p.meta} onSaved={onMeta} />}</Lingering>
+        <Lingering>{sheet === 'cover' && <CoverPicker visible onClose={() => setSheet(null)} book={p.book} meta={p.meta} onSaved={onMeta} />}</Lingering>
+        <Lingering>{sheet === 'quiz' && <LiveQuiz onClose={() => setSheet(null)} book={p.book} meta={p.meta} />}</Lingering>
 
-        {sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}
-        {sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} onMore={setSheet} />}
-        {sheet === 'story' && <StorySheet onClose={() => setSheet(null)} onJump={() => setSheet(null)} />}
+        <Lingering>{sheet === 'previously' && <PreviouslySheet onClose={() => setSheet(null)} />}</Lingering>
+        <Lingering>{sheet === 'ask' && <AskSheet onClose={() => setSheet(null)} onMore={setSheet} />}</Lingering>
+        <Lingering>{sheet === 'story' && <StorySheet onClose={() => setSheet(null)} onJump={() => setSheet(null)} />}</Lingering>
         <BedtimeSheet visible={sheet === 'bedtime'} onClose={() => setSheet(null)} />
-        {sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}
+        <Lingering>{sheet === 'who' && whoSpot && <WhoSheet spot={whoSpot} onClose={() => setSheet(null)} />}</Lingering>
         <ClipsSheet visible={sheet === 'clips'} onClose={() => setSheet(null)} books={[p.book]} metaOf={() => p.meta} only={p.book} edit={clipNote} />
 
         {carMode ? null : ending}
         {carDrawn && <CarMode visible={carMode} onClose={() => setCarMode(false)} />}
-        {isFestive() && !carMode ? <><SnowDrift /><Snowfall /></> : null}
+        {isFestive() && !carMode ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: pull.fade }]}><SnowDrift /><Snowfall /></Animated.View> : null}
         {/* The app's own toast host is drawn under this Modal. */}
         <ToastHost />
       </Animated.View>

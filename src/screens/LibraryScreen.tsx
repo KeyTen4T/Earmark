@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { View, Text, RefreshControl, Animated, BackHandler, Platform, StyleSheet } from 'react-native';
+import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SnowCap } from '../components/Festive';
 import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
 import { ShelfScroll } from '../components/ShelfScroll';
-import { Tap, Cover, Bar, Sheet, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, type IconName } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside } from '../storage';
@@ -18,7 +18,7 @@ import { savedNotStarted, sameSaved } from '../saved-books';
 import type { CatalogBook } from '../catalog';
 import type { KnownBook } from '../recommend';
 import { formatBytes } from '../scrapers/template';
-import { useNowPlayingId, usePlayer, usePlayerActions, usePlayerTick } from '../player/PlayerContext';
+import { useNowPlayingId, usePlayback, usePlayer, usePlayerActions } from '../player/PlayerContext';
 import { CoverPicker } from '../components/CoverPicker';
 import { DetailsEditor } from '../components/DetailsEditor';
 import { QuizSheet } from '../components/QuizSheet';
@@ -488,13 +488,16 @@ function LibraryScreenView(props: {
     return next.map;
   }, [ready, progress, meta, downloads, nowPlayingId]);
 
-  // Stable callbacks so a memoised card does not re-render when an unrelated piece of state changes.
+  // Stable callbacks so a memoised card does not re-render when an unrelated piece of state changes. The details are
+  // read when a cover is tapped: were they a dependency, changing one book's would redraw every cover.
+  const metaNow = useRef(meta);
+  metaNow.current = meta;
   const openBook = useCallback((b: TBTorrent) => {
     onOpen(b);
-    player.open(b, meta[b.hash?.toLowerCase()] ?? {}, { autoplay: true });
-  }, [onOpen, player, meta]);
+    player.open(b, metaNow.current[b.hash?.toLowerCase()] ?? {}, { autoplay: true });
+  }, [onOpen, player]);
   const menuBook = useCallback((b: TBTorrent) => setMenu(b), []);
-  const showGone = useCallback((x: { hash: string; meta: BookMeta }) => setGoneMenu({ hash: x.hash, meta: x.meta }), []);
+  const showGone = useCallback((hash: string) => setGoneMenu({ hash, meta: metaNow.current[hash] ?? {} }), []);
   const showElsewhere = useCallback((e: ReadElsewhere) => setElsewhereMenu(e), []);
   const { onOpenSaved } = props;
   const openSaved = useCallback((b: CatalogBook) => onOpenSaved(b), [onOpenSaved]);
@@ -534,7 +537,7 @@ function LibraryScreenView(props: {
     }
     if (x.kind === 'gone') {
       return <ShelfCover key={finishedKey(x)} title={x.meta.title ?? 'Untitled'} uri={x.meta.cover} size={tile}
-        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x} onPress={showGone} onMenu={showGone} />;
+        label={[x.meta.title ?? 'Untitled', x.meta.author, `finished, not in ${debridName()}`, ratedText(x.meta.rating)].filter(Boolean).join(', ')} rating={x.meta.rating} item={x.hash} onPress={showGone} onMenu={showGone} />;
     }
     if (x.kind === 'elsewhere') {
       return <ShelfCover key={finishedKey(x)} title={x.entry.title} uri={x.entry.cover} size={tile}
@@ -829,21 +832,21 @@ function LibraryScreenView(props: {
       <StickyBar y={y} title={open === 'hidden' ? 'Hidden books' : open ? SHELF_NAMES[open] : 'Library'} />
 
       <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="Library">
-        <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
           <StatsButton onPress={() => { setMoreOpen(false); setStatsOpen(true); }} />
           <Button kind="ghost" icon="bookmarks-outline" label="Clips" onPress={() => { setMoreOpen(false); setClipsOpen(true); }} />
           {reviewSeason(Date.now()) ? <Button kind="ghost" icon="sparkles" label={`Your ${reviewYear(Date.now())} in review`} onPress={() => { setMoreOpen(false); setYearOpen(reviewYear(Date.now())); }} /> : null}
           {hiddenBooks.length ? <Button kind="ghost" icon="eye-off-outline" label={`Hidden books · ${hiddenBooks.length}`} onPress={() => { setMoreOpen(false); goTo('hidden'); }} /> : null}
           {/* There is no pulling down to refresh with a mouse. */}
           {wide ? <Button kind="ghost" icon="refresh" label="Refresh" onPress={() => { setMoreOpen(false); refresh(); }} /> : null}
-        </View>
+        </ScrollView>
       </Sheet>
 
       <AddMagnetSheet visible={addOpen} onClose={() => setAddOpen(false)} token={props.token} onAdded={props.onAdded} onMeta={props.onMeta} />
 
       <Sheet visible={!!menu} onClose={() => setMenu(null)} title={menu ? titleOf(menu) : ''} book>
         {menu && (
-          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <View style={{ gap: 2 }}>
               {authorOf(menu) || m(menu).narrator ? (
                 <Text numberOfLines={2} style={T.body}>{[authorOf(menu), m(menu).narrator && `read by ${m(menu).narrator}`].filter(Boolean).join(' · ')}</Text>
@@ -922,25 +925,25 @@ function LibraryScreenView(props: {
                 if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;
                 setMenu(null); remove(b);
               }} />
-          </View>
+          </ScrollView>
         )}
       </Sheet>
 
       <Sheet visible={!!elsewhereMenu} onClose={() => setElsewhereMenu(null)} title={elsewhereMenu?.title ?? ''} book>
         {elsewhereMenu && (
-          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · not in your ${debridName()} library, so there is nothing to play.`}</Text>
             {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu).catch(saveFailed)} />
-          </View>
+          </ScrollView>
         )}
       </Sheet>
 
       <Sheet visible={!!goneMenu} onClose={() => setGoneMenu(null)} title={goneMenu?.meta.title ?? 'Untitled'} book>
         {goneMenu && (
-          <View style={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · not in your {debridName()} library, so there is nothing to play.</Text>
             {aiOn && goneMenu.meta.title ? (
               <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
@@ -948,17 +951,17 @@ function LibraryScreenView(props: {
             <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
             <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
             <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu).catch(saveFailed)} />
-          </View>
+          </ScrollView>
         )}
       </Sheet>
 
-      {dateFor && <MarkReadSheet visible book={dateFor.book} edit={dateFor.edit} onClose={() => setDateFor(null)} />}
-      {coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}
-      {shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}
-      {editFor && <DetailsEditor onClose={() => setEditFor(null)} onCover={() => { const b = editFor; setEditFor(null); setCoverFor(b); }} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}
-      {shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}
-      {quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}
-      {yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}
+      <Lingering>{dateFor && <MarkReadSheet visible book={dateFor.book} edit={dateFor.edit} onClose={() => setDateFor(null)} />}</Lingering>
+      <Lingering>{coverFor && <CoverPicker visible onClose={() => setCoverFor(null)} book={coverFor} meta={m(coverFor)} onSaved={props.onMeta} />}</Lingering>
+      <Lingering>{shelfCoverFor && <CoverPicker visible onClose={() => setShelfCoverFor(null)} meta={'hash' in shelfCoverFor ? shelfCoverFor.meta : shelfCoverFor} onSave={saveShelfCover} />}</Lingering>
+      <Lingering>{editFor && <DetailsEditor onClose={() => setEditFor(null)} onCover={() => { const b = editFor; setEditFor(null); setCoverFor(b); }} book={editFor} meta={m(editFor)} onSaved={props.onMeta} />}</Lingering>
+      <Lingering>{shelfQuizFor && <QuizSheet onClose={() => setShelfQuizFor(null)} shelf={shelfQuizFor} />}</Lingering>
+      <Lingering>{quizFor && <QuizSheet onClose={() => setQuizFor(null)} book={quizFor} meta={m(quizFor)} />}</Lingering>
+      <Lingering>{yearOpen !== null && <YearReviewScreen year={yearOpen} books={props.books} onClose={() => setYearOpen(null)} />}</Lingering>
       <ClipsSheet visible={clipsOpen} onClose={() => setClipsOpen(false)} books={props.books} metaOf={m} onPlay={onOpen} />
       <ListeningStatsSheet visible={statsOpen} onClose={() => setStatsOpen(false)} books={props.books} meta={meta} />
     </View>
@@ -967,11 +970,11 @@ function LibraryScreenView(props: {
 /** Drawn again only when something it was given changes. */
 export const LibraryScreen = React.memo(LibraryScreenView);
 
-/** The Continue card's play/pause circle, isolated so the live `playing` tick never re-renders the
+/** The Continue card's play/pause circle, isolated so play and pause never re-render the
  * whole Library screen. */
 function HeroPlayPill({ bookId }: { bookId: number }) {
   const { book } = usePlayer();
-  const { playing } = usePlayerTick();
+  const { playing } = usePlayback();
   const active = book?.id === bookId && playing;
   return (
     <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' }}>

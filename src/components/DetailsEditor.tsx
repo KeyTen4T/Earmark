@@ -137,7 +137,7 @@ export function DetailsEditor({ onClose, onCover, book, meta, onSaved }: {
         {results?.map((c, i) => (
           <Tap key={i} onPress={() => pick(c)} scaleTo={0.99} accessibilityLabel={['Use', cleanCatalogTitle(c.title), c.author && `by ${c.author}`].filter(Boolean).join(' ')}
             style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-            <Cover title={cleanCatalogTitle(c.title)} uri={c.cover} size={44} radius={8} />
+            <Cover small title={cleanCatalogTitle(c.title)} uri={c.cover} size={44} radius={8} />
             <View style={{ flex: 1 }}>
               <Text numberOfLines={2} style={[T.title, bookFont(16)]}>{cleanCatalogTitle(c.title)}</Text>
               <Text numberOfLines={1} style={[T.small, { marginTop: 2 }]}>{[c.author, c.source].filter(Boolean).join(' · ')}</Text>

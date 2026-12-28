@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, bookFont } from '../theme';
-import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast, ToastHost } from '../components/ui';
+import { Button, Cover, Empty, FadeIn, IconButton, Tap, toast, ToastHost, useLeaving } from '../components/ui';
 import { useEscape } from '../escape';
 import { isTV } from '../layout';
 import type { TBTorrent } from '../torbox';
@@ -254,7 +254,8 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
   const [picked, setPicked] = useState<number | null>(null); // -1: skipped
   const [sharing, setSharing] = useState(false);
   const picture = useRef<View>(null);
-  useEscape(onClose, true);
+  const leaving = useLeaving();
+  useEscape(onClose, !leaving);
 
   // Read once: numbers that change while you page through would be odd.
   useEffect(() => {
@@ -302,7 +303,7 @@ export function YearReviewScreen({ year, books, onClose }: { year: number; books
   const short = height < 740;
   const [glow, deep] = card ? GLOW[card] : GLOW.time;
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={!leaving} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <LinearGradient key={card} colors={[glow, deep, C.bg]} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: 0.75 }} />
         <SafeAreaView edges={['top']} style={{ flex: 1, alignItems: 'center', paddingBottom: 20 + Math.max(insets.bottom, Platform.OS === 'android' && !isTV ? 48 : 0) }}>
