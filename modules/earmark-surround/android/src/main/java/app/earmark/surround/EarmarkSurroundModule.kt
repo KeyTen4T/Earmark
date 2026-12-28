@@ -27,11 +27,19 @@ import kotlinx.coroutines.withContext
  * "pcm" or "idle". The app's JavaScript does not call either yet.
  *
  * It is the app's only native module of its own, so small things unrelated to surround live here as
- * well: `wait`, the Wi-Fi watch, `copyInto`, the shared folder (`shared…`) and the light touches (`touch`, `brush`).
+ * well: `wait`, the Wi-Fi watch, `copyInto`, the shared folder (`shared…`), the light touches (`touch`, `brush`) and the
+ * page that can be pulled down (`PullPage`).
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("EarmarkSurround")
+
+        View(PullPage::class) {
+            Events("onPullStart", "onPullEnd")
+            Prop("zones") { view: PullPage, ids: List<String> -> view.zones = ids }
+            Prop("behind") { view: PullPage, id: String? -> view.behind = id }
+            Prop("closeAt") { view: PullPage, dp: Double -> view.closeAt = dp }
+        }
 
         Function("encoderSelfTest") {
             val encoder = Ac3Encoder.open(sampleRate = 48000, channels = 6, bitrateKbps = 640)

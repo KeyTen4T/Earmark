@@ -61,7 +61,8 @@ import { playerPanes } from '../player/panes';
 import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
 import { CarMode } from './CarMode';
 import { appPage, MINI_COVER, miniCover, type PlayerBarSheet } from '../components/Chrome';
-import { closesPlayer, flight, isPullDown, spotAt, type Spot } from '../player/dismiss';
+import { PULL_SHARE, closesPlayer, flight, isPullDown, spotAt, type Spot } from '../player/dismiss';
+import { PullPage } from '../components/PullPage';
 
 /**
  * Where a square view is laid out on its full-screen page, or null when it can't be told. Laid out, not drawn: a pull
@@ -72,6 +73,8 @@ function spotOf(view: View | null, page: View | null, done: (s: Spot | null) => 
   view.measureLayout(page, (x, y, w) => done(spotAt(x, y, w)), () => done(null));
 }
 
+/** Where a pull may begin: the `nativeID`s of the player's header and of the space around its cover. */
+const PULL_ZONES = ['pull-header', 'pull-art'];
 /** One glide for both ways, quick off the mark and soft at the end. */
 const GLIDE = { duration: 380, easing: Easing.bezier(0.25, 0.1, 0.1, 1), useNativeDriver: true };
 /** The player opens after this even if it was never told that it is ready. */
@@ -202,7 +205,12 @@ function usePullDown({ on, visible, drawn, height, coverScale, onClose }: {
   }).current;
   /** In a browser, letting go of the mouse after a pull is also a click on what is under it; that one is ignored. */
   const unlessPulled = (press: () => void) => () => { if (Date.now() - pulledAt.current > 100) press(); };
-  return { drag, there, ready, art, page, pan: pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
+  /** For `PullPage`, which moves the page without this hook: `drag` stays 0 there. */
+  const native = useRef({
+    onPullStart: () => measure(),
+    onPullEnd: (e: { nativeEvent: { pulled: number; close: boolean } }) => { if (e.nativeEvent.close) { haptic(); leave(e.nativeEvent.pulled); } },
+  }).current;
+  return { drag, there, ready, art, page, native, pan: PullPage ? {} : pan.panHandlers, close: () => leave(0), unlessPulled, ...parts };
 }
 
 /** Its own tag, so leaving car mode does not end it, nor the other way round. */
@@ -580,6 +588,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
   // neither, so the controls would be gone for good.
   const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
+  // On Android the page moves by itself, so nothing that keeps JavaScript busy can hold it up.
+  const PageMover = (pulls && PullPage ? PullPage : React.Fragment) as React.ComponentType<any>;
+  const mover = pulls && PullPage ? { style: { flex: 1 }, zones: PULL_ZONES, behind: 'pull-behind', closeAt: height * PULL_SHARE, ...pull.native } : null;
   const PageBox = (pulls ? View : SafeAreaView) as typeof SafeAreaView;
   // Made once: a new one on each redraw would take the place of one that is moving, which shows as a stutter.
   const pageMoves = useRef({
@@ -825,14 +836,14 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // so the text fills the screen. When Read is off nothing changes.
   const singleBody = (
     <>
-      <Animated.View {...(pulls ? pull.pan : {})} style={{ opacity: chromeFade, display: chromeCollapsed ? 'none' : 'flex' }}>
+      <Animated.View nativeID="pull-header" {...(pulls ? pull.pan : {})} style={{ opacity: chromeFade, display: chromeCollapsed ? 'none' : 'flex' }}>
         {headerRow(wide)}
       </Animated.View>
       {reading ? (
         <View style={{ flex: 1, marginBottom: 8 }}>{readalongView()}</View>
       ) : (
         <>
-          <View {...(pulls ? pull.pan : {})} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
+          <View nativeID="pull-art" {...(pulls ? pull.pan : {})} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
             <View ref={pull.art} collapsable={false}>
             <Animated.View style={{ transform: pull.cover }}>
             <Animated.View style={{ transform: [{ scale: artScale }] }}>
@@ -899,7 +910,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   return (
     <Modal visible={visible} animationType={calm ? 'slide' : pulls ? 'none' : 'fade'} onShow={() => pull.ready('window')} onRequestClose={closePage} statusBarTranslucent transparent={pulls}>
       <View style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg }}>
-      {pulls ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, opacity: pull.behind }]} /> : null}
+      {pulls ? <Animated.View nativeID="pull-behind" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, opacity: pull.behind }]} /> : null}
+      <PageMover {...mover}>
       {/* Any touch anywhere in the player is input for the immersive reading timer. This bubbling
           onTouchStart never takes the responder, so scrolling the text and pressing buttons work as
           usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
@@ -1006,6 +1018,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {/* The app's own toast host is drawn under this Modal. */}
         <ToastHost />
       </Animated.View>
+      </PageMover>
       </View>
     </Modal>
   );

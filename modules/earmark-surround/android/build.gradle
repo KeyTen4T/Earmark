@@ -49,6 +49,9 @@ dependencies {
   compileOnly "androidx.media3:media3-exoplayer:$androidxMedia3Version"
   compileOnly "androidx.media3:media3-common:$androidxMedia3Version"
 
+  // PullPage tells React Native that it has taken over a touch. The app brings React Native itself.
+  compileOnly "com.facebook.react:react-android"
+
   // PcmBlockBatcher is plain JVM code; the unit tests fake the encoder and the writer.
   testImplementation "junit:junit:4.13.2"
 }
