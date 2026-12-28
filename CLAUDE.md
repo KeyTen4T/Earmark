@@ -11,7 +11,7 @@ This file loads on every call: keep it short. Elsewhere, to be searched rather t
 
 ## Now (28 Dec 2026)
 
-- **Current release: 1.3.61** (versionCode 70). Start new work from `main`.
+- **Current release: 1.3.62** (versionCode 71). Start new work from `main`.
 
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).

@@ -11,24 +11,30 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.61** (28 Dec): this entry and the three below.
-- **Unreleased: a player for the books on the device** (28 Dec, branch `on-device-books`), asked for by the user, who wants to offer Earmark to others: playing local audiobooks is the main thing, their own set-up stays as it is.
+- **Current release: 1.3.62** (28 Dec): this entry and the four below.
+- **1.3.62: a scan of the whole code** (28 Dec, branch `claude/project-thread-rn61sm`), asked for by the user: several DeepSeek instances read it, each finding was checked against the code, and the user approved those a listener could notice.
+  - The player's status listener is made once and kept the key of its first render: `tokenRef`. Without an account nothing asks for a link, and the download queue waits (`accountChanged`).
+  - A purchased book's dead copy: `src/debrid` has no storage, so `storage.ts` hands it `mayRemove` (`setRemovalGuard`).
+  - An import with an EPUB server on the home network asks first instead of refusing: the user's own backup may have one.
+  - The read-along server holds a lock from reading the gist to writing it. That part works once the server is updated.
+  - Checked: unit tests, every screen in headless Chrome, and the user on their Pixel 7 (signing out during a download, closing the player early, car mode's clips): "they all work".
+- **1.3.62: a player for the books on the device** (28 Dec, branch `on-device-books`), asked for by the user, who wants to offer Earmark to others: playing local audiobooks is the main thing, their own set-up stays as it is.
   - Without an account the app opens on the Library with On this device, Want to listen and Finished, empty ones saying what goes there. With one, nothing changes but two buttons in Add a book; the new shelf shows once it has a book.
   - A local book is a `TBTorrent` with `local`, its hash made from file names and sizes, so shelves, places, sync and statistics work unchanged and the same files on two devices are one book.
     Files are played where they are: copying would take the space twice. Android's picker gives lasting access (`takePersistableUriPermission`); the desktop's main process serves only audio in what was picked.
   - AudioBookBay is gone from the code. The user first asked that their set-up stay intact, then for a version of their own with it as if they had added it: `tools/build/personal.sh`.
   - Shops: only those whose files play in Earmark, at the user's request. Libro.fm says all its books are DRM-free, Downpour's FAQ that most are.
-- **Unreleased: a README for new listeners** (28 Dec, branch `on-device-books`), after a review that called it "a really good app with a bad storefront".
+- **1.3.62: a README for new listeners** (28 Dec, branch `on-device-books`), after a review that called it "a really good app with a bad storefront".
   - The README leads with pictures and playing your own files; debrid, sync and building moved to `docs/DEBRID.md`, `docs/SYNC.md` and `docs/DEVELOPING.md`. The pictures come from `tools/screens/readme.mjs`: books in the public domain with covers drawn there.
   - Three fixes from the same review: behind the read-along text the stand-in for a missing cover is as dark as a real cover (the accent was hard to read on it), "Surprise me" fills a phone's width,
     and the Top 10 number sits top left, where it can't cover the title of a book without a cover (`Cover`'s `ranked`). Checked in headless Chrome only.
-  - The user doesn't want to release yet. The GitHub description still says "TorBox audiobook player", to change with the release.
-- **Unreleased: more of the subtle vibrations** (28 Dec), asked for by the user ("expand on the subtle vibrations"). Only the three strengths they had picked, no new ones.
+  - The GitHub description still says "TorBox audiobook player", to change with the release.
+- **1.3.62: more of the subtle vibrations** (28 Dec), asked for by the user ("expand on the subtle vibrations"). Only the three strengths they had picked, no new ones.
   - Every tap and switch now ticks, where about 70 controls (the mini player's skip, speeds, sleep times, chapters, stars) had none: `Tap` ticks unless told `haptic={false}`, for a press that gives its own.
   - The seek bar has 20 faint notches while dragged, a tick at either end and at the ring a jump came from, and one on letting go (`scrubTicks`, `src/scroll-ticks.ts`).
   - Pulling the Library down to refresh ticks; a right quiz answer and "Mark as finished" on the card in the player are the firmer bump.
   - Not chosen: anything that vibrates by itself (the sleep timer, a book's end, a finished download), as the listener may be asleep. The user tried a test build on their Pixel 7: "it works", without saying which parts.
-- **Unreleased: the Christmas theme is gone** (28 Dec), asked for by the user, with all it drew (`Festive.tsx`) and the code for themes of one month. A device that had it chosen shows Paper (`storedTheme`).
+- **1.3.62: the Christmas theme is gone** (28 Dec), asked for by the user, with all it drew (`Festive.tsx`) and the code for themes of one month. A device that had it chosen shows Paper (`storedTheme`).
 - **1.3.61: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
   - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,
     not when the download starts: Wi-Fi may break off. After 7 days it goes anyway. The code travels in a header, as proxies log addresses.
