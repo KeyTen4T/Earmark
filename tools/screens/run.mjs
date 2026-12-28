@@ -25,6 +25,7 @@ const checks = {
     await p.offers(/^Emma, Jane Austen/);
     await p.offers(/^The Harbour/);
     await p.offers(/^On this device, 2 books$/);
+    await p.offers(/^Emma, Jane Austen.*, local/);
     await p.picture('on-this-device');
     await p.tap(/^Emma, Jane Austen/);
     await p.offers(/^Pause$/);

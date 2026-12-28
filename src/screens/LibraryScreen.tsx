@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView, StyleSheet, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -586,7 +586,7 @@ function LibraryScreenView(props: {
     const metric = metrics.get(x.book.id);
     if (!metric) return null;
     const rating = metric.finished ? m(x.book).rating : undefined;
-    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating)].filter(Boolean).join(', ')} rating={rating} download={metric.download}
+    return <ShelfCover key={x.book.id} title={metric.title} uri={metric.cover} size={tile} label={[metric.label, ratedText(rating), x.book.local && 'local'].filter(Boolean).join(', ')} rating={rating} download={metric.download} local={x.book.local}
       fraction={metric.hasProgress && !metric.finished ? metric.fraction : undefined} item={x.book} onPress={openBook} onMenu={menuBook} />;
   };
 
@@ -746,7 +746,7 @@ function LibraryScreenView(props: {
         // The card's width is set here, not on the Tap: its button would otherwise be as wide as the page.
         <FadeIn style={{ marginHorizontal: 20, marginBottom: 26, maxWidth: 640 }}>
         <Tap haptic onPress={() => openBook(hero)} onMenu={() => setMenu(hero)} scaleTo={0.98}
-          accessibilityLabel={metrics.get(hero.id)?.label} accessibilityHint="Long press for options"
+          accessibilityLabel={[metrics.get(hero.id)?.label, hero.local && 'local'].filter(Boolean).join(', ')} accessibilityHint="Long press for options"
           style={{ borderRadius: R.xl, overflow: 'hidden' }}>
           <CoverBackdrop uri={m(hero).cover} top={0.46} bottom={0.62}
             fallback={<LinearGradient colors={[isDarkTheme() ? paletteFor(titleOf(hero))[1] : accentWash(0.22), C.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />} />
@@ -754,7 +754,11 @@ function LibraryScreenView(props: {
               short, so there the progress sits beside a smaller cover, under the title. */}
           <View style={{ padding: wide ? 18 : 16, gap: 14 }}>
             <View style={{ flexDirection: 'row', gap: 16 }}>
-              <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
+              <View>
+                <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
+                {/* Above the cover's own shadow, which Android would otherwise draw over it. */}
+                {hero.local ? <LocalMark style={{ elevation: 11 }} /> : null}
+              </View>
               <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                 <View style={wide ? { paddingRight: 28 } : undefined}>
                   <Text numberOfLines={wide ? 2 : 3} style={[T.h2, bookFont(wide ? 20 : 19)]}>{titleOf(hero)}</Text>
@@ -1030,8 +1034,8 @@ const ratedText = (rating?: number) => (rating != null ? `rated ${rating} out of
  * One cover on a shelf. The title is left to the artwork; a long press or right-click opens the book's options.
  * Memoised: the callbacks are given `item`, so they can stay the same and a download redraws only its own cover.
  */
-const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, fraction, rating, saved, download, item, onPress: press, onMenu: menu }: {
-  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook;
+const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, fraction, rating, saved, download, local, item, onPress: press, onMenu: menu }: {
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean;
   item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
 }) {
   const onPress = () => press(item);
@@ -1049,6 +1053,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
           </View>
         ) : null}
         {Platform.OS !== 'web' && download && !isComplete(download) ? <DownloadMark rec={download} /> : null}
+        {local ? <LocalMark /> : null}
       </View>
       {/* A remote gets a button to land on for what is a long press elsewhere. */}
       {isTV && onMenu && onMenu !== onPress ? (
@@ -1062,7 +1067,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
     </Tap>
   );
 }) as <T>(props: {
-  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook;
+  title: string; uri?: string; size: number; label: string; fraction?: number; rating?: number; saved?: boolean; download?: DownloadBook; local?: boolean;
   item: T; onPress: (item: T) => void; onMenu?: (item: T) => void;
 }) => React.ReactElement;
 
@@ -1220,6 +1225,15 @@ function BlankShelf({ shelf, onAdd, onDiscover }: { shelf: ShelfKey; onAdd: () =
 }
 
 /** A small, non-layout-affecting badge on a cover: progress while downloading, a tick when done. */
+/** On the cover of a book stored on this device, in the corner the download mark leaves free. */
+function LocalMark({ style }: { style?: ViewStyle }) {
+  return (
+    <View style={[{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }, style]}>
+      <Text style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>Local</Text>
+    </View>
+  );
+}
+
 function DownloadMark({ rec }: { rec: DownloadBook }) {
   const { text, icon, color } = downloadStatus(rec);
   return (
