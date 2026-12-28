@@ -370,8 +370,19 @@ const checks = {
     for (const end = Date.now() + 9000; !((await clock(p)) > 380) && Date.now() < end;) await wait(200);
     const at = await clock(p); // paragraph 100 is read out at 6:40
     no(at >= 380 && at <= 412, `it plays at ${at} s, not where the Kindle was`);
+    // For highlighting along: told once it plays, again after a skip and at the pause.
+    const live = async (ok) => {
+      let l = null;
+      for (const end = Date.now() + 12_000; Date.now() < end; await wait(200)) if ((l = await p.run(`JSON.parse(__gists.kindle['earmark-live.json']?.content ?? 'null')`)) && ok(l)) return l;
+      no(false, `the Kindle hears ${JSON.stringify({ ...l, lines: l?.lines.slice(0, 2) })}`);
+    };
+    const first = await live((l) => l.playing);
+    no(first.book === 'a'.repeat(40) && first.lines.length > 5 && Math.abs(first.time - at) < 20, `the Kindle follows from ${first.time} s`);
+    no(/^\/body\/DocFragment\[1\]\/body\/p\[\d+\]$/.test(first.lines[0][1]) && first.lines[0][0] <= first.time && first.lines[1][0] > first.time, `the first lines are ${JSON.stringify(first.lines.slice(0, 2))}`);
     for (let i = 0; i < 2; i++) await p.tap(/^Skip forward 30/);
+    await live((l) => l.playing && l.time > first.time + 50);
     await p.tap(/^Pause$/);
+    await live((l) => !l.playing && l.time > first.time + 50);
     for (const end = Date.now() + 9000; !(await told()) && Date.now() < end;) await wait(200);
     const book = await told(), para = +/^\/body\/DocFragment\[1\]\/body\/p\[(\d+)\]$/.exec(book?.xp ?? '')?.[1];
     no(para >= 111 && para <= 122 && book.probes.length === 5, `the Kindle was told ${JSON.stringify(book)}`);

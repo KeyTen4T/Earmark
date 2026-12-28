@@ -1,6 +1,6 @@
 -- The gist the plugin shares with Earmark. It reads Earmark's file and writes only its own.
 local json = require("json")
-local gist = { TO_READER = "earmark-to-reader.json", FROM_READER = "earmark-from-reader.json" }
+local gist = { TO_READER = "earmark-to-reader.json", FROM_READER = "earmark-from-reader.json", LIVE = "earmark-live.json" }
 local API = "https://api.github.com"
 
 --- request(method, url, headers, body) gives status, body and response headers; status nil when there is no connection.
@@ -43,6 +43,23 @@ function gist.read(request, token, id)
     local g, err, headers = call(request, token, "GET", "/gists/" .. id)
     if not g then return nil, err end
     return { to = books(g.files, gist.TO_READER), from = books(g.files, gist.FROM_READER), date = headers.date }
+end
+
+--- What is being played: the status, and for 200 the file and the tag to ask with next time, so that nothing is sent (304) while it
+-- is the same. The Date header comes with every answer.
+function gist.live(request, token, id, etag)
+    local status, text, headers = request("GET", API .. "/gists/" .. id, {
+        ["Authorization"] = "Bearer " .. token,
+        ["Accept"] = "application/vnd.github+json",
+        ["User-Agent"] = "Earmark-KOReader",
+        ["If-None-Match"] = etag,
+    })
+    headers = headers or {}
+    if status ~= 200 then return status, nil, nil, headers.date end
+    local g = json.decode(text)
+    local file = g.files and g.files[gist.LIVE]
+    local ok, live = pcall(json.decode, type(file) == "table" and file.content or "")
+    return status, ok and type(live) == "table" and live or nil, headers.etag, headers.date
 end
 
 function gist.write(request, token, id, from)

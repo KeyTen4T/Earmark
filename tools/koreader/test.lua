@@ -74,12 +74,30 @@ local fakes = {
     ["ui/network/manager"] = { isOnline = function() return online end, runWhenOnline = function(_, f) online = true; f() end },
     ["ui/uimanager"] = { show = function(_, w) shown[#shown + 1] = w end, scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end, close = function() end },
 }
+-- Following: a clock that is moved by hand, questions answered at once, and pages of ten paragraphs.
+local clock, later, slept = 0, {}, nil
+fakes["socket"] = { gettime = function() return clock end }
+fakes["device"] = { isKindle = function() return true end }
+fakes["pluginshare"] = {}
+fakes["ui/geometry"] = { boundingBox = function(b) return b[1] end }
+fakes["ui/network/manager"].isConnected = function() return online end
+fakes["ui/uimanager"].setDirty = function() end
+fakes["ui/uimanager"].unschedule = function(_, f) for i = #later, 1, -1 do if later[i].f == f then table.remove(later, i) end end end
+os.execute = function(c) slept = c:match("preventScreenSaver (%d)") == "1" end
+do
+    local pipes, n = {}, 0
+    fakes["ffi/util"] = {
+        runInSubProcess = function(f) n = n + 1; f(n, n); return n, n end,
+        writeToFD = function(fd, s) pipes[fd] = s end, readAllFromFD = function(fd) return pipes[fd] end,
+        getNonBlockingReadSize = function(fd) return pipes[fd] and #pipes[fd] or 0 end, isSubProcessDone = function() return true end, terminateSubProcess = function() end,
+    }
+end
 fakes["ui/widget/container/widgetcontainer"] = { extend = function(_, class)
     class.new = function(self, o) setmetatable(o, { __index = self }); o:init(); return o end
     return class
 end }
 for name, m in pairs(fakes) do package.preload[name] = function() return m end end
-G_reader_settings = { readSetting = function(_, k) return settings[k] end, saveSetting = function(_, k, v) settings[k] = v end, delSetting = function(_, k) settings[k] = nil end }
+G_reader_settings = { isTrue = function(_, k) return settings[k] == true end, readSetting = function(_, k) return settings[k] end, saveSetting = function(_, k, v) settings[k] = v end, delSetting = function(_, k) settings[k] = nil end }
 
 -- ---- GitHub ----
 local core = dofile("earmark.koplugin/earmark_core.lua")
@@ -99,7 +117,10 @@ package.preload["earmark_request"] = function()
                 files[name] = f
             end
         end
-        return 200, json.encode({ files = files }), { date = date }
+        local tag = "t" .. ((files["earmark-live.json"] or {}).content or "")
+        if headers["If-None-Match"] == tag then return 304, "", { date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) } end
+        if clock > 0 then date = os.date("!%a, %d %b %Y %H:%M:%S GMT", 5000 + math.floor(clock)) end
+        return 200, json.encode({ files = files }), { date = date, etag = tag }
     end
 end
 
@@ -239,6 +260,120 @@ test("finds a gist that was made again", function() settings.earmark_gist = "old
 test("a PDF is left alone", function()
     local p = Earmark:new{ ui = { menu = { registerToMainMenu = function() end }, document = {} } }
     p:onReaderReady(); p:onPageUpdate(); p:onSuspend(); p:onCloseDocument(); p:onSaveSettings()
+end)
+
+-- ---- Following ----
+test("GitHub's clock is known better with every answer, and again after this one was set", function()
+    local r = core.clock(nil, 100, 50.2, 50.6) -- really 50.0 ahead
+    assert(math.abs(r[1] - 49.4) < 1e-6 and math.abs(r[2] - 50.8) < 1e-6)
+    r = core.clock(r, 103, 53.9, 53.95); assert(r[2] - r[1] < 1.1 and r[1] <= 50 and r[2] >= 50)
+    r = core.clock(r, 110, 60.0, 60.1); assert(r[1] <= 50 and r[2] >= 50)
+    r = core.clock(r, 500, 60, 60.1); assert(r[1] > 400)
+    assert(core.clock(r, nil, 1, 2) == r)
+end)
+test("the line being read out", function()
+    local lines = { { 10 }, { 20 }, { 20 }, { 30 } }
+    assert(core.line_at(lines, 0) == 1 and core.line_at(lines, 19.9) == 1 and core.line_at(lines, 20) == 3 and core.line_at(lines, 99) == 4)
+    assert(core.heard({ time = 5, at = 1000, rate = 2, playing = true }, 4000) == 11 and core.heard({ time = 5, at = 1000, rate = 2, playing = false }, 4000) == 5)
+end)
+
+local UI = fakes["ui/uimanager"]
+--- Lets seconds go by, with everything that was due in them.
+local function pass(s)
+    local till = clock + s
+    while true do
+        local n
+        for i, t in ipairs(later) do if t.at <= till and (not n or t.at < later[n].at) then n = i end end
+        if not n then break end
+        local t = table.remove(later, n)
+        clock = math.max(clock, t.at); t.f()
+    end
+    clock = till
+end
+local function page_of(xp) local f, p = xp:match("DocFragment%[(%d+)%]/body/p%[(%d+)%]"); return (f - 2) * 2 + (tonumber(p) > 10 and 2 or 1) end
+--- Five lines from paragraph p of a file on, each of ten seconds; time is where the player is at this moment.
+local function playing(f, p, time, more)
+    local lines = {}
+    for n = 0, 4 do lines[n + 1] = { n * 10, P(f, p + n), core.check(text[P(f + 1, p + n)]) } end
+    local probes = {}
+    for n = 1, 5 do probes[n] = { P(n, 7), core.check(text[P(n + 1, 7)]) } end
+    local live = { v = 1, book = "hash", epub = "e1", probes = probes, file = 1, time = time, at = (5000 + clock) * 1000, rate = 1, playing = true, lines = lines, to = P(f, p + 5), whole = true }
+    live["until"] = 50
+    for k, v in pairs(more or {}) do live[k] = v end
+    files["earmark-live.json"] = { content = json.encode(live) }
+end
+local function follow(at)
+    clock, later, kept, settings.earmark_follow, slept = 1, {}, {}, true, nil
+    settings.earmark_gist = "g1"; files["earmark-to-reader.json"], files["earmark-from-reader.json"] = nil, nil
+    UI.scheduleIn = function(_, s, f) later[#later + 1] = { at = clock + s, f = f } end
+    local place, dialog, drawn = at, {}, {}
+    local plugin
+    local doc = {
+        isXPointerInDocument = function(_, xp) return text[xp] ~= nil end, getTextFromXPointer = function(_, xp) return text[xp] end,
+        getPageFromXPointer = function(_, xp) return page_of(xp) end, getCurrentPage = function() return page_of(place) end, getVisiblePageCount = function() return 1 end,
+        getPageXPointer = function(_, n) return P(math.floor((n - 1) / 2) + 2, n % 2 == 1 and 1 or 11) end,
+        getTextFromXPointers = function(_, a, b) return ("x"):rep(100 * (b:match("p%[(%d+)") - a:match("p%[(%d+)"))) end,
+        getScreenBoxesFromPositions = function(_, a) return page_of(a) == page_of(place) and { { x = 0, y = 0, w = 1, h = 1, from = a } } or {} end,
+    }
+    local ui = {
+        menu = { registerToMainMenu = function() end }, rolling = { getLastProgress = function() return place end }, document = doc, dialog = dialog,
+        doc_settings = { readSetting = function(_, k) return kept[k] end, saveSetting = function(_, k, v) kept[k] = v end }, link = { addCurrentLocationToStack = function() end },
+        view = { view_modules = {}, registerViewModule = function(v, k, m) v.view_modules[k] = m end },
+    }
+    plugin = Earmark:new{ ui = ui }
+    ui.handleEvent = function(_, e) plugin:onPageUpdate(); place = e.args[1] end
+    shown = {}
+    plugin:onReaderReady()
+    return {
+        plugin = plugin, page = function() return page_of(place) end, turn = function(xp) plugin:onPageUpdate(); place = xp end,
+        lit = function() local m = ui.view.view_modules.earmark_follow; return m and m.marked and m.marked.from end,
+    }
+end
+test("highlights what is read out, and turns the page with it", function()
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); pass(4)
+    assert(b.lit() == P(3, 8) and b.page() == 3 and slept == true)
+    pass(10); assert(b.lit() == P(3, 9) and b.page() == 3)
+    pass(20); assert(b.lit() == P(3, 11) and b.page() == 4)
+    assert(not b.plugin:hasRead(), "going along is not reading")
+    b.plugin:onCloseDocument(); assert(sent() == nil and slept == false)
+end)
+test("asks for nothing twice, and hears of a pause and a skip", function()
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); pass(4)
+    playing(2, 8, 12, { playing = false }); pass(6)
+    assert(b.lit() == P(3, 9) and slept == false); pass(60); assert(b.lit() == P(3, 9))
+    playing(2, 8, 41); pass(6); assert(b.lit() == P(3, 12) and b.page() == 4 and slept == true)
+end)
+test("a page turned by hand stays, until the reading is there", function()
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); pass(4)
+    b.turn(P(5, 1)); pass(10); assert(b.page() == 7 and b.lit() == P(3, 9)); assert(not b.plugin:hasRead())
+    b.turn(P(3, 1)); pass(20); assert(b.page() == 4, "goes along again")
+end)
+test("reading on after a pause is sent, without asking", function()
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); pass(4)
+    playing(2, 8, 12, { playing = false }); pass(6)
+    told(2, 9, (5000 + clock) * 1000); b.turn(P(4, 3)); b.plugin:onCloseDocument()
+    assert(sent() and sent().xp:find(P(3, 3), 1, true), "sent")
+end)
+test("lets go when Earmark is no longer heard of", function()
+    clock = 1; playing(2, 8, 45); local b = follow(P(2, 1)); pass(4); assert(b.lit() and slept)
+    pass(60); assert(not b.lit() and slept == false and not b.plugin.follow:playing())
+end)
+test("a pause in another book, another edition and a changed text are left alone", function()
+    clock = 1; playing(2, 8, 5, { book = "other", epub = "e2", probes = { { P(1, 1), 1 }, { P(2, 1), 2 } } })
+    local b = follow(P(2, 1)); pass(30); assert(not b.lit() and b.page() == 1 and not slept)
+    clock = 1; playing(2, 8, 5)
+    local was = text[P(3, 8)]; text[P(3, 8)] = "This paragraph was changed by somebody"
+    b = follow(P(2, 1)); pass(4); assert(not b.lit() and b.page() == 1)
+    text[P(3, 8)] = was
+end)
+test("trouble and no connection are waited out", function()
+    clock = 1; playing(2, 8, 5); online = false; local b = follow(P(2, 1)); pass(10); assert(not b.lit())
+    online = true; answer = 500; pass(30); assert(not b.lit()); answer = nil
+    playing(2, 8, 5); pass(45); assert(b.lit())
+end)
+test("switched off, nothing is asked", function()
+    clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); b.plugin:toggleFollow(); pass(5); local n = #calls
+    pass(100); assert(#calls == n and not b.lit()); b.plugin:toggleFollow(); pass(5); assert(#calls > n)
 end)
 os.remove(token_file)
 print(("%d plugin tests passed"):format(count))

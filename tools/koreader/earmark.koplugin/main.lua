@@ -11,6 +11,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local _ = require("gettext")
 local core = require("earmark_core")
+local Follow = require("earmark_follow")
 local gist = require("earmark_gist")
 local request = require("earmark_request")
 
@@ -68,13 +69,22 @@ function Earmark:onReaderReady()
     self.state.place = self.state.place or self:here()
     -- After the first page is drawn, so opening a book never waits for the network.
     UIManager:scheduleIn(1, function() self:sync("open") end)
+    self.follow = Follow:new(self, readToken)
+    if G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
 end
 
 --- When a page was last turned (this device's clock). KOReader tells before it knows the new place, so where to is asked later.
 function Earmark:onPageUpdate()
-    if self.state and not self.jumping then self.state.read_at = os.time() end
+    if not self.state or self.jumping then return end
+    if self.follow and self.follow:playing() then return self.follow:turned() end -- looking around, while the book is listened to
+    self.state.read_at = os.time()
 end
 Earmark.onPosUpdate = Earmark.onPageUpdate
+
+--- The page went along with the audiobook: that is no reading of its own to tell Earmark about.
+function Earmark:followed()
+    self.state.place, self.state.read_at = self:here(), nil
+end
 
 --- Whether the book is at another place than at the last sync because pages were turned.
 function Earmark:hasRead()
@@ -82,10 +92,18 @@ function Earmark:hasRead()
 end
 
 function Earmark:onNetworkConnected() self:sync("open") end
-function Earmark:onSuspend() self:sync("leave") end
-function Earmark:onCloseDocument()
+function Earmark:onSuspend()
+    if self.follow then self.follow:stop() end
     self:sync("leave")
-    self.state = nil
+end
+function Earmark:onResume()
+    if self.state and self.follow and G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
+end
+function Earmark:onCloseDocument()
+    if self.follow then self.follow:stop() end
+    self:sync("leave")
+    self:save() -- KOReader saves after this, when the state is gone
+    self.state, self.follow = nil, nil
 end
 function Earmark:onSaveSettings() self:save() end
 
@@ -140,6 +158,7 @@ function Earmark:sync(why)
         return
     end
     if why == "leave" and not self:hasRead() then return end
+    if why == "open" and self.follow and self.follow:playing() then return end -- it knows better than the place of a while ago
     if not NetworkMgr:isOnline() then
         if by_hand then NetworkMgr:runWhenOnline(function() self:sync("menu") end) end
         return -- a page turned offline is kept, and sent when there is a connection
@@ -249,12 +268,25 @@ function Earmark:askToken()
     dialog:onShowKeyboard()
 end
 
+function Earmark:toggleFollow()
+    local on = not G_reader_settings:isTrue("earmark_follow")
+    G_reader_settings:saveSetting("earmark_follow", on)
+    if not self.follow then return end
+    if on then self.follow:start() else self.follow:stop() end
+end
+
 function Earmark:addToMainMenu(menu_items)
     menu_items.earmark = {
         text = _("Earmark"),
         sorting_hint = "tools",
         sub_item_table = {
             { text = _("Sync this book now"), enabled_func = function() return self.state ~= nil end, callback = function() self:sync("menu") end },
+            {
+                text = _("Follow the audiobook"),
+                help_text = _("While a book plays in Earmark on another device, the paragraph being read out is highlighted here and the pages turn by themselves. Wi-Fi and the screen stay on meanwhile."),
+                checked_func = function() return G_reader_settings:isTrue("earmark_follow") end,
+                callback = function() self:toggleFollow() end,
+            },
             { text_func = function() return readToken() and _("Replace the GitHub token") or _("Add a GitHub token") end, keep_menu_open = true, callback = function() self:askToken() end },
         },
     }

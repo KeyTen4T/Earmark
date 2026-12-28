@@ -2,7 +2,7 @@
 
 Stop listening in Earmark, open the book on a jailbroken Kindle, and it is at the same paragraph. Read on there, and the audiobook continues from that page.
 
-It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and a made-up GitHub account, not yet on a real Kindle. In 31 of 33 EPUBs every paragraph was found; the other two are badly made files, where the Kindle stays put at a place it can't be sure of.
+It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and a made-up GitHub account, and works on one real Kindle (11th generation, KOReader 2026.07.2). In 31 of 33 EPUBs every paragraph was found; the other two are badly made files, where the Kindle stays put at a place it can't be sure of.
 
 ## What it needs
 
@@ -25,6 +25,17 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 - If you both listened and read since the last sync, the Kindle asks which place to keep.
 - Tools → Earmark → **Sync this book now** does it at once, and says what is wrong if something is.
 
+## Highlighting along with the audio
+
+While a book plays in Earmark, on a phone or a computer, the Kindle can highlight the paragraph being read out and turn the pages. This needs a version of Earmark later than 1.3.60, and `earmark.koplugin` copied to the Kindle again.
+
+1. On the Kindle, with the book open and Wi-Fi on: Tools → Earmark → **Follow the audiobook**.
+2. Play the book in Earmark. The Kindle joins in within about ten seconds, and hears of a pause or a skip some seconds after it.
+
+- Turn a page yourself and it stays there; turn back to where the reading is, or pause and play, and the pages go along again.
+- Wi-Fi and the screen stay on while it plays, which costs battery. Ten minutes after the last playing it asks less often, and the Kindle may go to sleep. Turn it off in the same menu.
+- If the highlight is early or late, check that the phone sets its clock by itself.
+
 ## What is stored where
 
-Earmark and the Kindle share one secret gist with two small files. It holds titles and places in the book, and no text of the book. Anyone with the gist's link can read it.
+Earmark and the Kindle share one secret gist with three small files. It holds titles, places in the book and when each paragraph is read out, and no text of the book. Anyone with the gist's link can read it.

@@ -14,6 +14,7 @@ import type { SurroundSetting } from '../settings';
 import { displayAuthor, displayTitle, parsedDetails } from '../book-name';
 import { syncProgress, getLink, syncFinished } from '../hardcover';
 import { syncNow, syncAfterProgress, onSyncApplied, getSyncStatus } from '../sync';
+import { follow } from '../kindle/follow';
 import { bookSeries, finishedSeriesFile } from '../series-shelf';
 import { MOVED_ON } from '../ending';
 import { setEnding } from '../ending-source';
@@ -335,6 +336,13 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     timeControlStatus: status.timeControlStatus ?? '',
     reasonForWaitingToPlay: status.reasonForWaitingToPlay ?? '',
   });
+
+  /** An e-reader beside the player highlights what is being read out (src/kindle/follow.ts). Not while a file or a seek is on its way. */
+  function tellReader() {
+    const c = st.current, file = c.chapters[c.index];
+    if (!c.book || !file || c.loading || pending.current || jsSeek.current || recovering.current) return;
+    follow({ hash: c.book.hash.toLowerCase(), fileId: file.id, position: c.position, seekBase: c.seekBase, rate: c.rate, playing: c.playing });
+  }
 
   // A genuine pause (not a source swap) began: remember when, so the resume can rewind. Called from
   // every pause source; the status listener also catches the ones the app is not told about.
@@ -755,6 +763,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
         duration: status.duration ?? 0,
         playing: !!status.playing,
       });
+      tellReader();
       lookupOnline();
 
       // Listening stats: record the plausible advance of this tick (refs only, no re-render).
@@ -1467,6 +1476,7 @@ export function PlayerProvider({ token, children }: { token: string; children: R
     const lock = (player.current as any)?.clearLockScreenControls;
     if (typeof lock === 'function') lock.call(player.current);
     setSeekBase(null);
+    follow(null);
     patch({ book: null, chapters: [], embedded: null, jump: null, playing: false, loading: false, recovering: false, local: false });
     noteOpenBook(undefined);
   };

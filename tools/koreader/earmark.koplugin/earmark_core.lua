@@ -56,6 +56,30 @@ function core.http_time(date)
     return days * 86400 + tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(s)
 end
 
+--- How far GitHub's clock is ahead of this one, as a range: { least, most } in seconds. A Date header has whole seconds only, so
+-- each answer narrows it. One that doesn't fit means that this clock was set, and starts it again. sent, got: this clock's, around the question.
+function core.clock(range, date, sent, got)
+    if not date then return range end
+    local least, most = date - got, date + 1 - sent
+    if range and math.max(range[1], least) <= math.min(range[2], most) then
+        return { math.max(range[1], least), math.min(range[2], most) }
+    end
+    return { least, most }
+end
+
+--- The second of the audio being played now (ms, on GitHub's clock).
+function core.heard(live, now)
+    if not live.playing then return live.time end
+    return live.time + math.max(0, now - live.at) / 1000 * live.rate
+end
+
+--- Which of the lines, { second, place, check }, is being read out at a second: the first one, too, a little before it starts.
+function core.line_at(lines, time)
+    local n = 1
+    while lines[n + 1] and lines[n + 1][1] <= time do n = n + 1 end
+    return n
+end
+
 --- What to do now. state: seen and sent (ms, on GitHub's clock); read: whether pages were turned since the last sync.
 -- "jump" to where the listening is, "send" the page, "ask" which of the two, or nil when there is nothing new.
 function core.decide(state, spot, read)

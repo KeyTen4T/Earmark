@@ -1,0 +1,84 @@
+// Tells an e-reader what is being read out, as it happens (what: live.ts). Fed by the player's own status reports, which go on
+// while the phone is locked. Whatever goes wrong here is kept to itself: it never touches playback or the ordinary sync.
+import { Platform } from 'react-native';
+import { readalongTime } from '../player/seekbase';
+import type { SeekModel } from '../readalong/mp3seek';
+import { startTimer } from '../player/timer';
+import type { ReadalongRecord } from '../readalong/anchors';
+import { loadKindleGist, loadReadalongEffective } from '../storage';
+import { getSyncToken } from '../sync';
+import { writeFile } from '../sync/github';
+import { loadText } from './index';
+import { LIVE_FILE, liveFrom, movedLive, mustTell, type Live, type Playing } from './live';
+
+/** A change must have lasted this long: skipping on and on is told once. */
+const SETTLE_MS = 800;
+/** GitHub takes some 80 changes a minute and 500 an hour. */
+const APART_MS = 4000;
+const AFTER_TROUBLE_MS = 30_000;
+/** How long a book without a read-along, or a device without an e-reader, is not looked at again. */
+const LOOK_AGAIN_MS = 60_000;
+
+export type Report = { hash: string; fileId: number; position: number; seekBase: number | null; rate: number; playing: boolean };
+
+const model: SeekModel | null = Platform.OS === 'android' ? 'media3' : Platform.OS === 'web' ? 'ffmpeg' : null;
+let latest: Playing | null = null;
+let told: Live | null = null;
+let known: { hash: string; gist: string; record: ReadalongRecord } | null = null;
+let looked = { hash: '', at: 0 };
+let looking = false;
+let waiting: (() => void) | null = null;
+let sending = false;
+let notBefore = 0;
+
+/** Every status report of the player, and null once the book is closed. Costs next to nothing without an e-reader. */
+export function follow(report: Report | null): void {
+  if (!report) {
+    if (told?.playing && latest) { latest = { ...latest, playing: false, at: Date.now() }; plan(); } else latest = null;
+    return;
+  }
+  if (known?.hash !== report.hash || Date.now() - looked.at > LOOK_AGAIN_MS) void look(report.hash);
+  if (known?.hash !== report.hash) { latest = null; return; }
+  const seek = known.record.files.find((f) => f.id === report.fileId)?.seek ?? null;
+  const time = readalongTime(seek, model, report.seekBase, report.position);
+  if (!Number.isFinite(time)) return;
+  latest = { book: report.hash, file: report.fileId, time, at: Date.now(), rate: report.rate, playing: report.playing };
+  if (mustTell(told, latest)) plan();
+}
+
+/** Whether there is a reader to tell, and what this book is timed by. Looked up again now and then: both can change. */
+async function look(hash: string): Promise<void> {
+  if (looking || (looked.hash === hash && Date.now() - looked.at < LOOK_AGAIN_MS)) return;
+  looking = true;
+  try {
+    const gist = getSyncToken() ? await loadKindleGist() : null;
+    const record = gist ? await loadReadalongEffective(hash) : null;
+    if (known?.gist !== gist || known?.record.created !== record?.created || known?.record.epub.paragraphsSha1 !== record?.epub.paragraphsSha1) told = null;
+    known = gist && record ? { hash, gist, record } : null;
+  } catch { /* looked at again later */ } finally { looked = { hash, at: Date.now() }; looking = false; }
+}
+
+function plan(): void {
+  if (waiting || sending) return;
+  waiting = startTimer(() => { waiting = null; void send(); }, Math.max(SETTLE_MS, notBefore - Date.now()));
+}
+
+async function send(): Promise<void> {
+  const token = getSyncToken(), book = known, now = latest;
+  if (!token || !book || !now || now.book !== book.hash || !mustTell(told, now)) return; // back where it was, by now
+  sending = true;
+  notBefore = Date.now() + APART_MS;
+  try {
+    let live = movedLive(told, now);
+    if (!live) {
+      const { places, wordToPara } = await loadText(book.hash, book.record);
+      live = liveFrom(book.record, wordToPara, places, now);
+    }
+    if (!live) { notBefore = Date.now() + AFTER_TROUBLE_MS; return; } // music, or a part that isn't timed
+    await writeFile(token, book.gist, LIVE_FILE, JSON.stringify(live));
+    told = live;
+  } catch { notBefore = Date.now() + AFTER_TROUBLE_MS; } finally {
+    sending = false;
+    if (latest && mustTell(told, latest)) plan(); // changed meanwhile, or to be tried again
+  }
+}

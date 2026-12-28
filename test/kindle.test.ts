@@ -7,6 +7,7 @@ import { atOnce } from '../src/slices';
 import { parseEpub } from '../src/readalong/epub';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { checkOf, parseFromReader, parseToReader, withBook, type BookForReader } from '../src/kindle/format';
+import { liveFrom, movedLive, mustTell, type Live, type Playing } from '../src/kindle/live';
 import { audioAt, firstWord, paragraphAt, paragraphHeard, placeSteps, probesOf } from '../src/kindle/places';
 
 const page = (body: string) => strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`);
@@ -100,4 +101,44 @@ test('a book is told again only for a new place, and ten are kept', () => {
   assert.equal(Object.keys(file.books).length, 10);
   assert.ok(!file.books.a && file.books.b13);
   assert.deepEqual(parseToReader(JSON.stringify(file)), file);
+});
+
+const playing = (more: Partial<Playing> = {}): Playing => ({ book: 'h', file: 7, time: 0.5, at: 1_000_000, rate: 1, playing: true, ...more });
+
+test('the reader gets each paragraph with the second it starts at, up to the end of the file', () => {
+  const live = liveFrom(record, words, places, playing())!;
+  const here = paragraphs.map((_, i) => i).filter((i) => i < para('Chapter the second'));
+  assert.deepEqual(live.lines.map((l) => l[1]), here.map((i) => places.paragraphs[i][0]));
+  live.lines.forEach(([t], n) => assert.equal(paragraphHeard(record, words, 7, t + 0.2), here[n]));
+  assert.ok(live.whole);
+  const second = liveFrom(record, words, places, playing({ file: 8, time: 15 }))!;
+  assert.equal(second.lines[0][1], places.paragraphs[para('Chapter the second')][0]);
+  assert.equal(second.to, undefined, 'nothing comes after the book');
+  assert.equal(liveFrom(record, words, places, playing({ file: 99 })), null);
+});
+
+test('only half an hour of listening goes, and the paragraph after it is named', () => {
+  const slow = { ...record, files: [{ id: 7, duration: 40_000, anchors: [[0, 0, 0], [36_000, words[total - 1], total - 1]] }] } as unknown as ReadalongRecord;
+  const live = liveFrom(slow, words, places, playing())!;
+  assert.ok(!live.whole && live.lines.length < paragraphs.length);
+  assert.equal(live.to, places.paragraphs[live.lines.length][0]);
+  const soon = playing({ time: live.until - 100, at: 1_000_000 + (live.until - 100) * 1000 });
+  assert.ok(mustTell(live, soon));
+  assert.equal(movedLive(live, soon), null, 'new lines are needed');
+});
+
+test('the reader is told when something other than time passing happened', () => {
+  const live = liveFrom(record, words, places, playing())!;
+  const later = (s: number, more: Partial<Playing> = {}) => playing({ time: 0.5 + s, at: 1_000_000 + s * 1000, ...more });
+  assert.ok(!mustTell(live, later(40)));
+  assert.ok(!mustTell(live, later(40, { time: 41.2 })), 'reports are uneven');
+  assert.ok(mustTell(live, later(40, { playing: false })));
+  assert.ok(mustTell(live, later(40, { time: 10 })), 'a seek');
+  assert.ok(mustTell(live, later(40, { rate: 1.5 })));
+  assert.ok(mustTell(live, later(40, { file: 8 })));
+  assert.ok(mustTell(live, playing({ at: 900_000 })), 'the clock was put back');
+  assert.ok(!mustTell(null, playing({ playing: false })) && mustTell(null, playing()));
+  const moved = movedLive(live, later(40, { playing: false })) as Live;
+  assert.ok(moved.lines === live.lines && !mustTell(moved, later(400, { playing: false, time: moved.time })));
+  assert.equal(movedLive(live, later(0, { file: 8 })), null);
 });

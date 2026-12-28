@@ -30,7 +30,7 @@ type Loaded = { places: Places; wordToPara: Int32Array };
 const texts = new Map<string, Promise<Loaded>>();
 
 /** The book's text and paths, from this device's copy of the EPUB or, the first time, from the debrid service. */
-function loadText(hash: string, record: ReadalongRecord): Promise<Loaded> {
+export function loadText(hash: string, record: ReadalongRecord): Promise<Loaded> {
   const key = `${hash}|${record.epub.paragraphsSha1}`;
   let text = texts.get(key);
   if (!text) {

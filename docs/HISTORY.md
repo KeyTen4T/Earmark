@@ -11,6 +11,17 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released yet: a Kindle highlights along with the audio** (28 Dec, branch `kindle-live-highlight`), asked for by the user: whole paragraphs, no words or sentences.
+  - No constant link: `src/kindle/live.ts` puts the start of each paragraph for the next half hour in `earmark-live.json` (same gist, only Earmark writes it), with where the player was at one moment.
+    The Kindle keeps the time from there. It is told again only for a pause, a skip, another speed or file, or when under 5 minutes of lines are left; at most every 4 s (`src/kindle/follow.ts`).
+  - `follow` hangs on the player's status reports, as timers stop on a locked phone. It is quiet while a file or seek is on its way, and never touches playback or the sync.
+  - Plugin: `earmark_follow.lua`, off until switched on. It asks every 5 s in a subprocess with the ETag (304 costs nothing of GitHub's limit), so KOReader never stands still. A Date header has whole seconds:
+    `core.clock` narrows the difference between the clocks with each answer. A paragraph over two pages turns by the share of its text on the first.
+  - Pages turned while following are not reading. After a pause, `seen` is put 10 s later, so reading on isn't answered with "which place?".
+  - Also fixed: KOReader saves a book's settings after `CloseDocument`, when the plugin had dropped its state, so pages read before the first successful sync were forgotten.
+  - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. The whole of it together was not yet seen.
+- **The EPUB must be the very file** (28 Dec, first use on the user's Kindle): another copy of the same edition had all five probe texts, 2 paragraphs further on (7 elsewhere), and was refused.
+  To do, wanted by the user: an easier way to get the matching EPUB onto the Kindle, or matching that allows for this.
 - **Not released yet: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
   In a wide window the caret that closes the player stands exactly where the bar's caret opened it (`PLAYER_CARET_SPOT` in `Chrome.tsx`, used by both), and the page keeps that strip free.
   It comes first on the page, so the keyboard still starts on it. `Tap` puts a position on its inner view only, so the button sits in a positioned box.

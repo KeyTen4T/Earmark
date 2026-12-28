@@ -81,7 +81,7 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
 - **AI features** are only offered while `useHasAiKey()` is true, and live on one page (`AskSheet`): add a new one there, not to the player's menu.
 - **Settings**: what is set up once goes under Advanced.
 - **Automatic backups** (`src/auto-backup*.ts`) delete only files this device wrote itself.
-- **Kindle sync**: the app writes only `earmark-to-reader.json`, the plugin only `earmark-from-reader.json`; the plugin never touches the sync gist. Its trouble never
+- **Kindle sync**: the app writes only `earmark-to-reader.json` and `earmark-live.json` (what plays now, `src/kindle/live.ts`), the plugin only `earmark-from-reader.json`; the plugin never touches the sync gist. Its trouble never
   fails a sync. `checkOf` and the plugin's `core.check` must count alike (`tools/koreader/checks.json`).
 - **Narrator preview** may delete only a torrent its own add returned.
 - **Expo upgrades**: re-check `patches/` and `modules/earmark-surround/` (1.3.18 in the history). The expo-audio patch
