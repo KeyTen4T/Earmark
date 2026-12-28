@@ -221,7 +221,8 @@ files are registered in `test/engine.test.ts`.
 ## Releasing
 
 Bump `version` in `package.json`, `package-lock.json`, `app.json`, `desktop/package.json` and
-`versionCode` in `app.json` (and in `android/app/build.gradle` if `android/` already exists). Build the
+`versionCode` in `app.json` (and in `android/app/build.gradle` if `android/` already exists). Run `npm ci` and `npm --prefix desktop ci` first: leftovers
+from an older checkout nearly shipped 1.3.59's desktop app with Electron 38 instead of 45 (compare the package sizes with the last release's). Build the
 APK (it must say "Signed with Earmark's own key") and desktop packages, push, then `gh release create vX.Y.Z` with `Earmark-X.Y.Z.apk`, the `.deb`
 and the AppImage attached, plus the two Linux phone files. Those come from GitHub: push a `release/X.Y.Z` branch, wait for its "Linux phone" run, look at
 its pictures, and take `earmark-desktop_X.Y.Z_arm64.deb` and `Earmark-X.Y.Z-arm64.flatpak` from it (`gh run download`). Ask the user before pushing or publishing. Pushing to `main` is part of
