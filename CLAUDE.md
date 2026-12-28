@@ -110,7 +110,8 @@ npm run test:screens   # opens every main screen in headless Chrome with a made-
 ```
 
 A changed button label or menu usually needs its check in `tools/screens/run.mjs` changed too. A picture of each screen:
-`node tools/screens/run.mjs <web folder> <folder for pictures>`.
+`node tools/screens/run.mjs <web folder> <folder for pictures>`. The README's pictures (`docs/pictures`): `node tools/screens/readme.mjs <web folder>`.
+The README is for new listeners: debrid goes in `docs/DEBRID.md`, sync in `docs/SYNC.md`, building in `docs/DEVELOPING.md`.
 
 Pure logic lives in modules with no react-native/expo imports so it runs under the Node test runner:
 `src/sync/merge.ts`, `src/player/recovery.ts`, `src/book-math.ts`, `src/downloads/state.ts`. New test

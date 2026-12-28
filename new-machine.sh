@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup after cloning Earmark onto another Linux Mint / Ubuntu computer.
 # Run from the project folder:  bash new-machine.sh
-# Safe to re-run. See "Moving to another computer" in README.md for the steps this can't do for you.
+# Safe to re-run. See "Moving to another computer" in docs/DEVELOPING.md for the steps this can't do for you.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -42,5 +42,5 @@ fi
 if grep -q PASTE "$HOME/.config/earmark-readalong/config.json" 2>/dev/null; then
   echo "The read-along tool still has the placeholder TorBox key in ~/.config/earmark-readalong/config.json"
 fi
-echo "Done. Still to do by hand (see README.md): install OpenCode and sign in, then check with"
+echo "Done. Still to do by hand (see docs/DEVELOPING.md): install OpenCode and sign in, then check with"
 echo "  ocd -C \"\$PWD\" --plan \"Reply with exactly: pong\""

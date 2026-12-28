@@ -1,0 +1,5 @@
+# Sync between devices
+
+Earmark can keep the phone and the desktop in step through one secret GitHub Gist of your own. "Secret" is GitHub's word for unlisted: it shows up nowhere, but anyone who has its link can read it, so don't share the link. In Settings → Sync, paste a GitHub personal access token that has **only the `gist` scope** (create one at [github.com/settings/tokens](https://github.com/settings/tokens)), then use the same token on your other device. The app finds (or creates) a single secret gist named `earmark-sync.json` and merges changes per record with last-write-wins. A second small secret gist, `earmark-places.json`, holds only where you are in each book, so that little is sent while you listen.
+
+It syncs listening progress, cover/author overrides, hidden books, your Want to listen list, finish dates and ratings, read-along records, and the playback settings (speed, skip intervals) — never the TorBox, AI or GitHub keys, and not scraper or Hardcover link state. Disconnecting removes the token and gist ids from the device and leaves the gists themselves alone.

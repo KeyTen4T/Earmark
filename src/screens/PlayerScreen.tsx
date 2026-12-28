@@ -928,7 +928,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {/* Kept as one finished picture on Android, so moving it costs nothing. */}
         <Animated.View pointerEvents="none" renderToHardwareTextureAndroid={pulls} style={[StyleSheet.absoluteFill, pulls && { backgroundColor: C.bg, opacity: pull.backFade, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl, overflow: 'hidden' }]}>
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
-          fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
+          fallback={<LinearGradient colors={[c1 + (reading || showingText ? (isDarkTheme() ? '33' : '1F') : isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         </Animated.View>
         {/* First on the page, so the keyboard lands on it as it did in the header; zIndex keeps it above what follows. */}
         {closeInCorner ? <View style={[PLAYER_CARET_SPOT, { zIndex: 1 }]}><IconButton label="Close player" name="chevron-down" onPress={closePage} size={PLAYER_CARET} /></View> : null}

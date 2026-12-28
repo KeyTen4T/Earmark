@@ -153,14 +153,15 @@ function setUp(torrent, record) {
   };
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mp3': 'audio/wav', '.ttf': 'font/ttf', '.png': 'image/png', '.json': 'application/json', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mp3': 'audio/wav', '.ttf': 'font/ttf', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.css': 'text/css' };
 
-/** Serves `web` (an `expo export --platform web`). Resolves with the address and a way to stop. */
-export function serve(web, port = 0) {
+/** Serves `web` (an `expo export --platform web`). Resolves with the address and a way to stop. `extra.script` runs in the page
+ *  after the made-up account is there, `extra.files` are served too, by path. */
+export function serve(web, port = 0, extra = {}) {
   const root = path.resolve(web);
-  const start = `<script>(${setUp})(${JSON.stringify(torrent)},${JSON.stringify(record)})</script>`.replace(/<\/(?!script>$)/g, '<\\/');
+  const start = `<script>(${setUp})(${JSON.stringify(torrent)},${JSON.stringify(record)});${extra.script ?? ''}</script>`.replace(/<\/(?!script>$)/g, '<\\/');
   const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('<head>', () => `<head>${start}`);
-  const made = { '/a.mp3': tone(SECONDS), '/book.epub': Buffer.from(epub) };
+  const made = { '/a.mp3': tone(SECONDS), '/book.epub': Buffer.from(epub), ...extra.files };
   const server = http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path.join(root, p);
     let body = made[p];

@@ -293,7 +293,7 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
         </ChipRow>
       ) : null}
       {browsing && !isTV ? (
-        <View style={{ paddingHorizontal: 20, marginTop: 14, maxWidth: 360 }}>
+        <View style={{ paddingHorizontal: 20, marginTop: 14, maxWidth: wide ? 360 : 720 }}>
           <Button icon="dice-outline" label={surpriseLabel} onPress={surprise} loading={surprising} />
         </View>
       ) : null}
@@ -322,8 +322,8 @@ export function CatalogSearch({ openRequest, onRequestClosed, onRequestCleared, 
               <Animated.View style={{ width: heroSize, opacity: dim, transform: [{ scale }] }}>
               <Tap onPress={() => openDetail(b)} scaleTo={0.97} hoverStyle={{ backgroundColor: C.hover, borderRadius: R.md }} style={isTV ? { padding: CARD_PAD } : undefined}>
                 <View>
-                  <Cover small title={b.title} uri={b.cover} size={isTV ? heroSize - CARD_PAD * 2 : HERO_SIZE} radius={R.md} />
-                  <View style={{ position: 'absolute', left: 8, bottom: 8, minWidth: 30, height: 30, paddingHorizontal: 8, borderRadius: 15, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
+                  <Cover small ranked title={b.title} uri={b.cover} size={isTV ? heroSize - CARD_PAD * 2 : HERO_SIZE} radius={R.md} />
+                  <View style={{ position: 'absolute', left: 8, top: 8, minWidth: 30, height: 30, paddingHorizontal: 8, borderRadius: 15, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: C.accentInk, fontWeight: '800', fontSize: 14 }}>{i + 1}</Text>
                   </View>
                   {wanted(b) ? <Ionicons name="bookmark" size={18} color={C.accent} style={{ position: 'absolute', right: 8, top: 8 }} /> : null}

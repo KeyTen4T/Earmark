@@ -18,6 +18,11 @@ in the private `KeyTen4T/Earmark-private`.
     Files are played where they are: copying would take the space twice. Android's picker gives lasting access (`takePersistableUriPermission`); the desktop's main process serves only audio in what was picked.
   - AudioBookBay is gone from the code. The user first asked that their set-up stay intact, then for a version of their own with it as if they had added it: `tools/build/personal.sh`.
   - Shops: only those whose files play in Earmark, at the user's request. Libro.fm says all its books are DRM-free, Downpour's FAQ that most are.
+- **Unreleased: a README for new listeners** (28 Dec, branch `on-device-books`), after a review that called it "a really good app with a bad storefront".
+  - The README leads with pictures and playing your own files; debrid, sync and building moved to `docs/DEBRID.md`, `docs/SYNC.md` and `docs/DEVELOPING.md`. The pictures come from `tools/screens/readme.mjs`: books in the public domain with covers drawn there.
+  - Three fixes from the same review: behind the read-along text the stand-in for a missing cover is as dark as a real cover (the accent was hard to read on it), "Surprise me" fills a phone's width,
+    and the Top 10 number sits top left, where it can't cover the title of a book without a cover (`Cover`'s `ranked`). Checked in headless Chrome only.
+  - The user doesn't want to release yet. The GitHub description still says "TorBox audiobook player", to change with the release.
 - **1.3.61: "Send to Kindle"** (28 Dec, branch `kindle-live-highlight`), asked for by the user, who wanted no TorBox key on the Kindle and thought of the detour over their own server.
   - The read-along server (1.2.0, `pickup.py`) already had https and a TorBox key. It fetches the EPUB, holds it under an id and a one-time code (only the code's hash is stored), and deletes it when the reader says it has all of it,
     not when the download starts: Wi-Fi may break off. After 7 days it goes anyway. The code travels in a header, as proxies log addresses.

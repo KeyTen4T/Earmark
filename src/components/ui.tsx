@@ -220,7 +220,7 @@ export function FadeInImage({ uri, duration, style, onShown, ...rest }: { uri: s
 }
 
 /** `small` asks for a smaller picture where there is one. Not for a library book's cover, which is loaded large on its shelf anyway. */
-export function Cover({ title, uri: full, size, small, radius = R.md, style, accessible = false, onReady }: { /** The picture, or the placeholder that stands in for it, is on screen. */ onReady?: () => void; title: string; uri?: string; size: number; small?: boolean; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
+export function Cover({ title, uri: full, size, small, ranked, radius = R.md, style, accessible = false, onReady }: { /** A number sits in the top left corner, where the placeholder has its headphones. */ ranked?: boolean; /** The picture, or the placeholder that stands in for it, is on screen. */ onReady?: () => void; title: string; uri?: string; size: number; small?: boolean; radius?: number; style?: StyleProp<ViewStyle>; accessible?: boolean }) {
   const uri = full && small ? smallCover(full, size * PixelRatio.get()) : full;
   const [a, b] = paletteFor(title);
   const clean = prettyName(title);
@@ -238,7 +238,7 @@ export function Cover({ title, uri: full, size, small, radius = R.md, style, acc
       <LinearGradient colors={[a, b]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
       {showPlaceholder && (
         <View style={[StyleSheet.absoluteFill, { padding: size * 0.1, justifyContent: 'space-between' }]}>
-          <Ionicons name="headset" size={Math.max(12, size * 0.14)} color="rgba(255,255,255,0.55)" />
+          {ranked ? <View /> : <Ionicons name="headset" size={Math.max(12, size * 0.14)} color="rgba(255,255,255,0.55)" />}
           {size >= 90 ? (
             <Text numberOfLines={3} style={{ ...bookFont(size * 0.11), color: '#fff' }}>{clean}</Text>
           ) : (
