@@ -11,8 +11,8 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.59** (27 Dec): the entry below.
-- **Not released: the downloads set** (27 Dec, branch `downloads-set`), four things the user asked for.
+- **Current release: 1.3.60** (27 Dec): the entry below.
+- **1.3.60: the downloads set** (27 Dec), four things the user asked for, tried by them in test builds on their Pixel 7 ("it works").
   - A download resumes where it stopped and goes on with Earmark closed, with a progress notification. The download loop stays in JavaScript, as it knows all the debrid services; Android 14 and
     newer keeps it alive with a user-initiated job (4201), older versions with a foreground service. If Android ends the app, the job starts the loop again without a screen.
   - Bytes are forced to disk every 32 MB and counted as `kept` only then. After a kill it goes on from there with a Range request; a server that refuses one starts the file over.
@@ -20,7 +20,7 @@ in the private `KeyTen4T/Earmark-private`.
     Android may run it later than that.
   - A Downloads page (Library's "…" menu, and Settings), a download button in the player's menu, and "Use mobile data" in the "Will download on Wi-Fi" message.
   - Tried on an emulated phone (Android 15) with a made-up TorBox: swiped away, killed partway (back in a second, went on from 33.7 of 50.4 MB, the file identical in the end), a cut connection,
-    Wi-Fi off and on, one book on mobile data, both notifications, removing one partway, playing from the page. Android 13 and older, a TV, a restart and a real account were not tried.
+    Wi-Fi off and on, one book on mobile data, both notifications, removing one partway, playing from the page. Android 13 and older, a TV, and a restart partway were not tried.
   - A book whose file or folder name holds `[ ] { } ^` or a backtick never downloaded since 1.3.58 ("Illegal character in path", found by the user with a file ending "[Opus 5.1ch Encode].opus"):
     expo-file-system leaves those in a file's address and Android's `URI` refuses them. `plain` (`src/downloads/state.ts`) now writes brackets as round ones and drops the rest.
     Only the last step, the rename, had failed, and the bad name was kept in the book's record: such a file gets a new name when resumed (`sharedNames`, `keptFolder`) and isn't downloaded again.

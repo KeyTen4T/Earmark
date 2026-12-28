@@ -9,7 +9,9 @@ read-along work.
 
 ## Now (27 Dec 2026)
 
-- **Current release: 1.3.59** (versionCode 68): the phone's player is pulled down to close and its cover flies to and from the mini player (`PullPage.kt`, `usePullDown`), and panels slide away.
+- **Current release: 1.3.60** (versionCode 69): downloads resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
+  (`src/background.ts`, `src/ready-watch.ts`, `EarmarkJob.kt`, `DownloadsSheet.tsx`), and books with `[` in a file name can be downloaded.
+  1.3.59: the phone's player is pulled down to close and its cover flies to and from the mini player (`PullPage.kt`, `usePullDown`), and panels slide away.
   1.3.58: a download is kept once, in a folder other apps can open (`src/downloads/shared-folder.ts`).
   1.3.57: gentler vibrations and a faint tick per cover on the shelves (`src/touch.ts`, `src/scroll-ticks.ts`), and a queued read-along names the book being built.
   1.3.56: a book removed while preparing can be sent again from Discover (`src/added.ts`), and seeders show. 1.3.55: Kindle sync (`src/kindle/`), a lighter sync (`src/sync/places.ts`), several EPUB servers and sites searched
@@ -40,9 +42,6 @@ read-along work.
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
 
-**Not released yet, on the branch `downloads-set`**: downloads that resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
-(`src/background.ts`, `src/ready-watch.ts`, `EarmarkJob.kt`, `DownloadsSheet.tsx`). See the history.
-
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
@@ -53,7 +52,7 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
-- `downloads-set`: all of it on a real phone, with a real account or another service than TorBox; Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
+- 1.3.60: its parts one by one on a real phone (the user tried test builds with their own account: "it works", without saying which parts), another service than TorBox, Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
   at the times Android picks itself (on the emulator it was made to run). Tried on an emulated Android 15 phone with a made-up TorBox.
 - 1.3.59: closing by a pull run by Android itself, on a phone (the user tried the pull up to the build before: "works great"), a pull while reading along on any device,
   and the sliding panels and the player on a TV or the desktop app.
