@@ -28,6 +28,7 @@ import { forgetDebrid, rememberService, setDebridStore } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
 import { carryProgress } from './progress-carry';
 import type { TBTorrent } from './torbox';
+import type { Watched } from './ready-watch';
 import type { PlacesGist } from './sync/places';
 import { mergeSetAside, parseSetAside, type SetAside } from './set-aside';
 import { applyDetails, fillOnlyMissing } from './meta-fill';
@@ -42,7 +43,7 @@ const KEY = 'torbox_api_key';
 // Any debrid service's key, in the form ./debrid/service makes (the name is from when there was only TorBox).
 export const getApiKey = async () => { const k = await getSecret(KEY); rememberService(k); return k; };
 export const setApiKey = async (k: string) => { await setSecret(KEY, k); rememberService(k); };
-export const clearApiKey = async () => { await deleteSecret(KEY); await forgetDebrid(); copied = null; await AsyncStorage.removeItem(LIBRARY_COPY); };
+export const clearApiKey = async () => { await deleteSecret(KEY); await forgetDebrid(); copied = null; await AsyncStorage.removeItem(LIBRARY_COPY); await AsyncStorage.removeItem('ready_watch'); };
 setDebridStore({ load: () => getJSON<any>('debrid_files', null), save: async (v) => {
   const text = JSON.stringify(v);
   if (text.length <= 1_000_000) await AsyncStorage.setItem('debrid_files', text); // else asked for again next time
@@ -242,6 +243,13 @@ export const saveStrayDownloads = (hashes: string[]) => setJSON('downloads_stray
 /** "Download on Wi-Fi only": on unless turned off. */
 export const loadWifiOnly = async () => (await getJSON<unknown>('downloads_wifi_only', true)) !== false;
 export const saveWifiOnly = (on: boolean) => setJSON('downloads_wifi_only', on);
+
+// ---- Telling when a book is ready (device-local) ----
+export const loadWatched = () => getJSON<Watched>('ready_watch', {});
+export const saveWatched = (w: Watched) => setJSON('ready_watch', w);
+/** Whether this device was asked to allow notifications. */
+export const loadAskedToNotify = async () => (await getJSON<unknown>('notify_asked', false)) === true;
+export const saveAskedToNotify = () => setJSON('notify_asked', true);
 /**
  * Overall book progress, 0..1. Pass the book's audio file sizes (chapterList(book)) to weight each
  * chapter by size; without them this falls back to treating every chapter as the same length.

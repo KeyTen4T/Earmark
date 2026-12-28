@@ -17,6 +17,8 @@ export type DownloadFile = {
   status: FileStatus;
   /** Bytes written so far, for the progress indicator. */
   received: number;
+  /** Bytes of its unfinished download known to be on the disk for good: where it goes on after a stop or a restart. */
+  kept?: number;
   /** Failed attempts for this file; reset on manual resume or success. */
   attempts: number;
   error?: string;
@@ -169,9 +171,9 @@ export function usedBytes(book: DownloadBook): number {
   return book.files.reduce((n, f) => n + (f.status === 'done' ? f.size : 0), 0);
 }
 
-/** Bytes still to fetch: every file that is not finished, at its full size. */
+/** Bytes still to fetch: every file that is not finished, less what is kept of it. */
 export function remainingBytes(book: DownloadBook): number {
-  return book.files.reduce((n, f) => n + (f.status === 'done' ? 0 : f.size), 0);
+  return book.files.reduce((n, f) => n + (f.status === 'done' ? 0 : Math.max(0, f.size - (f.kept ?? 0))), 0);
 }
 
 export function progressFraction(book: DownloadBook): number {
@@ -208,10 +210,29 @@ export function activeBook(downloads: Downloads): DownloadBook | undefined {
   return Object.values(downloads).find((b) => b.status === 'downloading');
 }
 
-/** What the phone is on: `wifi` is null when that cannot be told, which never holds a download back. */
-export type Net = { wifiOnly: boolean; wifi: boolean | null };
+/** What the phone is on: `wifi` and `online` are null when that cannot be told, which never holds a download back. */
+export type Net = { wifiOnly: boolean; wifi: boolean | null; online?: boolean | null };
 
-export const mayDownload = (book: DownloadBook, net: Net): boolean => !net.wifiOnly || net.wifi !== false || !!book.anyNetwork;
+/** Whether the setting lets the book use the network the phone is on, if any. */
+const mayUse = (book: DownloadBook, net: Net): boolean => !net.wifiOnly || net.wifi !== false || !!book.anyNetwork;
+
+export const mayDownload = (book: DownloadBook, net: Net): boolean => net.online !== false && mayUse(book, net);
+
+/** Why a queued book does not start: 'wifi' is the one mobile data would solve. Null when it is only its turn it waits for. */
+export function waitsFor(book: DownloadBook | undefined, net: Net): 'wifi' | 'connection' | null {
+  if (book?.status !== 'queued') return null;
+  return !mayUse(book, net) ? 'wifi' : net.online === false ? 'connection' : null;
+}
+
+/**
+ * What the downloads ask of Android: to be kept running, to be started again once there is a network (`any`, or Wi-Fi
+ * only), or nothing.
+ */
+export function wanted(downloads: Downloads, net: Net): { need: 'run' | 'wait' | 'none'; any: boolean } {
+  const open = Object.values(downloads).filter((b) => b.status === 'downloading' || b.status === 'queued');
+  const need = !open.length ? 'none' : activeBook(downloads) || nextQueued(downloads, net) ? 'run' : 'wait';
+  return { need, any: open.length > 0 && (!net.wifiOnly || open.some((b) => b.anyNetwork)) };
+}
 
 /** One book downloads at a time: the oldest queued record that may use this network goes next. */
 export function nextQueued(downloads: Downloads, net: Net = { wifiOnly: false, wifi: null }): DownloadBook | undefined {
@@ -234,9 +255,9 @@ export function start(book: DownloadBook, now = Date.now()): DownloadBook {
   return { ...book, status: 'downloading', error: undefined, updated: now };
 }
 
-/** Wi-Fi went away: back in the queue, where it waits for Wi-Fi without counting as a failed attempt. */
+/** Its network went away: back in the queue, where it waits for one without counting as a failed attempt. */
 export function hold(book: DownloadBook, now = Date.now()): DownloadBook {
-  return { ...pause(book, now), status: 'queued' };
+  return { ...pause(book, now), status: 'queued', anyNetwork: book.anyNetwork };
 }
 
 /** Manual pause: the in-flight file goes back to pending and waits for a resume. */
@@ -245,7 +266,7 @@ export function pause(book: DownloadBook, now = Date.now()): DownloadBook {
     ...book,
     status: 'paused',
     anyNetwork: undefined, // resuming later, maybe elsewhere, asks again
-    files: book.files.map((f) => (f.status === 'downloading' ? { ...f, status: 'pending' as const, received: 0 } : f)),
+    files: book.files.map((f) => (f.status === 'downloading' ? { ...f, status: 'pending' as const, received: f.kept ?? 0 } : f)),
     updated: now,
   };
 }
@@ -254,7 +275,7 @@ export function pause(book: DownloadBook, now = Date.now()): DownloadBook {
 export function resume(book: DownloadBook, now = Date.now()): DownloadBook {
   const files = book.files.map((f) =>
     f.status === 'failed' || f.status === 'downloading'
-      ? { ...f, status: 'pending' as const, received: 0, attempts: 0, error: undefined }
+      ? { ...f, status: 'pending' as const, received: f.kept ?? 0, attempts: 0, error: undefined }
       : f);
   const complete = files.length > 0 && files.every((f) => f.status === 'done');
   return { ...book, files, status: complete ? 'complete' : 'queued', error: undefined, updated: now };
@@ -263,7 +284,7 @@ export function resume(book: DownloadBook, now = Date.now()): DownloadBook {
 export function beginFile(book: DownloadBook, fileId: number, now = Date.now()): DownloadBook {
   return {
     ...book,
-    files: book.files.map((f) => (f.id === fileId ? { ...f, status: 'downloading' as const, received: 0, error: undefined } : f)),
+    files: book.files.map((f) => (f.id === fileId ? { ...f, status: 'downloading' as const, received: f.kept ?? 0, error: undefined } : f)),
     updated: now,
   };
 }
@@ -275,17 +296,41 @@ export function recordBytes(book: DownloadBook, fileId: number, received: number
   };
 }
 
+/** Notes how much of an unfinished file is on the disk for good; 0 when it has to begin again. */
+export function keepBytes(book: DownloadBook, fileId: number, kept: number): DownloadBook {
+  return {
+    ...book,
+    files: book.files.map((f) => (f.id !== fileId || f.status === 'done' ? f
+      : { ...f, kept: kept || undefined, received: f.status === 'downloading' ? f.received : kept })),
+  };
+}
+
+/**
+ * Where an unfinished file goes on, given the size of what is on the disk (null when nothing is). Past `kept` the bytes
+ * may never have reached the disk, as after a power cut, so they are fetched again. 0 is from the start.
+ */
+export function resumeAt(file: DownloadFile, onDisk: number | null): number {
+  const at = Math.min(file.kept ?? 0, onDisk ?? 0);
+  return at > 0 && at <= file.size ? at : 0;
+}
+
 /** Marks a file finished. Callers must have checked sizeMatches first (or use settleFile). */
 export function completeFile(book: DownloadBook, fileId: number, now = Date.now()): DownloadBook {
   const files = book.files.map((f) =>
-    f.id === fileId ? { ...f, status: 'done' as const, received: f.size, attempts: 0, error: undefined } : f);
+    f.id === fileId ? { ...f, status: 'done' as const, received: f.size, kept: undefined, attempts: 0, error: undefined } : f);
   const complete = files.length > 0 && files.every((f) => f.status === 'done');
   return { ...book, files, status: complete ? 'complete' : book.status, error: complete ? undefined : book.error, updated: now };
 }
 
-/** Records a failed attempt; after MAX_FILE_ATTEMPTS the whole book is failed. */
-export function failFile(book: DownloadBook, fileId: number, error: string, now = Date.now()): DownloadBook {
-  const files = book.files.map((f) => (f.id === fileId ? { ...f, attempts: f.attempts + 1, error } : f));
+/** An attempt that got this much further is no sign that the next one will fail. */
+export const GAIN_BYTES = 1024 * 1024;
+
+/**
+ * Records a failed attempt; after MAX_FILE_ATTEMPTS the whole book is failed. The count starts over when the attempt
+ * `gained` ground: a long download on a poor connection breaks off many times and still gets there.
+ */
+export function failFile(book: DownloadBook, fileId: number, error: string, now = Date.now(), gained = 0): DownloadBook {
+  const files = book.files.map((f) => (f.id === fileId ? { ...f, attempts: gained >= GAIN_BYTES ? 1 : f.attempts + 1, error } : f));
   const f = files.find((x) => x.id === fileId);
   const capped = !!f && f.attempts >= MAX_FILE_ATTEMPTS;
   return {
@@ -302,7 +347,7 @@ export function settleFile(book: DownloadBook, fileId: number, actualBytes: numb
   const f = book.files.find((x) => x.id === fileId);
   if (!f) return book;
   if (sizeMatches(f, actualBytes)) return completeFile(book, fileId, now);
-  return failFile(book, fileId, 'Downloaded file didn’t match its expected size', now);
+  return failFile(keepBytes(book, fileId, 0), fileId, 'Downloaded file didn’t match its expected size', now);
 }
 
 /** Settles a file into a paused or queued record without resuming it; a finished book still completes. */
@@ -315,9 +360,9 @@ export function settleStoppedFile(book: DownloadBook, fileId: number, actualByte
 export function verifyFiles(book: DownloadBook, onDisk: Record<number, number>, now = Date.now()): DownloadBook {
   const files = book.files.map((f) => {
     if (sizeMatches(f, onDisk[f.id] ?? -1)) {
-      return { ...f, status: 'done' as const, received: f.size, attempts: 0, error: undefined };
+      return { ...f, status: 'done' as const, received: f.size, kept: undefined, attempts: 0, error: undefined };
     }
-    if (f.status === 'done') return { ...f, status: 'pending' as const, received: 0, error: undefined };
+    if (f.status === 'done') return { ...f, status: 'pending' as const, received: 0, kept: undefined, error: undefined };
     return f;
   });
   const complete = files.length > 0 && files.every((f) => f.status === 'done');
@@ -330,7 +375,7 @@ export function verifyFiles(book: DownloadBook, onDisk: Record<number, number>, 
 /** A local file failed to play: forget it so it is fetched again, without auto-starting. */
 export function markForRedownload(book: DownloadBook, fileId: number, now = Date.now()): DownloadBook {
   const files = book.files.map((f) =>
-    f.id === fileId ? { ...f, status: 'pending' as const, received: 0, attempts: 0, error: undefined } : f);
+    f.id === fileId ? { ...f, status: 'pending' as const, received: 0, kept: undefined, attempts: 0, error: undefined } : f);
   return {
     ...book,
     files,
@@ -354,7 +399,7 @@ export function reconcileAfterRestart(downloads: Downloads, now = Date.now()): {
       out[book.hash] = {
         ...book,
         status: 'paused',
-        files: book.files.map((f) => (f.status === 'downloading' ? { ...f, status: 'pending' as const, received: 0 } : f)),
+        files: book.files.map((f) => (f.status === 'downloading' ? { ...f, status: 'pending' as const, received: f.kept ?? 0 } : f)),
         updated: now,
       };
     } else {

@@ -47,6 +47,8 @@ import { fillMissingDetails } from './src/details';
 import { bookFinishedAt, finishedGoneBooks } from './src/shelf';
 import type { LibraryBook, ReadElsewhere } from './src/reading-history';
 import { initDownloads, localUriFor, noteLibrary, cachedBooks } from './src/downloads';
+import { noteReady, watchForReady } from './src/ready-source';
+import { askToNotify } from './src/background';
 import { initSync, setSyncLibrary, syncNow, onSyncApplied, getSyncStatus, subscribeSyncStatus } from './src/sync';
 import { maybeCreateListeningEstimate } from './src/listening-estimate';
 import { getHcToken, reconcileFinished } from './src/hardcover';
@@ -177,7 +179,7 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       setBooks((prev) => (usedCache && prev.length && (listed || !b.length) ? prev : settled ? keepSame(prev, sorted) : sorted));
       const places = usedCache ? p : await carryOverProgress(sorted, m).catch(() => p);
       if (!mounted.current) return;
-      if (!usedCache) { void saveLibraryCopy(sorted).catch(() => {}); setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); }
+      if (!usedCache) { void saveLibraryCopy(sorted).catch(() => {}); setSyncLibrary(sorted); void noteLibrary(sorted).catch(() => {}); void noteReady(sorted).catch(() => {}); }
       setProgress((was) => keepSame(was, places)); setMeta((was) => keepSame(was, m)); setLastBookId(s.lastBookId);
       fillMissingDetails(b, m, setMeta).catch(() => {});
       fillMissingCovers(b, m, setMeta).catch(() => {});
@@ -386,7 +388,11 @@ function Shell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   }, [tab]);
 
   // TorBox's list can lag an add by a few seconds; without a second look the new book wouldn't appear.
-  const refreshAfterAdd = useCallback((hash?: string) => { awaited.current = awaitAdded(awaited.current, hash, Date.now()); refresh(true); }, [refresh]);
+  const refreshAfterAdd = useCallback((hash?: string) => { 
+    awaited.current = awaitAdded(awaited.current, hash, Date.now());
+    // Watched before the list is read, or a book that is there at once would be noted as new after it was seen.
+    void (hash ? watchForReady(hash) : Promise.resolve()).catch(() => {}).then(() => { void askToNotify(); return refresh(true); });
+  }, [refresh]);
   // Stable identities for the screen callbacks: a memoised Library card is skipped when only unrelated
   // Shell state changes.
   const openPlayer = useCallback(() => { setPlayerSheet(undefined); setPlayerOpen(true); }, []);

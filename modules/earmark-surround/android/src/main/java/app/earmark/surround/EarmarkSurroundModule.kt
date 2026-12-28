@@ -1,5 +1,6 @@
 package app.earmark.surround
 
+import android.app.NotificationManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -13,6 +14,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -28,7 +30,7 @@ import kotlinx.coroutines.withContext
  *
  * It is the app's only native module of its own, so small things unrelated to surround live here as
  * well: `wait`, the Wi-Fi watch, `copyInto`, the shared folder (`shared…`), the light touches (`touch`, `brush`) and the
- * page that can be pulled down (`PullPage`).
+ * page that can be pulled down (`PullPage`), and what goes on without the app being open (`EarmarkJob.kt`).
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -118,6 +120,27 @@ class EarmarkSurroundModule : Module() {
             }
         }
 
+        // Work that goes on without the app being open: src/background.ts and EarmarkJob.kt.
+        Function("downloadsKeep") { any: Boolean, active: Boolean -> appContext.reactContext?.let { Downloads.keep(it.applicationContext, any, active) } }
+        Function("downloadsNote") { title: String, text: String, percent: Int -> appContext.reactContext?.let { Downloads.note(it.applicationContext, title, text, percent) } }
+        Function("downloadsDone") { appContext.reactContext?.let { Downloads.done(it.applicationContext) } }
+        Function("readyCheckIn") { ms: Double -> appContext.reactContext?.let { ReadyCheck.checkIn(it.applicationContext, ms.toLong()) } }
+        Function("notify") { key: String, title: String, text: String -> appContext.reactContext?.let { Notes.event(it.applicationContext, key, title, text) } }
+        Function("canNotify") {
+            (appContext.reactContext?.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.areNotificationsEnabled() ?: true
+        }
+
+        // Makes sure of what a download has written, so it can go on from there even after a power cut.
+        AsyncFunction("syncFile") Coroutine { uri: String ->
+            withContext(Dispatchers.IO) {
+                RandomAccessFile(File(Uri.parse(uri).path ?: throw FileNotFoundException("no such file")), "r").use {
+                    val written = it.length()
+                    it.fd.sync()
+                    written.toDouble()
+                }
+            }
+        }
+
         AsyncFunction("touch") { bump: Boolean ->
             appContext.reactContext?.let { LightTouch.play(it, bump) } ?: false
         }
@@ -131,6 +154,10 @@ class EarmarkSurroundModule : Module() {
 
         Function("onWifi") {
             connectivity()?.let { it.getNetworkCapabilities(it.activeNetwork).isWifi() } ?: true
+        }
+
+        Function("isOnline") {
+            connectivity()?.let { it.getNetworkCapabilities(it.activeNetwork).isUsable() } ?: true
         }
 
         OnStartObserving("onNetwork") { watchNetwork() }
@@ -155,7 +182,7 @@ class EarmarkSurroundModule : Module() {
     }
 
     private var watch: ConnectivityManager.NetworkCallback? = null
-    private var lastWifi: Boolean? = null
+    private var last: Pair<Boolean, Boolean>? = null
 
     private fun connectivity() =
         appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -164,11 +191,15 @@ class EarmarkSurroundModule : Module() {
     private fun NetworkCapabilities?.isWifi(): Boolean = this != null &&
         (hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
 
+    private fun NetworkCapabilities?.isUsable(): Boolean =
+        this != null && hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+
     @Synchronized
-    private fun report(wifi: Boolean) {
-        if (lastWifi == wifi) return
-        lastWifi = wifi
-        sendEvent("onNetwork", mapOf("wifi" to wifi))
+    private fun report(capabilities: NetworkCapabilities?) {
+        val now = Pair(capabilities.isWifi(), capabilities.isUsable())
+        if (last == now) return
+        last = now
+        sendEvent("onNetwork", mapOf("wifi" to now.first, "online" to now.second))
     }
 
     @Synchronized
@@ -176,9 +207,13 @@ class EarmarkSurroundModule : Module() {
         if (watch != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
-                report(capabilities.isWifi())
+                report(capabilities)
 
-            override fun onLost(network: Network) = report(false)
+            override fun onLost(network: Network) = report(null)
+
+            // The phone went to sleep, or woke up: the network is there, but not for this app.
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
+                report(if (blocked) null else connectivity()?.getNetworkCapabilities(network))
         }
         try {
             connectivity()?.registerDefaultNetworkCallback(callback)
@@ -192,7 +227,7 @@ class EarmarkSurroundModule : Module() {
     private fun unwatchNetwork() {
         val callback = watch ?: return
         watch = null
-        lastWifi = null
+        last = null
         try { connectivity()?.unregisterNetworkCallback(callback) } catch (_: RuntimeException) { }
     }
 }

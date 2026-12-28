@@ -2,25 +2,32 @@
 // subscribe/getState API and the action functions; all queue and per-file decisions live in the pure
 // ./state.ts. Android only: every entry point returns early on the web/desktop build, where
 // expo-file-system is not supported, so nothing here touches the file system there.
-import { Platform } from 'react-native';
-import { Directory, File, Paths } from 'expo-file-system';
-import type { DownloadTask } from 'expo-file-system';
+//
+// While there is something to download, Android is asked to keep the app running (../background.ts). Should it be stopped
+// all the same, Android starts it again without its screens (`runDownloads`) and each file goes on where it was.
+import { AppState, Platform } from 'react-native';
+import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 import { chapterList, type TBTorrent } from '../torbox';
 import { displayAuthor, displayTitle } from '../book-name';
-import { loadDownloads, loadMeta, loadStrayDownloads, loadWifiOnly, readDownloads, saveDownloads, saveStrayDownloads, saveWifiOnly } from '../storage';
-import { onWifi, watchWifi } from '../network';
+import { getApiKey, loadDownloads, loadMeta, loadStrayDownloads, loadWifiOnly, readDownloads, saveDownloads, saveStrayDownloads, saveWifiOnly } from '../storage';
+import { network, watchNetwork, type Network } from '../network';
+import { appOpen, downloadsDone, downloadsKeep, downloadsNote, notify, syncFile } from '../background';
+import { startTimer } from '../player/timer';
+import { toast } from '../components/ui';
 import { formatBytes } from '../scrapers/template';
 import { beginShared, copyToShared, moveShared, noteShared, sharedRoot } from './shared-folder';
 import {
   activeBook, adopt, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, filesToMove, get, hold,
-  isComplete, markForRedownload, mayDownload, nextQueued, pause, placeFile, recordBytes, reconcileAfterRestart,
-  remainingBytes, remove, resume, setBookStatus, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, totalBytes, upsert, verifyFiles,
-  DISK_MARGIN_BYTES, type DownloadBook, type Downloads, type Net, type SharedNote,
+  isComplete, keepBytes, markForRedownload, mayDownload, nextQueued, pause, placeFile, progressFraction, recordBytes, reconcileAfterRestart,
+  remainingBytes, remove, resume, resumeAt, setBookStatus, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, totalBytes, upsert, verifyFiles, waitsFor, wanted,
+  DISK_MARGIN_BYTES, type DownloadBook, type DownloadFile, type Downloads, type Net, type SharedNote,
 } from './state';
 import { getStreamUrl } from '../debrid';
 
 const BOOKS_DIR = 'books';
 const NOTE_FILE = 'shared.json';
+/** How much of a file is fetched between two times it is made sure to be on the disk: at most this is fetched twice. */
+const KEEP_EVERY = 32 * 1024 * 1024;
 
 let token = '';
 let state: Downloads = {};
@@ -41,14 +48,14 @@ let runToken = 0;
 let activeTask: DownloadTask | null = null;
 let activeHash = '';
 let wake: (() => void) | null = null;
-let net: Net = { wifiOnly: true, wifi: null };
+let net: Net = { wifiOnly: true, wifi: null, online: null };
 
 function emit() {
   if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
   for (const l of listeners) l(state);
 }
-function setState(next: Downloads) { state = next; emit(); }
-/** For bytes coming in, which are reported far more often than is worth drawing. Not saved: a restart begins the file again. */
+function setState(next: Downloads) { state = next; emit(); tellAndroid(); }
+/** For bytes coming in, which are reported far more often than is worth drawing. */
 function setBytes(next: Downloads) {
   state = next;
   emitTimer ??= setTimeout(emit, 250);
@@ -64,6 +71,59 @@ function persistSoon() {
   persistTimer = setTimeout(persistNow, 700);
 }
 
+// ---- Kept going by Android ----
+
+let told = '';
+let idle: (() => void)[] = [];
+
+/** Says what the downloads need now, when that changed. */
+function tellAndroid(): void {
+  if (!ready || Platform.OS === 'web') return;
+  const { need, any } = wanted(state, net);
+  const say = `${need} ${any}`;
+  if (say !== told) {
+    told = say;
+    if (need === 'none') downloadsDone(); else downloadsKeep(any, need === 'run');
+  }
+  if (need !== 'run' && idle.length) { const waiting = idle; idle = []; waiting.forEach((done) => done()); }
+}
+
+/**
+ * Started by Android, with or without the app's screens: downloads until nothing is left that may go on now. Never
+ * throws, as Android would not hear that the work is over.
+ */
+export async function runDownloads(): Promise<void> {
+  try {
+    const key = await getApiKey();
+    if (!key) { downloadsDone(); return; }
+    await initDownloads(key);
+    setNet(network());
+    if (wanted(state, net).need === 'run') await new Promise<void>((done) => idle.push(done));
+    if (mayPersist) await saveDownloads(state);
+  } catch (e) { console.warn('Downloads in the background:', e); }
+}
+
+let workTitle = '';
+let noted = 0;
+
+/** The notification, at most once a second: Android drops those that come faster. */
+function noteProgress(key: string): void {
+  const book = get(state, key);
+  if (!book || Date.now() - noted < 1000) return;
+  noted = Date.now();
+  const share = progressFraction(book), size = book.files.reduce((n, f) => n + f.size, 0);
+  const more = Object.values(state).filter((b) => b.status === 'queued').length;
+  downloadsNote(workTitle, `${formatBytes(share * size)} of ${formatBytes(size)}${more ? ` · ${more} more waiting` : ''}`, Math.floor(share * 100));
+}
+
+/** A book is downloaded, or gave up: said in the app when it is open, else in a notification. */
+function tellEnd(book: DownloadBook): void {
+  const done = book.status === 'complete';
+  const text = done ? `“${workTitle}” is downloaded` : `“${workTitle}” stopped downloading`;
+  if (appOpen()) toast(done ? text : `${text}: ${book.error ?? 'unknown error'}`, done ? 'ok' : 'err');
+  else notify(`download:${book.hash}`, text, done ? 'Ready to play, also without a connection.' : `${book.error ?? 'Unknown error'}. Open Earmark to try again.`);
+}
+
 // ---- Public read API ----
 
 export const getDownloads = (): Downloads => state;
@@ -77,7 +137,10 @@ export function subscribeDownloads(fn: (d: Downloads) => void): () => void {
 export const isWifiOnly = (): boolean => net.wifiOnly;
 
 /** In the queue only because the phone is not on Wi-Fi. */
-export const waitsForWifi = (book: DownloadBook | undefined): boolean => book?.status === 'queued' && !mayDownload(book, net);
+export const waitsForWifi = (book: DownloadBook | undefined): boolean => waitsFor(book, net) === 'wifi';
+
+/** In the queue only because the phone is offline. */
+export const waitsForConnection = (book: DownloadBook | undefined): boolean => waitsFor(book, net) === 'connection';
 
 export const totalBytesUsed = (): number => totalBytes(state);
 
@@ -97,13 +160,16 @@ export async function cachedBooks(): Promise<TBTorrent[]> {
   const all = ready ? state : await loadDownloads();
   return Object.values(all)
     .filter((b) => b.files.some((f) => f.status === 'done'))
-    .map((b) => ({
-      id: b.id, name: b.name, hash: b.hash,
-      size: b.files.reduce((n, f) => n + f.size, 0),
-      download_finished: true, download_present: true, progress: 1, download_state: 'downloaded',
-      files: b.files.map((f) => ({ id: f.id, name: f.name, size: f.size, mimetype: f.mimetype })),
-    }));
+    .map(bookOf);
 }
+
+/** The library's record of a downloaded book, for when the account's own can't be had. */
+export const bookOf = (b: DownloadBook): TBTorrent => ({
+  id: b.id, name: b.name, hash: b.hash,
+  size: b.files.reduce((n, f) => n + f.size, 0),
+  download_finished: true, download_present: true, progress: 1, download_state: 'downloaded',
+  files: b.files.map((f) => ({ id: f.id, name: f.name, size: f.size, mimetype: f.mimetype })),
+});
 
 // ---- Lifecycle ----
 
@@ -122,8 +188,10 @@ async function ensureLoaded(): Promise<void> {
 async function initOnce(): Promise<void> {
   try {
     const [saved, wifiOnly, strays] = await Promise.all([readList(), loadWifiOnly(), loadStrayDownloads()]);
-    net = { wifiOnly, wifi: onWifi() };
-    watchWifi((wifi) => setNet({ wifi }));
+    net = { wifiOnly, ...network() };
+    watchNetwork(setNet);
+    // A change can go unheard while the phone sleeps.
+    AppState.addEventListener('change', (st) => { if (st === 'active') setNet(network()); });
     const { downloads, resume: resumeHashes } = reconcileAfterRestart(saved.downloads);
     let next = verifyOnDisk(downloads);
     stray = new Set(strays);
@@ -149,6 +217,7 @@ async function initOnce(): Promise<void> {
     mayPersist = false;
   } finally {
     ready = true;
+    if (mayPersist) tellAndroid(); // else the saved list may still hold work, and Android is to try again
   }
 }
 
@@ -298,27 +367,32 @@ function cleanupFolders(downloads: Downloads): void {
 function cleanupBookDir(dir: Directory, book: DownloadBook): void {
   // Of a file moved to the shared folder the original can still be here: see `moveDownloads`.
   const keep = new Set(book.files.filter((f) => f.status === 'done' && !f.saved).map((f) => `${f.id}${fileExt(f.name)}`));
+  // An unfinished download goes on where it was.
+  const goesOn = (f: DownloadFile) => f.status !== 'done' && !!f.kept;
+  for (const f of book.files) if (goesOn(f) && !f.saved) keep.add(`${f.id}${fileExt(f.name)}.part`);
   if (book.folder) {
     keep.add(NOTE_FILE);
     const root = sharedRoot();
     // Nothing but unfinished downloads: the rest of that folder may be the listener's own.
-    if (root) for (const f of book.files) try { const part = new File(root, book.folder, `${f.id}.part`); if (part.exists) part.delete(); } catch { /* ignore */ }
+    if (root) for (const f of book.files) if (!goesOn(f) || !f.saved) try { const part = new File(root, book.folder, `${f.id}.part`); if (part.exists) part.delete(); } catch { /* ignore */ }
   }
   let entries: (File | Directory)[];
   try { entries = dir.list(); } catch { return; }
   for (const entry of entries) {
     if (entry instanceof Directory) { try { entry.delete(); } catch { /* ignore */ } continue; }
-    // .part files are not resumable across launches, and a final file that isn't recorded as done
-    // (a crashed rename, or a failed size check) is stale.
-    if (entry.name.endsWith('.part') || !keep.has(entry.name)) { try { entry.delete(); } catch { /* ignore */ } }
+    // A final file that isn't recorded as done (a crashed rename, or a failed size check) is stale, and so is a
+    // .part file nothing is known to be kept of.
+    if (!keep.has(entry.name)) { try { entry.delete(); } catch { /* ignore */ } }
   }
 }
 
 // ---- Wi-Fi only ----
 
 /** The network or the setting changed: stop what may not go on, start what may. */
-function setNet(patch: Partial<Net>): void {
+function setNet(patch: Partial<Network> & { wifiOnly?: boolean }): void {
+  const was = net;
   net = { ...net, ...patch };
+  if (was.wifiOnly === net.wifiOnly && was.wifi === net.wifi && was.online === net.online) return;
   const active = activeBook(state);
   if (active && !mayDownload(active, net)) {
     setState(upsert(state, hold(active)));
@@ -330,7 +404,7 @@ function setNet(patch: Partial<Net>): void {
 
 export function setWifiOnly(on: boolean): void {
   void saveWifiOnly(on);
-  setNet({ wifiOnly: on, wifi: onWifi() });
+  setNet({ wifiOnly: on, ...network() });
 }
 
 /** "Download anyway": lets one book use mobile data. */
@@ -539,11 +613,20 @@ function pump(): void {
   void runBook(queued.hash);
 }
 
+/** The app's screens may not be there to say it, so the name is looked up here. */
+async function nameOf(book: DownloadBook): Promise<string> {
+  const meta = await loadMeta().catch(() => ({}) as Awaited<ReturnType<typeof loadMeta>>);
+  return displayTitle(book.name, meta[book.hash]);
+}
+
 async function runBook(hash: string): Promise<void> {
   running = true;
   runningHash = hash;
   const my = ++runToken;
   try {
+    workTitle = await nameOf(get(state, hash)!);
+    noted = 0;
+    noteProgress(hash);
     while (my === runToken) {
       const book = get(state, hash);
       if (!book || book.status !== 'downloading') break;
@@ -565,6 +648,8 @@ async function runBook(hash: string): Promise<void> {
       await wait(backoffMs(retry.attempts));
       if (my !== runToken) break;
     }
+    const end = get(state, hash);
+    if (my === runToken && (end?.status === 'complete' || end?.status === 'failed')) tellEnd(end);
   } finally {
     running = false;
     runningHash = '';
@@ -577,60 +662,90 @@ async function runBook(hash: string): Promise<void> {
 
 async function attemptFile(book: DownloadBook, fileId: number, my: number): Promise<'done' | 'pause' | 'error'> {
   const key = book.hash;
+  const f = book.files.find((x) => x.id === fileId)!;
   const current = get(state, key);
   if (current) { setState(upsert(state, beginFile(current, fileId))); persistSoon(); }
+  let temp: File | null = null;
+  let from = 0; // where this attempt went on
+  let safe = 0; // how much is on the disk for good
+  let saving: Promise<void> | null = null;
+  /** Makes sure of what has been written so far and notes it, so a restart goes on from there. */
+  const keep = (part: File) => (saving ??= (async () => {
+    try {
+      const bytes = await syncFile(part.uri);
+      const now = get(state, key);
+      if (my !== runToken || !now) return; // removed meanwhile
+      safe = bytes;
+      setState(upsert(state, keepBytes(now, fileId, bytes)));
+      persistNow();
+    } catch { /* less is kept */ } finally { saving = null; }
+  })());
+  /** After a transfer broke off: whatever is still being noted first, then all of it. */
+  const keepAll = async (part: File) => { await saving; await keep(part); };
   try {
     // A fresh link is requested right before each file: the previous one will have expired.
     const url = await getStreamUrl(token, book.id, fileId);
     if (my !== runToken) return 'pause';
     const stillRunning = get(state, key);
     if (!stillRunning || stillRunning.status !== 'downloading') return 'pause'; // paused while the link was fetched
-    const f = book.files.find((x) => x.id === fileId)!;
     const note = await giveFolder(key);
     const now = get(state, key);
     if (my !== runToken || !now || now.status !== 'downloading') return 'pause';
     const placed = placeFile(now, fileId, note?.names[fileId]);
-    setState(upsert(state, placed));
-    persistSoon();
     const final = fileFor(placed, fileId);
-    let temp: File;
-    if (note) {
-      temp = new File(sharedRoot()!, note.folder, `${fileId}.part`);
-      beginShared(temp);
-    } else {
+    if (note) temp = new File(sharedRoot()!, note.folder, `${fileId}.part`);
+    else {
       const dir = dirFor(book);
       if (!dir.exists) dir.create({ intermediates: true });
       temp = new File(dir, `${fileId}${fileExt(f.name)}.part`);
-      if (temp.exists) temp.delete();
     }
-    const task = File.createDownloadTask(url, temp, {
-      onProgress: ({ bytesWritten }) => {
+    from = safe = resumeAt(placed.files.find((x) => x.id === fileId)!, temp.exists ? temp.size : null);
+    setState(upsert(state, beginFile(keepBytes(placed, fileId, from), fileId)));
+    persistSoon();
+    if (!from) {
+      if (note) beginShared(temp);
+      else if (temp.exists) temp.delete();
+    }
+    const part = temp;
+    const options = {
+      onProgress: ({ bytesWritten }: { bytesWritten: number }) => {
         if (my !== runToken) return;
         const cur = get(state, key);
         if (!cur || cur.status !== 'downloading') return;
-        setBytes(upsert(state, recordBytes(cur, fileId, bytesWritten)));
+        const next = recordBytes(cur, fileId, bytesWritten);
+        // Fewer than there were: the server sent the file from its start after all.
+        if (bytesWritten < safe) { safe = 0; setBytes(upsert(state, keepBytes(next, fileId, 0))); persistNow(); } else setBytes(upsert(state, next));
+        if (!saving && bytesWritten - safe >= KEEP_EVERY) void keep(part);
+        noteProgress(key);
       },
-    });
-    activeTask = task;
-    activeHash = key;
-    let result: File | null;
-    try {
-      result = await task.downloadAsync();
-    } finally {
-      if (activeTask === task) { activeTask = null; activeHash = ''; }
+    };
+    let size = from;
+    if (from < f.size) {
+      const task = from
+        ? DownloadTask.fromSavable({ url, fileUri: part.uri, isDirectory: false, resumeData: String(from) }, options)
+        : File.createDownloadTask(url, part, options);
+      activeTask = task;
+      activeHash = key;
+      let result: File | null;
+      try {
+        result = from ? await task.resumeAsync() : await task.downloadAsync();
+      } finally {
+        if (activeTask === task) { activeTask = null; activeHash = ''; }
+      }
+      if (my !== runToken) return 'pause';
+      const cur = get(state, key);
+      if (!result || !cur || cur.status !== 'downloading') { await keepAll(part); return 'pause'; } // the user paused us
+      // Read before the move: `result` still names the .part file, so afterwards its size is null and every
+      // finished download was thrown away as the wrong size.
+      size = result.size;
+      await saving;
+      if (my !== runToken) return 'pause';
     }
-    if (my !== runToken) return 'pause';
-    const cur = get(state, key);
-    if (!cur || cur.status !== 'downloading') return 'pause'; // the user paused us
-    if (!result) return 'pause';
-    // Read before the move: `result` still names the .part file, so afterwards its size is null and every
-    // finished download was thrown away as the wrong size.
-    const size = result.size;
     if (size === f.size) {
-      if (note) moveShared(temp, final);
+      if (note) moveShared(part, final);
       else {
         if (final.exists) final.delete();
-        await temp.move(final, { overwrite: true });
+        await part.move(final, { overwrite: true });
       }
       const after = get(state, key);
       if (my !== runToken || !after) {
@@ -646,15 +761,29 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
       persistNow();
       return 'done';
     }
-    setState(upsert(state, failFile(cur, fileId, 'Downloaded file didn’t match its expected size')));
+    const wrong = get(state, key);
+    if (!wrong) return 'pause';
+    setState(upsert(state, failFile(keepBytes(wrong, fileId, 0), fileId, 'Downloaded file didn’t match its expected size')));
     persistSoon();
     return 'error';
   } catch (e: any) {
     if (my !== runToken) return 'pause';
+    if (temp) await keepAll(temp);
+    if (my !== runToken) return 'pause';
     const cur = get(state, key);
     if (!cur || cur.status !== 'downloading') return 'pause';
-    setState(upsert(state, failFile(cur, fileId, e?.message ?? 'Download failed')));
-    persistSoon();
+    // Offline is no fault of the book's: it waits for the connection to come back.
+    if (network().online === false) {
+      net = { ...net, ...network() };
+      setState(upsert(state, hold(cur)));
+      persistNow();
+      return 'pause';
+    }
+    const message: string = e?.message ?? 'Download failed';
+    // 416: what is kept is not a part of the file the server has.
+    const left = /HTTP 416/.test(message) ? keepBytes(cur, fileId, 0) : cur;
+    setState(upsert(state, failFile(left, fileId, message, Date.now(), safe - from)));
+    persistNow();
     return 'error';
   }
 }
@@ -662,7 +791,8 @@ async function attemptFile(book: DownloadBook, fileId: number, my: number): Prom
 /** Sleeps until the backoff elapses or an action (pause/remove) wakes us early. */
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
-    const t = setTimeout(() => { wake = null; resolve(); }, ms);
-    wake = () => { clearTimeout(t); wake = null; resolve(); };
+    const done = () => { wake = null; resolve(); };
+    const stop = startTimer(done, ms); // also while the phone is locked
+    wake = () => { stop(); done(); };
   });
 }
