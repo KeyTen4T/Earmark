@@ -11,7 +11,17 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
-- **Current release: 1.3.58** (27 Dec): the entry below.
+- **Current release: 1.3.59** (27 Dec): the entry below.
+- **1.3.59: smoother** (27 Dec), the "smoothness set" the user picked from a list of ideas, then tuned over five test builds on their Pixel 7.
+  - The phone's player closes by pulling it down, by 1/3.5 of the screen however fast the finger was (a short flick closed it by accident). Its cover flies into the mini player's,
+    and grows out of it when the player opens. The page is built unseen first; building it while it moved showed as jitter.
+  - A picture shown before is drawn at once (`src/seen-pictures.ts`): fading it in again flashed the placeholder at each opening.
+  - `SafeAreaView` on Android skips drawing every frame in which its overlap with the status bar changed. A page on its way up froze below the bar, then jumped.
+  - JavaScript is busy for 2 to 3 seconds after a book opens, by a dozen things (making the audio player, 180 ms; expo-audio's calls, which wait for Android's main thread;
+    drawing the page). Whole syncs were suspected first, but with sync off it was as bad. So Android moves the page itself (`PullPage.kt`), and flies the cover through a native `Animated.event`.
+    Proven by keeping JavaScript busy on purpose: the old page stood still, the new one followed the finger, closed and landed.
+  - Panels slide closed (`Lingering`), long menus scroll, one book's details no longer redraw every cover, and lists load smaller covers (`src/cover-size.ts`).
+  - Tried on an emulated phone (Android 15, made-up book) and by the user. A pull while reading along was not tried.
 - **1.3.58: one copy of a download, in a folder other apps can open** (27 Dec), asked for by the user: "Save files to a folder"
   doubled a book's size. Downloads go to `Android/media/app.earmark.audiobooks/<Author - Title>`; Settings moves older ones there.
   - Not a folder the user picks: Android gives those as `content://` only, and playback, downloads and chapter reading need plain files.
