@@ -20,7 +20,7 @@ What changes in the app:
 
 <img src="pictures/read-along.png" width="300" alt="The text of Moby-Dick with the paragraph being read highlighted">
 
-The book's text beside the audio, with the current paragraph highlighted; tap a paragraph to jump there. This needs one or more EPUB servers (Settings → Advanced → EPUB servers; all that are on are searched at once; `scrapers/ebooks-*.json` search Knaben, TorrentCSV and Project Gutenberg directly) and something to build the read-along: the desktop tool in [`tools/readalong/`](../tools/readalong/README.md), or your own read-along server. An EPUB can be a torrent or a file on a site; the app says when it is a direct download, which TorBox then fetches. It is experimental.
+The book's text beside the audio, with the current paragraph highlighted; tap a paragraph to jump there. This needs one or more EPUB servers (Settings → Advanced → EPUB servers; all that are on are searched at once; `scrapers/ebooks-*.json` search Knaben, TorrentCSV and Project Gutenberg directly) and something to build the read-along: the desktop tool in [`tools/readalong/`](../tools/readalong/README.md), or your own [read-along server](READALONG-SERVER.md). An EPUB can be a torrent or a file on a site; the app says when it is a direct download, which TorBox then fetches. It is experimental.
 
 ## Sharing one TorBox account
 
