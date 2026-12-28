@@ -82,7 +82,7 @@ export function DownloadControls({ book, title, onDone, children }: {
             onPress={() => { onDone(); resumeDownload(rec.hash); sayStarted(rec.hash, 'Resuming download'); }} />
         )}
         {rec.status === 'failed' && rec.error ? (
-          <Text style={[T.small, { color: C.danger, paddingHorizontal: 4 }]}>{rec.error}</Text>
+          <Text numberOfLines={3} style={[T.small, { color: C.danger, paddingHorizontal: 4 }]}>{rec.error}</Text>
         ) : null}
         {children}
         <Button kind="danger" icon="trash-outline" label="Remove download"

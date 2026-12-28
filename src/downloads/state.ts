@@ -134,6 +134,10 @@ export type SharedNote = { folder: string; names: Record<number, string> };
  */
 const plain = (name: string) => name.replace(/[[{]/g, '(').replace(/[\]}]/g, ')').replace(/[%#^`]+/g, ' ');
 
+/** The folder a book has, unless it has no finished file and a name Android refuses: then it is to get another. */
+export const keptFolder = (book: DownloadBook): string | undefined =>
+  book.folder && (plain(book.folder) === book.folder || book.files.some((f) => f.status === 'done' && f.saved)) ? book.folder : undefined;
+
 /** A readable folder name that no other book has; `exists` says what else is there. */
 export function sharedFolderName(title: string, author: string | undefined, downloads: Downloads, exists: (name: string) => boolean): string {
   const taken = new Set(Object.values(downloads).map((b) => b.folder?.toLowerCase()));
@@ -146,14 +150,15 @@ export function sharedFolderName(title: string, author: string | undefined, down
 /**
  * The name of every file of the book in its folder: always the same for the same book. Discs that each begin at "01"
  * are numbered through, as other players go by the names. A file that has a
- * place keeps it, or a later version naming files differently would lose sight of it.
+ * place keeps it, or a later version naming files differently would lose sight of it. Not one that isn't there yet
+ * under a name Android refuses (`plain`), which 1.3.58 and 1.3.59 gave: it could never be put there.
  */
 export function sharedNames(book: DownloadBook): Record<number, string> {
   const own = book.files.map((f) => fileName(plain(f.name)));
   const alike = new Set(own.map((n) => n.toLowerCase())).size < own.length;
   const digits = Math.max(2, String(own.length).length);
   const names = distinct(alike ? own.map((n, i) => fileName(`${String(i + 1).padStart(digits, '0')} - ${n}`)) : own);
-  return Object.fromEntries(book.files.map((f, i) => [f.id, f.saved ?? names[i]]));
+  return Object.fromEntries(book.files.map((f, i) => [f.id, f.saved && (f.status === 'done' || plain(f.saved) === f.saved) ? f.saved : names[i]]));
 }
 
 /** Says where a file is or will be: under `name` in the shared folder, or, without one, in the app's own storage. */

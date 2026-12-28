@@ -19,7 +19,7 @@ import { beginShared, copyToShared, moveShared, noteShared, sharedRoot } from '.
 import {
   activeBook, adopt, backoffMs, beginFile, bookKey, createBook, currentFile, enoughSpace, failFile, fileExt, filesToMove, get, hold,
   isComplete, keepBytes, markForRedownload, mayDownload, nextQueued, pause, placeFile, progressFraction, recordBytes, reconcileAfterRestart,
-  remainingBytes, remove, resume, resumeAt, setBookStatus, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, totalBytes, upsert, verifyFiles, waitsFor, wanted,
+  keptFolder, remainingBytes, remove, resume, resumeAt, setBookStatus, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, totalBytes, upsert, verifyFiles, waitsFor, wanted,
   DISK_MARGIN_BYTES, type DownloadBook, type DownloadFile, type Downloads, type Net, type SharedNote,
 } from './state';
 import { getStreamUrl } from '../debrid';
@@ -290,13 +290,13 @@ async function giveFolder(hash: string): Promise<SharedNote | undefined> {
   const meta = (await loadMeta())[hash];
   const book = get(state, hash);
   if (!book) return undefined;
-  const folder = book.folder ?? sharedFolderName(displayTitle(book.name, meta), displayAuthor(book.name, meta), state,
+  const folder = keptFolder(book) ?? sharedFolderName(displayTitle(book.name, meta), displayAuthor(book.name, meta), state,
     (name) => new Directory(root, name).exists || new File(root, name).exists);
   const note: SharedNote = { folder, names: sharedNames(book) };
   const dir = dirFor(book);
   if (!dir.exists) dir.create({ intermediates: true });
   new File(dir, NOTE_FILE).write(JSON.stringify(note));
-  if (!book.folder) setState(upsert(state, { ...book, folder }));
+  if (book.folder !== folder) setState(upsert(state, { ...book, folder }));
   noteShared();
   return note;
 }

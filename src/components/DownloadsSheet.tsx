@@ -72,7 +72,7 @@ export function DownloadsSheet({ visible, onClose, books, metaOf, onPlay }: {
                 <>
                   <Text style={T.small}>{downloadStatus(rec).text} · {bytes(got)} of {bytes(total)}</Text>
                   <Bar value={progressFraction(rec)} />
-                  {rec.status === 'failed' && rec.error ? <Text style={[T.small, { color: C.danger }]}>{rec.error}</Text> : null}
+                  {rec.status === 'failed' && rec.error ? <Text numberOfLines={3} style={[T.small, { color: C.danger }]}>{rec.error}</Text> : null}
                 </>
               )}
             </View>

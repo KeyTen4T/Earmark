@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   adopt, backoffMs, beginFile, bookKey, chapterSource, createBook, currentFile, enoughSpace, failFile, filesToMove, get, hold,
   isComplete, keepBytes, markForRedownload, MAX_FILE_ATTEMPTS, GAIN_BYTES, mayDownload, nextQueued, pause, placeFile, progressFraction, reconcileAfterRestart,
-  remainingBytes, remove, resume, resumeAt, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, upsert, usedBytes, verifyFiles,
+  keptFolder, remainingBytes, remove, resume, resumeAt, settleFile, settleStoppedFile, sharedFolderName, sharedNames, start, takeIds, upsert, usedBytes, verifyFiles,
   waitsFor, wanted,
   type DownloadBook, type Downloads,
 } from '../src/downloads/state';
@@ -251,6 +251,12 @@ test('downloads: names in the shared folder hold no sign Android refuses in a fi
   const one = (name: string) => sharedNames(createBook({ id: 1, hash: 'h', name: 'B', files: [{ id: 5, name, size: 1 }] }))[5];
   assert.equal(one(file), 'Harry Potter and the Philosopher’s Stone (Opus 5.1ch Encode).opus');
   assert.equal(sharedFolderName('Dune [Unabridged]', '{Frank} Herbert', {}, () => false), '(Frank) Herbert - Dune (Unabridged)');
+  // One that failed on such a name before gets a good one; what is there already keeps its own.
+  const failed = placeFile(createBook({ id: 1, hash: 'h', name: 'B', files: [{ id: 5, name: file, size: 1 }] }), 5, 'Stone [Opus].opus');
+  assert.equal(sharedNames(failed)[5], 'Harry Potter and the Philosopher’s Stone (Opus 5.1ch Encode).opus');
+  assert.equal(sharedNames({ ...failed, files: failed.files.map((f) => ({ ...f, status: 'done' as const })) })[5], 'Stone [Opus].opus');
+  assert.equal(keptFolder({ ...failed, folder: 'Dune [1]' }), undefined);
+  assert.equal(keptFolder({ ...failed, folder: 'Dune (1)' }), 'Dune (1)');
   for (let c = 32; c < 127; c++) {
     const sign = String.fromCharCode(c);
     for (const name of [one(`a${sign}b.mp3`), sharedFolderName(`a${sign}b`, undefined, {}, () => false)]) {
