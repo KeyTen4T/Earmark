@@ -31,7 +31,7 @@ import { torrentToMagnet } from '../scrapers/bencode';
 import { getDownloads, subscribeDownloads, removeDownload } from '../downloads';
 import { epubToSend, sendToKindle } from '../kindle/send';
 import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
-import { isComplete, type DownloadBook, type Downloads } from '../downloads/state';
+import { type DownloadBook, type Downloads } from '../downloads/state';
 import { DownloadControls, downloadStatus } from '../components/DownloadControls';
 import { DownloadsSheet } from '../components/DownloadsSheet';
 import { matchesLibrarySearch } from '../library-search';
@@ -757,7 +757,7 @@ function LibraryScreenView(props: {
               <View>
                 <Cover title={titleOf(hero)} uri={m(hero).cover} size={wide ? 112 : Math.min(160, Math.round((contentWidth - 72) * 0.47))} radius={R.md} style={{ shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 12, elevation: 10 }} />
                 {/* Above the cover's own shadow, which Android would otherwise draw over it. */}
-                <CoverMarks local={hero.local} purchased={isBought(hero)} style={{ elevation: 11 }} />
+                <CoverMarks local={hero.local} purchased={isBought(hero)} download={metrics.get(hero.id)?.download} style={{ elevation: 11 }} />
               </View>
               <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                 <View style={wide ? { paddingRight: 28 } : undefined}>
@@ -1055,7 +1055,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
             <Ionicons name="bookmark" size={12} color={C.accent} />
           </View>
         ) : null}
-        <CoverMarks local={local} purchased={purchased} download={download && !isComplete(download) ? download : undefined} />
+        <CoverMarks local={local} purchased={purchased} download={download} />
       </View>
       {/* A remote gets a button to land on for what is a long press elsewhere. */}
       {isTV && onMenu && onMenu !== onPress ? (
@@ -1259,9 +1259,9 @@ function CoverMarks({ local, purchased, download, style }: { local?: boolean; pu
 function DownloadMark({ rec }: { rec: DownloadBook }) {
   const { text, icon, color } = downloadStatus(rec);
   return (
-    <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+    <View style={{ maxWidth: '100%', backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
       <Ionicons name={icon} size={12} color={color} />
-      <Text style={{ color, fontSize: 11, fontWeight: '700' }}>{text}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color, fontSize: 11, fontWeight: '700' }}>{text}</Text>
     </View>
   );
 }
