@@ -80,6 +80,17 @@ export function paragraphAt(places: Places, xp: string): number | null {
   return null;
 }
 
+/** How far around a place from another copy of the book its paragraph is looked for. */
+const AROUND = 60;
+
+/** As `paragraphAt`, but the nearest paragraph with this check, when the reader gave one. */
+export function paragraphNear(places: Places, xp: string, check?: number): number | null {
+  const at = paragraphAt(places, xp);
+  if (at === null || !check) return at;
+  for (let d = 0; d <= AROUND; d++) for (const i of [at + d, at - d]) if (places.paragraphs[i]?.[1] === check) return i;
+  return at;
+}
+
 /** Up to five paragraphs spread over the book whose text can be told apart. */
 export function probesOf(places: Places): Probe[] {
   const usable = places.paragraphs.filter(([, check]) => check !== 0);

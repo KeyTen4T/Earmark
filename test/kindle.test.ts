@@ -8,7 +8,7 @@ import { parseEpub } from '../src/readalong/epub';
 import { buildWordIndex, type ReadalongRecord } from '../src/readalong/anchors';
 import { checkOf, parseFromReader, parseToReader, withBook, type BookForReader } from '../src/kindle/format';
 import { liveFrom, middle, movedLive, narrowAhead, mustTell, type Ahead, type Live, type Playing } from '../src/kindle/live';
-import { audioAt, firstWord, paragraphAt, paragraphHeard, placeSteps, probesOf } from '../src/kindle/places';
+import { audioAt, firstWord, paragraphAt, paragraphHeard, paragraphNear, placeSteps, probesOf } from '../src/kindle/places';
 
 const page = (body: string) => strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`);
 const epub = zipSync({
@@ -152,4 +152,15 @@ test('how far a clock is off is known better with each answer, and anew once it 
   ask(1_010_000, 60_000);
   assert.ok(Math.abs(middle(range) - 60_000) < 700);
   assert.equal(middle(null), 0);
+});
+
+test('a page from another copy of the book is found by its text', () => {
+  const boats = para('Maria'), check = checkOf(paragraphs[boats]);
+  assert.equal(paragraphNear(places, places.paragraphs[0][0], check), boats);
+  assert.equal(paragraphNear(places, places.paragraphs[boats][0]), boats);
+  assert.equal(paragraphNear(places, places.paragraphs[0][0], 12345), 0, 'not there: where the path says');
+  assert.equal(paragraphNear(places, '/body/DocFragment[9]/body/p', check), null);
+  const wrote = (check: unknown) => parseFromReader(JSON.stringify({ v: 1, books: { ab: { xp: '/x', epub: 's', at: 5, check } } }), 100).ab;
+  assert.equal(wrote(7).check, 7);
+  for (const bad of ['7', 0, null, undefined]) assert.ok(!('check' in wrote(bad)));
 });

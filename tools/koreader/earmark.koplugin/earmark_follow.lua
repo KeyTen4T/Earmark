@@ -187,20 +187,12 @@ function Follow:show()
     end
 end
 
---- Where a line is in this file, or nil when the text there is not the same.
-function Follow:place(line)
-    local xp = line and core.shifted(line[2], self.plugin.state.shift or 0)
-    local text = xp and self.plugin:text(xp)
-    if not text or (line[3] ~= 0 and core.check(text) ~= line[3]) then return nil end
-    return xp
-end
-
 function Follow:find(n)
     local live = self.live
-    local from = self:place(live.lines[n])
-    local after = live.lines[n + 1] and live.lines[n + 1][2] or live.to
-    local to = after and core.shifted(after, self.plugin.state.shift or 0)
-    if to and not self.plugin:text(to) then to = nil end
+    local line, after = live.lines[n], live.lines[n + 1]
+    local from = self.plugin:locate(line[2], line[3])
+    local to
+    if from and after then to = self.plugin:locate(after[2], after[3]) elseif from and live.to then to = self.plugin:locate(live.to) end
     self:mark(from and { from = from, to = to } or nil)
 end
 

@@ -9,7 +9,7 @@ import { displayAuthor, displayTitle } from '../book-name';
 import { inSlices } from '../slices';
 import type { ReadalongRecord } from '../readalong/anchors';
 import { FROM_READER, TO_READER, parseFromReader, parseToReader, withBook, type ReaderSpot, type ToReader } from './format';
-import { audioAt, paragraphAt, paragraphHeard, placeSteps, probesOf, type Places } from './places';
+import { audioAt, paragraphHeard, paragraphNear, placeSteps, probesOf, type Places } from './places';
 
 export type ReaderFiles = { gist: string; to: ToReader; from: Record<string, ReaderSpot> };
 
@@ -68,7 +68,7 @@ export async function applyReader(doc: SyncDoc, files: ReaderFiles | null, books
     // A finished book stays finished: leafing through it afterwards is not listening.
     if (!record || !book || record.epub.paragraphsSha1 !== spot.epub || was?.finished || (was && was.updated >= spot.at)) continue;
     const text = await within(TURN_MS, loadText(hash, record));
-    const para = text && paragraphAt(text.places, spot.xp);
+    const para = text && paragraphNear(text.places, spot.xp, spot.check);
     const audio = text && para !== null ? audioAt(record, text.wordToPara, para) : null;
     const chapters = chapterList(book);
     const chapterIndex = audio ? chapters.findIndex((c) => c.id === audio.fileId) : -1;

@@ -23,8 +23,11 @@ in the private `KeyTen4T/Earmark-private`.
   - Pages turned while following are not reading. After a pause, `seen` is put 10 s later, so reading on isn't answered with "which place?".
   - Also fixed: KOReader saves a book's settings after `CloseDocument`, when the plugin had dropped its state, so pages read before the first successful sync were forgotten.
   - Checked: unit tests, the plugin's tests on the Kindle's own LuaJIT, the app's side in headless Chrome, and on the Kindle the real request (0.5 s) and the areas of paragraphs in a real book. Then by the user on their Pixel 7 and Kindle: "it's in step", after the clock fix. Not tried: the phone locked for long, the desktop app.
-- **The EPUB must be the very file** (28 Dec, first use on the user's Kindle): another copy of the same edition had all five probe texts, 2 paragraphs further on (7 elsewhere), and was refused.
-  To do, wanted by the user: an easier way to get the matching EPUB onto the Kindle, or matching that allows for this.
+- **Not released yet: another copy of the same edition on the Kindle** (28 Dec, same branch). On the user's Kindle the very same text was refused: its paragraphs were numbered 2 further on, 7 elsewhere.
+  - The plugin tries the exact paths first, then looks for each probe up to 30 paragraphs around (`core.match_near`), at least 4 of 5 found; `state.off` remembers how far on the last one was, `Earmark:locate` starts there.
+  - The page sent back names its text's `check`; the app takes the nearest paragraph with it (`paragraphNear`). Versions without that land a few paragraphs off, as the numbers are corrected by `off` too.
+  - An EPUB compared and refused is remembered (`not_these`) until "Sync this book now". Copies with another structure (converted by calibre, say) are still refused.
+  - Tried in KOReader's engine on the Kindle with that file (recognised, the place found by its text) and the American edition (refused; 3 of 5 probes are in it); 16 ms.
 - **Not released yet: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
   In a wide window the caret that closes the player stands exactly where the bar's caret opened it (`PLAYER_CARET_SPOT` in `Chrome.tsx`, used by both), and the page keeps that strip free.
   It comes first on the page, so the keyboard still starts on it. `Tap` puts a position on its inner view only, so the button sits in a positioned box.

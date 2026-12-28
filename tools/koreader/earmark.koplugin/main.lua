@@ -136,16 +136,63 @@ function Earmark:fetch(token)
     return files
 end
 
---- Finds which of Earmark's books this file is, by its text.
-function Earmark:link(books)
+--- Finds which of Earmark's books this file is, by its text. Another copy of the same edition will do, but takes longer to compare, so one
+-- that isn't it is remembered; again: compare those too.
+function Earmark:link(books, again)
+    local state = self.state
+    local function text(xp) return self:text(xp) end
     for key, book in pairs(books) do
-        local by = core.match(book.probes, function(xp) return self:text(xp) end)
+        local by = core.match(book.probes, text)
         if by then
-            self.state.key, self.state.epub, self.state.shift = key, book.epub, by
+            state.key, state.epub, state.shift, state.off = key, book.epub, by, nil
             return true
         end
     end
+    state.not_these = state.not_these or {}
+    for key, book in pairs(books) do
+        if type(book.epub) == "string" and (again or not state.not_these[book.epub]) then
+            local by, off = core.match_near(book.probes, text)
+            if by then
+                state.key, state.epub, state.shift, state.off = key, book.epub, by, off
+                return true
+            end
+            state.not_these[book.epub] = true
+            self:save()
+        end
+    end
     return false
+end
+
+--- Where one of Earmark's paragraphs is in this file, or nil when its text isn't there.
+function Earmark:locate(xp, check)
+    local state = self.state
+    xp = core.shifted(xp, state.shift or 0)
+    if not xp then return nil end
+    if state.off then -- a copy with other numbers
+        local there, off = core.near(xp, check or 0, function(p) return self:text(p) end, state.off)
+        if there then state.off = off; return there end
+        if check and check ~= 0 then return nil end
+        xp = core.moved(xp, state.off) -- too short to tell: as far on as the one before it
+    end
+    local text = xp and self:text(xp)
+    if not text or (check and check ~= 0 and core.check(text) ~= check) then return nil end
+    return xp
+end
+
+--- This page as Earmark numbers it. In a copy with other numbers the paragraph's check goes along, for Earmark to find it by.
+function Earmark:spot(here)
+    local state = self.state
+    if not state.off then return core.shifted(here, -(state.shift or 0)) end
+    local para = core.paragraph(here)
+    local check, back = 0, para
+    for by = 0, -10, -1 do -- one too short to tell goes by the one before it
+        back = core.moved(para, by)
+        check = back and core.check(self:text(back)) or 0
+        if check ~= 0 or not back then break end
+    end
+    if check ~= 0 then para = back end
+    local xp = core.shifted(core.moved(para, -state.off) or para, -(state.shift or 0))
+    return xp, check ~= 0 and check or nil
 end
 
 --- why: "open", "leave" (nothing may be asked, and it must be quick) or "menu" (says what happened).
@@ -181,7 +228,7 @@ function Earmark:exchange(token, why)
     local book = state.key and files.to[state.key]
     -- Not linked yet, or its read-along was made again from another EPUB.
     if not book or book.epub ~= state.epub then
-        if not self:link(files.to) then
+        if not self:link(files.to, by_hand) then
             if by_hand then say(_("This isn’t a book you are listening to in Earmark, or not the same EPUB. Listen to it for a moment, pause, and try again.")) end
             return
         end
@@ -215,9 +262,8 @@ end
 
 function Earmark:jump(book)
     local state = self.state
-    local xp = core.shifted(book.xp, state.shift or 0)
-    local text = xp and self:text(xp)
-    if not text or (book.check ~= 0 and core.check(text) ~= book.check) then
+    local xp = self:locate(book.xp, book.check)
+    if not xp then
         say(_("Earmark’s place wasn’t found in this file."))
         return
     end
@@ -234,9 +280,9 @@ function Earmark:send(token, files, read_at, tell)
     local state = self.state
     local here = self:here()
     local at = ((read_at or os.time()) + files.offset) * 1000
-    local xp = core.shifted(here, -(state.shift or 0))
+    local xp, check = self:spot(here)
     if not xp then return end
-    files.from[state.key] = { xp = xp, epub = state.epub, at = at }
+    files.from[state.key] = { xp = xp, epub = state.epub, at = at, check = check }
     local ok, err = gist.write(request, token, files.id, files.from)
     if ok then
         state.sent, state.place, state.read_at = at, here, nil

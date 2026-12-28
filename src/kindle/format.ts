@@ -22,7 +22,8 @@ export type BookForReader = {
   at: number;
 };
 export type ToReader = { v: 1; books: Record<string, BookForReader> };
-export type ReaderSpot = { xp: string; at: number; epub: string };
+/** `check` comes from a copy of the book whose paragraphs are numbered differently: `xp` is then only near the place. */
+export type ReaderSpot = { xp: string; at: number; epub: string; check?: number };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const parse = (text: string | undefined): Record<string, unknown> => {
@@ -58,7 +59,7 @@ export function parseFromReader(text: string | undefined, now: number): Record<s
   const out: Record<string, ReaderSpot> = {};
   for (const [key, b] of Object.entries(parse(text))) {
     if (!isObj(b) || typeof b.xp !== 'string' || typeof b.epub !== 'string' || typeof b.at !== 'number' || !(b.at > 0) || b.at > now + 5 * 60_000) continue;
-    out[key.toLowerCase()] = { xp: b.xp, epub: b.epub, at: b.at };
+    out[key.toLowerCase()] = { xp: b.xp, epub: b.epub, at: b.at, ...(typeof b.check === 'number' && b.check > 0 ? { check: b.check } : {}) };
   }
   return out;
 }

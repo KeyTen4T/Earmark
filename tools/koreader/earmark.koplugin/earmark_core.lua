@@ -56,6 +56,58 @@ function core.http_time(date)
     return days * 86400 + tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(s)
 end
 
+--- The path with the number of its last element moved: another copy of the same book may have some empty paragraphs more.
+function core.moved(xp, by)
+    if by == 0 then return xp end
+    local head, n = xp:match("^(.*)%[(%d+)%]$")
+    if not head or head:match("DocFragment$") then
+        if xp:match("DocFragment[^/]*$") or xp:match("/body$") then return nil end
+        head, n = xp:gsub("%[%d+%]$", ""), 1 -- a lone one has no number
+    end
+    n = tonumber(n) + by
+    return n >= 1 and ("%s[%d]"):format(head, n) or nil
+end
+
+local REACH = 30
+--- The nearest paragraph with this check around a path, and how many further on it is; looked for first where the last one was
+-- (off). Nil when there is none, or when the text is too short to tell.
+function core.near(xp, check, text, off)
+    if check == 0 then return nil end
+    off = off or 0
+    for d = 0, REACH do
+        for _, by in ipairs(d == 0 and { off } or { off + d, off - d }) do
+            local there = core.moved(xp, by)
+            if there and core.check(text(there)) == check then return there, by end
+        end
+    end
+    return nil
+end
+
+--- As core.match, for another copy of the same edition, with its paragraphs numbered differently: how far the files are, and the paragraphs.
+function core.match_near(probes, text)
+    if type(probes) ~= "table" or #probes < 4 then return nil end
+    for _, by in ipairs({ 0, 1, -1, 2, -2, 3, -3 }) do
+        local missed, off = 0, nil
+        for _, probe in ipairs(probes) do
+            local xp = core.shifted(probe[1], by)
+            local there, o
+            if xp then there, o = core.near(xp, probe[2], text, off) end
+            if there then off = o else missed = missed + 1 end
+            if missed > 1 then break end -- another edition has some of the same paragraphs, never nearly all
+        end
+        if missed <= 1 then return by, off end
+    end
+    return nil
+end
+
+local INLINE = { a = true, abbr = true, b = true, big = true, cite = true, code = true, em = true, font = true, i = true, q = true, s = true, small = true, span = true, strong = true, sub = true, sup = true, u = true }
+--- The paragraph a place is in.
+function core.paragraph(xp)
+    xp = xp:gsub("/text%(%).*$", ""):gsub("%.%d+$", "")
+    while INLINE[xp:match("/([%a]+)[%[%]%d]*$") or ""] do xp = xp:gsub("/[^/]*$", "") end
+    return xp
+end
+
 --- How far GitHub's clock is ahead of this one, as a range: { least, most } in seconds. A Date header has whole seconds only, so
 -- each answer narrows it. One that doesn't fit means that this clock was set, and starts it again. sent, got: this clock's, around the question.
 function core.clock(range, date, sent, got)

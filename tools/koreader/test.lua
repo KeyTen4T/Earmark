@@ -378,5 +378,61 @@ test("switched off, nothing is asked", function()
     clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); b.plugin:toggleFollow(); pass(5); local n = #calls
     pass(100); assert(#calls == n and not b.lit()); b.plugin:toggleFollow(); pass(5); assert(#calls > n)
 end)
+-- ---- Another copy of the same edition ----
+--- The same text with empty paragraphs put in: `more` of them at the start of each file, and one after the twelfth.
+local function other_copy(more, f)
+    local real = text
+    text = {}
+    for xp, t in pairs(real) do
+        local head, p = xp:match("^(.*)%[(%d+)%]$")
+        p = tonumber(p)
+        text[("%s[%d]"):format(head, p + more + (p > 12 and 1 or 0))] = t
+    end
+    for file = 2, 6 do for p = 1, 21 + more do local xp = P(file, p); text[xp] = text[xp] or " " end end
+    local ok, err = pcall(f, real)
+    text = real
+    if not ok then error(err, 0) end
+end
+test("moves a path to a neighbour", function()
+    assert(core.moved("/body/DocFragment[2]/body/p[5]", 2) == "/body/DocFragment[2]/body/p[7]" and core.moved("/body/DocFragment[2]/body/p[2]", -2) == nil)
+    assert(core.moved("/body/DocFragment[2]/body/div/p", 1) == "/body/DocFragment[2]/body/div/p[2]" and core.moved("/body/DocFragment[2]/body", 1) == nil and core.moved("/body/DocFragment[2]", 1) == nil)
+    assert(core.paragraph("/body/DocFragment[2]/body/p[5]/em[2]/text()[1].4") == "/body/DocFragment[2]/body/p[5]" and core.paragraph("/body/DocFragment[2]/body/p[5].0") == "/body/DocFragment[2]/body/p[5]")
+end)
+test("another copy of the book, numbered differently, is recognised and jumped in", function()
+    settings.earmark_follow = nil; clock = 0; UI.scheduleIn = function(_, _, f) scheduled[#scheduled + 1] = f end
+    kept = {}; files["earmark-from-reader.json"] = nil; told(2, 5, 1000); local first = files["earmark-to-reader.json"]
+    told(2, 15, 2000); local second = files["earmark-to-reader.json"]
+    other_copy(2, function()
+        files["earmark-to-reader.json"] = first; local b = open(P(1, 1)); assert(b.place() == P(3, 7), b.place())
+        files["earmark-to-reader.json"] = second; b.plugin:sync("open"); assert(b.place() == P(3, 18), b.place())
+    end)
+end)
+test("and the page read there goes back with its text's number", function()
+    kept = {}; files["earmark-from-reader.json"] = nil; told(2, 5, 1000)
+    other_copy(2, function(real)
+        local b = open(P(1, 1)); b.turn(P(4, 17)); b.plugin:onCloseDocument() -- paragraph 14 of the original
+        assert(sent().check == core.check(real[P(4, 14)]) and sent().xp:match("^/body/DocFragment%[3%]/body/p%[1[45]%]$"), sent().xp)
+        b = open(P(4, 17)); b.turn(P(4, 15)); b.plugin:onCloseDocument() -- an empty one: the one before it
+        assert(sent().check == core.check(real[P(4, 12)]))
+    end)
+end)
+test("an exact copy sends no number", function()
+    kept = {}; files["earmark-from-reader.json"] = nil; told(2, 5, 1000)
+    local b = open(P(1, 1)); b.turn(P(4, 3)); b.plugin:onCloseDocument(); assert(sent() and sent().check == nil)
+end)
+test("another edition is still refused, and compared only once unless asked", function()
+    kept = {}; files["earmark-from-reader.json"] = nil; told(2, 5, 1000)
+    other_copy(2, function()
+        for f = 2, 3 do for p = 1, 23 do if text[P(f, p)] ~= " " then text[P(f, p)] = "American words in file " .. f .. " paragraph " .. p end end end
+        local b = open(P(1, 1)); assert(b.stack() == 0 and kept.earmark.not_these.e1)
+        local n, real = 0, b.plugin.text
+        b.plugin.text = function(self, xp) n = n + 1; return real(self, xp) end
+        b.plugin:sync("open"); assert(n < 60, n); b.plugin:sync("menu"); assert(n > 60 and last().kind == "say")
+    end)
+end)
+test("follows along in another copy", function()
+    clock = 1; playing(2, 8, 5)
+    other_copy(2, function() local b = follow(P(2, 1)); pass(4); assert(b.lit() == P(3, 10)); pass(30); assert(b.lit() == P(3, 13)) end)
+end)
 os.remove(token_file)
 print(("%d plugin tests passed"):format(count))

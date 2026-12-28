@@ -8,7 +8,7 @@ It has been tried in KOReader 2026.07.1 on a Linux computer, with real books and
 
 - A jailbroken Kindle (or another e-reader) with [KOReader](https://koreader.rocks). Kindle's own reader can't do this.
 - **Sync** connected in Earmark (Settings → Sync).
-- A finished **read-along** for the book, and **the same EPUB** it was made from on the Kindle, without DRM. It is the one in your debrid account. Another edition is recognised as different and left alone.
+- A finished **read-along** for the book, and an EPUB of **the same edition** on the Kindle, without DRM. The one it was made from, in your debrid account, always fits. Another copy of that edition does too when only the numbering of its paragraphs differs a little. Another edition, such as the American one for a British audiobook, is recognised as different and left alone.
 
 ## Set up
 
