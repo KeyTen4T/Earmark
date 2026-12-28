@@ -22,6 +22,13 @@ export const TAB_BAR_HEIGHT = 62;
 // The desktop bar is a roomy two-row block; on a 540-unit TV screen it would take a fifth of the
 // height, so there it is a single slim row (see PlayerBar).
 export const PLAYER_BAR_HEIGHT = isTV ? 64 : 104;
+const BAR_PADDING = isTV ? 12 : 18;
+/** The caret that opens the player from the bar. In a desktop window the one that closes it stands in the very same spot. */
+export const PLAYER_CARET = 20;
+const CARET_BOX = PLAYER_CARET + 20; // IconButton's box
+export const PLAYER_CARET_SPOT = { position: 'absolute', right: BAR_PADDING, bottom: (PLAYER_BAR_HEIGHT - 1 - CARET_BOX) / 2 } as const; // 1: the bar's top border
+/** What the page beside it keeps free on the right, so the caret never covers anything. */
+export const PLAYER_CARET_ROOM = BAR_PADDING + CARET_BOX;
 
 export function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   const insets = useSafeAreaInsets();
@@ -193,7 +200,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
   );
   return (
     <FadeIn y={30}>
-      <View style={{ height: PLAYER_BAR_HEIGHT, backgroundColor: C.elevated, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: small ? 12 : 18, gap: small ? 12 : 20 }}>
+      <View style={{ height: PLAYER_BAR_HEIGHT, backgroundColor: C.elevated, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: BAR_PADDING, gap: small ? 12 : 20 }}>
         <CoverBackdrop uri={p.meta.cover} top={0.74} bottom={0.82} />
         <Tap onPress={() => onOpen()} scaleTo={0.98} style={{ width: small ? 220 : 280, flexDirection: 'row', alignItems: 'center', gap: small ? 8 : 12 }}>
           <Cover title={p.displayTitle} uri={p.meta.cover} size={cover} radius={small ? 8 : 10} />
@@ -226,7 +233,7 @@ export function PlayerBar({ onOpen }: { onOpen: (sheet?: PlayerBarSheet) => void
           </Tap>
           <IconButton label="Sleep timer" name="moon-outline" size={18} color={p.sleep ? C.accent : C.sub} bg={p.sleep ? accentWash(0.15) : undefined} onPress={() => onOpen('sleep')} />
           <IconButton label="Chapters" name="list" size={18} color={C.sub} onPress={() => onOpen('chapters')} />
-          <IconButton label="Open player" name="chevron-up" size={20} onPress={() => onOpen()} />
+          <IconButton label="Open player" name="chevron-up" size={PLAYER_CARET} onPress={() => onOpen()} />
         </View>
       </View>
     </FadeIn>

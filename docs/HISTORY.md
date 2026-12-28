@@ -11,6 +11,11 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released yet: one spot for the player's carets, and the player stays beside the text** (27 Dec, branch `desktop-player-consistency`), asked for by the user, for the desktop only.
+  In a wide window the caret that closes the player stands exactly where the bar's caret opened it (`PLAYER_CARET_SPOT` in `Chrome.tsx`, used by both), and the page keeps that strip free.
+  It comes first on the page, so the keyboard still starts on it. `Tap` puts a position on its inner view only, so the button sits in a positioned box.
+  While reading along, a wide window no longer hides the player after 6 s; the phone layout (also a desktop window under 900 wide) still does. The TV is unchanged.
+  Looked for the same mismatch elsewhere: no other page is opened by one caret and closed by another. Checked in headless Chrome (a new check in `tools/screens/run.mjs`), not in Electron.
 - **Current release: 1.3.60** (27 Dec): the entry below.
 - **1.3.60: the downloads set** (27 Dec), four things the user asked for, tried by them in test builds on their Pixel 7 ("it works").
   - A download resumes where it stopped and goes on with Earmark closed, with a progress notification. The download loop stays in JavaScript, as it knows all the debrid services; Android 14 and

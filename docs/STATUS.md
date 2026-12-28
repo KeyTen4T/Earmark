@@ -47,6 +47,7 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 
 Take a line off once the user or a real device has shown it to work.
 
+- Not released (branch `desktop-player-consistency`): the player's carets in one spot and the player staying beside the read-along text, in the real desktop app (tried in headless Chrome).
 - 1.3.60: its parts one by one on a real phone (the user tried test builds with their own account: "it works", without saying which parts), another service than TorBox, Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
   at the times Android picks itself (on the emulator it was made to run). Tried on an emulated Android 15 phone with a made-up TorBox.
 - 1.3.59: closing by a pull run by Android itself, on a phone (the user tried the pull up to the build before: "works great"), a pull while reading along on any device,

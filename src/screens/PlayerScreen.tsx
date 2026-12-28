@@ -61,7 +61,7 @@ import { useEscape } from '../escape';
 import { playerPanes } from '../player/panes';
 import { CHAPTER_FADE_SECONDS, FADE_SECONDS } from '../bedtime';
 import { CarMode } from './CarMode';
-import { appPage, MINI_COVER, miniCover, type PlayerBarSheet } from '../components/Chrome';
+import { appPage, MINI_COVER, miniCover, PLAYER_CARET, PLAYER_CARET_ROOM, PLAYER_CARET_SPOT, type PlayerBarSheet } from '../components/Chrome';
 import { PULL_SHARE, closesPlayer, flight, isPullDown, spotAt, type Spot } from '../player/dismiss';
 import { PullPage } from '../components/PullPage';
 
@@ -590,7 +590,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // Immersive reading is eligible only in the full player, with the text showing and no sheet open.
   // Car mode is a separate full-screen layer, so the fade is suspended while it is up. Not on a TV:
   // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
-  // neither, so the controls would be gone for good.
+  // neither, so the controls would be gone for good. Nor in a wide window, which has room for the player beside the text.
   const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
   // On Android the page moves by itself, so nothing that keeps JavaScript busy can hold it up.
   const PageMover = (pulls && PullPage ? PullPage : React.Fragment) as React.ComponentType<any>;
@@ -604,7 +604,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
     ],
   }).current;
-  const chromeActive = visible && (reading || showingText) && sheet === null && !carMode && !isTV;
+  const chromeActive = visible && (reading || showingText) && sheet === null && !carMode && !wide;
   const { hidden: chromeHidden, collapsed: chromeCollapsed, opacity: chromeOpacity, poke: chromePoke, revealedAt } = useIdleChrome(chromeActive);
   const chromeFade = useRef(Animated.multiply(chromeOpacity, pull.fade)).current;
 
@@ -689,9 +689,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   // the chapter list lives in the right pane, not a sheet.
   const menuButton = <IconButton label="More for this book" name="ellipsis-horizontal" onPress={() => setSheet('menu')} size={22} />;
   const closePage = pulls ? pull.close : onClose;
+  // In a desktop window the caret that closes the player stands where the bar's caret opened it, not in the header.
+  const closeInCorner = wide && !isTV;
   const headerRow = (desktop: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <IconButton label="Close player" name="chevron-down" onPress={pull.unlessPulled(closePage)} size={26} />
+      {closeInCorner ? <View style={{ width: 42, height: 46 }} /> // as wide as the menu button, so the title stays in the middle
+        : <IconButton label="Close player" name="chevron-down" onPress={pull.unlessPulled(closePage)} size={26} />}
       <View style={{ alignItems: 'center', flex: 1 }}>
         <Text style={[T.label, { color: tint(0.65) }]}>Now playing</Text>
         <SlideText value={`${p.fileName ? `${p.fileName} · ` : ''}Chapter ${p.chapterIndex + 1} of ${p.chapterCount}`}
@@ -869,12 +872,11 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   );
 
   // Two panes: the controls on the left, the chapter list or the read-along text on the right. Each
-  // pane scrolls on its own; the divider uses the theme's border colour. While the text is showing,
-  // the left pane (and its divider) and the right pane's heading are the chrome: they fade out and
-  // collapse, leaving the text column centred at its existing max width.
+  // pane scrolls on its own; the divider uses the theme's border colour. Both stay while the text is
+  // showing: only the single column hides its controls while reading.
   const splitBody = (
     <View style={{ flex: 1, flexDirection: 'row' }}>
-      <Animated.View style={{ width: paneWidth, borderRightWidth: 1, borderRightColor: C.line, opacity: chromeOpacity, display: chromeCollapsed ? 'none' : 'flex' }}>
+      <View style={{ width: paneWidth, borderRightWidth: 1, borderRightColor: C.line }}>
         <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
           {headerRow(true)}
           <View style={{ alignItems: 'center', marginTop: shortPane ? 2 : 8, marginBottom: shortPane ? 8 : 18 }}>
@@ -890,17 +892,15 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             {controls(true, shortPane, shortPane)}
           </View>
         </ScrollView>
-      </Animated.View>
+      </View>
 
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, paddingRight: closeInCorner ? PLAYER_CARET_ROOM - 16 : 0 }}>
         <View style={{ flex: 1, width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 24 }}>
           {/* The heading row is the height of the left pane's header (IconButton box: 26 + 20) so the
               two panes' titles sit on the same line. Its 20px inset lines it up with the list rows. */}
-          <Animated.View style={{ opacity: chromeOpacity, display: chromeCollapsed ? 'none' : 'flex' }}>
-            <View style={{ height: 46, justifyContent: 'center', paddingHorizontal: 20 }}>
-              <Text numberOfLines={1} style={T.h2}>{paneTitle}</Text>
-            </View>
-          </Animated.View>
+          <View style={{ height: 46, justifyContent: 'center', paddingHorizontal: 20 }}>
+            <Text numberOfLines={1} style={T.h2}>{paneTitle}</Text>
+          </View>
           <View style={{ flex: 1, marginTop: 10, paddingHorizontal: showingText ? 20 : 0 }}>
             {showingText ? readalongView() : (
               <ChapterList onPick={(i) => p.pickChapter(i)} onFile={(i) => p.goChapter(i)} scrollToken={chaptersSignal} style={{ flex: 1 }} />
@@ -930,6 +930,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         <CoverBackdrop uri={p.meta.cover ?? hcLink?.image} top={reading || showingText ? 0.86 : twoPane ? 0.54 : 0.44} bottom={reading || showingText ? 0.92 : twoPane ? 0.8 : 0.76}
           fallback={<LinearGradient colors={[c1 + (isDarkTheme() ? 'AA' : '40'), C.bg]} locations={[0, 0.7]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: height * 0.75 }} />} />
         </Animated.View>
+        {/* First on the page, so the keyboard lands on it as it did in the header; zIndex keeps it above what follows. */}
+        {closeInCorner ? <View style={[PLAYER_CARET_SPOT, { zIndex: 1 }]}><IconButton label="Close player" name="chevron-down" onPress={closePage} size={PLAYER_CARET} /></View> : null}
         {/* SafeAreaView measures the insets itself: inside an Android Modal the app-level insets can be
             wrong, which pushed the bottom row behind the navigation bar. */}
         {/* A page that can be pulled down is never in one, only in a plain View with a fixed gap for the status bar. On

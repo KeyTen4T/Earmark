@@ -147,6 +147,32 @@ const checks = {
     await wait(700);
     no(!(await isOpen()), 'the arrow did not close it');
   },
+  'a window opens and closes the player in one spot, and keeps it beside the text': async (p) => {
+    await p.go('');
+    if (await p.run('innerWidth') < 900) return; // the desktop layout
+    const spot = (label) => p.run(`(()=>{const r=document.querySelector('[aria-label="${label}"]').getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]})()`);
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Close player$/);
+    await wait(900); // it rises into place
+    const down = await spot('Close player');
+    const onTop = await p.run(`!!document.elementFromPoint(${down})?.closest('[aria-label="Close player"]')`);
+    no(onTop, 'something covers the button that closes the player');
+    no((await p.run(`document.activeElement?.getAttribute('aria-label')`)) === 'Close player', 'the keyboard does not start on Close player');
+    await p.tap(/^Close player$/);
+    for (const end = Date.now() + 5000; (await p.names()).includes('Close player') && Date.now() < end;) await wait(100);
+    no(!(await p.names()).includes('Close player'), 'the player stayed open');
+    await p.picture('player-bar');
+    const up = await spot('Open player');
+    no(Math.hypot(up[0] - down[0], up[1] - down[1]) < 1.5, `it opens at ${up} and closes at ${down}`);
+    await p.tap(/^Open player$/);
+    await p.tap(/^Read along$/);
+    await wait(8000); // longer than the 6 s after which a phone hides its controls
+    no((await p.names()).includes('Pause') && (await p.names()).includes('Close player'), 'the player hid while reading along');
+    await p.picture('player-beside-text');
+    await p.size(900, 640);
+    await wait(500);
+    await p.picture('player-beside-text-small');
+  },
   'a panel made only while open slides away': async (p) => {
     await p.go('');
     await p.tap(/^The Test Book, Jane Tester/);
