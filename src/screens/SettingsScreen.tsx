@@ -36,7 +36,7 @@ import { getDownloads, subscribeDownloads, totalBytesUsed, removeAllDownloads, t
 import { formatBytes } from '../scrapers/template';
 import type { Downloads } from '../downloads/state';
 import { toggleNarrator } from '../narrators';
-import { isTV } from '../layout';
+import { isTV, useLayout } from '../layout';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
@@ -423,6 +423,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           </View>
         </Section>
 
+        <Section title="Look">
+          <ThemePicker />
+        </Section>
+
         {Platform.OS !== 'web' && (
           <Section title="Downloads">
             <View style={{ padding: 14, gap: 12 }}>
@@ -434,15 +438,6 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               {Object.keys(downloads).length > 0 && (
                 <Button kind="ghost" icon="cloud-download-outline" label="Show downloaded books" onPress={() => setDownloadListOpen(true)} />
               )}
-              {usesSharedFolder() && (
-                <View style={{ gap: 4 }}>
-                  <Text style={T.small}>New downloads go to Android/media/app.earmark.audiobooks, which a file manager, a computer or another player can open too.</Text>
-                  <Text style={[T.small, { color: C.danger }]}>Uninstalling Earmark deletes that folder and every book in it. Moving, renaming or deleting files there breaks the book in Earmark until you download it again.</Text>
-                </View>
-              )}
-              {moving ? <Text style={T.body}>{moving}</Text> : movable && (
-                <Button kind="ghost" icon="folder-open-outline" label={`Move older downloads there · ${formatBytes(movable.bytes)}`} onPress={() => void moveBooks()} />
-              )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={T.body}>Download on Wi-Fi only</Text>
@@ -452,15 +447,20 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
                   trackColor={{ false: C.line, true: C.accent }} thumbColor={C.thumb}
                   {...({ activeThumbColor: C.thumb, activeTrackColor: C.accent } as any)} />
               </View>
+              {usesSharedFolder() && (
+                <View style={{ gap: 4 }}>
+                  <Text style={T.small}>New downloads go to Android/media/app.earmark.audiobooks, which a file manager, a computer or another player can open too.</Text>
+                  <Text style={[T.small, { color: C.danger }]}>Uninstalling Earmark deletes that folder and every book in it. Moving, renaming or deleting files there breaks the book in Earmark until you download it again.</Text>
+                </View>
+              )}
+              {moving ? <Text style={T.body}>{moving}</Text> : movable && (
+                <Button kind="ghost" icon="folder-open-outline" label={`Move older downloads there · ${formatBytes(movable.bytes)}`} onPress={() => void moveBooks()} />
+              )}
               <Button kind="danger" icon="trash-outline" label="Remove all downloads"
                 disabled={Object.keys(downloads).length === 0} onPress={removeAll} />
             </View>
           </Section>
         )}
-
-        <Section title="Look">
-          <ThemePicker />
-        </Section>
 
         <Section title="Listening">
           <Row onPress={() => setStatsOpen(true)}
@@ -476,17 +476,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
         </Section>
 
         <Section title="Connections" onTop={onTop('Connections')}>
-          <Row onPress={() => setAiOpen(true)}
-            left={<Badge icon="sparkles" color="#2BB673" />}
-            title="AI features"
-            sub={aiProvider ? `On, with ${providerName(aiProvider)}` : 'Recaps, answers and quizzes, with a free key of your own'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row onPress={() => setHcOpen(true)}
-            left={<Badge icon="bookmarks" color={C.hc} />}
-            title="Hardcover"
-            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
-            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
-          <Row last onPress={() => setSyncOpen(true)}
+          {hasAccount() ? null : (
+            <Row onPress={onConnect} left={<Badge icon="cloud-outline" color={C.accent} />} title="Connect a debrid service" sub="Optional: stream books from your own account" right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          )}
+          <Row onPress={() => setSyncOpen(true)}
             left={<Badge icon="sync-outline" color="#3D7BFF" />}
             title="Sync between devices"
             sub={!syncStatus.connected ? syncStatus.error || 'Sync progress across your devices'
@@ -494,6 +487,17 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               : syncStatus.error ? syncStatus.error
               : syncStatus.lastSyncAt ? `Synced ${relativeTime(syncStatus.lastSyncAt)}` : 'Connected'}
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row onPress={() => setHcOpen(true)}
+            left={<Badge icon="bookmarks" color={C.hc} />}
+            title="Hardcover"
+            sub={hcUser ? `Connected as @${hcUser.username}` : 'Sync progress and finished books'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          <Row last={!hasAccount()} onPress={() => setAiOpen(true)}
+            left={<Badge icon="sparkles" color="#2BB673" />}
+            title="AI features"
+            sub={aiProvider ? `On, with ${providerName(aiProvider)}` : 'Recaps, answers and quizzes, with a free key of your own'}
+            right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
+          {hasAccount() ? <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" /> : null}
         </Section>
 
         <Section title="Backup">
@@ -532,10 +536,10 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             </>
           )}
         </Section>
-        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
+        {!isTV && <Text style={[T.small, { marginTop: -12, marginBottom: 22 }]}>Keys and tokens are never included in a backup or setup file.</Text>}
 
         <Section title="App">
-          <Row onPress={checkUpdates}
+          <Row last={installState.phase === 'idle'} onPress={checkUpdates}
             left={<Badge icon="cloud-download-outline" color={C.accent} />}
             title="Check for updates"
             sub={checking ? 'Checking…' : known ? `${known.version} available` : `Earmark ${app.expo.version}`}
@@ -550,15 +554,13 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
               }}
               onOpenPage={() => { if (known) void Linking.openURL(known.pageUrl); }} />
           )}
-          {hasAccount() ? <Row last onPress={signOut} left={<Badge icon="log-out-outline" color={C.danger} />} title={`Sign out of ${debridName()}`} sub="Removes your API key from this device" />
-            : <Row last onPress={onConnect} left={<Badge icon="cloud-outline" color={C.accent} />} title="Connect a debrid service" sub="Optional: stream books from your own account" right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />}
         </Section>
 
         <Section title="Advanced">
           <Row last onPress={() => setAdvanced((v) => !v)}
             left={<Badge icon="construct-outline" color={C.sub} />}
             title={advanced ? 'Hide advanced settings' : 'Show advanced settings'}
-            sub="Sources, read-along and importing from elsewhere"
+            sub="Sources, EPUB servers, read-along, Kindle, importing and sharing"
             right={<Ionicons name={advanced ? 'chevron-up' : 'chevron-down'} size={18} color={C.faint} />} />
         </Section>
         {advanced ? (<>
@@ -579,7 +581,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
         </Section>
         <Text style={[T.small, { marginTop: -12, marginBottom: 12 }]}>Tap a source to edit it and test searches.</Text>
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-          {!isTV && <Button label="Import file" icon="document-attach-outline" onPress={importFile} style={{ flex: 1 }} />}
+          {!isTV && <Button kind="ghost" label="Import file" icon="document-attach-outline" onPress={importFile} style={{ flex: 1 }} />}
           <Button kind="ghost" label="New" icon="add" onPress={newSource} style={{ flex: 1 }} />
         </View>
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 26 }}>
@@ -605,7 +607,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
           <Button kind="ghost" label="Add EPUB server" icon="add" onPress={() => setEbookEditing('new')} style={{ flex: 1 }} />
         </View>
 
-        <Section title="Read-along">
+        <Section title="Read-along and Kindle">
           <Row onPress={() => setRaOpen(true)}
             left={<Badge icon="book-outline" color="#E08D3C" />}
             title="Read-along server"
@@ -620,7 +622,7 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
             right={<Ionicons name="chevron-forward" size={18} color={C.faint} />} />
         </Section>
 
-        <Section title="Other">
+        <Section title="Import and share">
           <Row last={isTV} onPress={() => setHistoryOpen(true)}
             left={<Badge icon="time-outline" color={C.hc} />}
             title="Import reading history"
@@ -1199,11 +1201,22 @@ function relativeTime(ms: number, now = Date.now()) {
   return `${Math.round(h / 24)} d ago`;
 }
 
+/** The theme cards: one row that scrolls sideways on a phone, so they don't fill the page, and all of them at once where there is room. */
+function CardRow({ wrap, children }: { wrap: boolean; children: React.ReactNode }) {
+  if (wrap) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{children}</View>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -14 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 14 }}>
+      {children}
+    </ScrollView>
+  );
+}
+
 /**
- * The five looks, each card drawn in its own colours, and "Match the phone's dark mode". A choice applies at once and
- * is kept on this device only. With matching on, the card picked is the dark theme; Paper shows while the phone is light.
+ * The looks, dark ones and then light ones, each card drawn in its own colours, and "Match the phone's dark mode". A choice applies at once and
+ * is kept on this device only. With matching on, a dark card picked shows while the phone is dark and Paper while it is light; a light one the other way round, with Ember.
  */
 function ThemePicker() {
+  const { wide } = useLayout();
   const [prefs, setPrefs] = useState(themePrefs());
   const device = isTV ? 'TV' : Platform.OS === 'web' ? 'computer' : 'phone';
   const matchTitle = `Match the ${device}'s dark mode`;
@@ -1214,25 +1227,32 @@ function ThemePicker() {
   return (
     <View>
       <View style={{ padding: 14, gap: 10 }}>
-        <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          {THEME_ORDER.map((n) => {
-            const t = THEMES[n];
-            const active = n === chosen;
-            return (
-              <Tap key={n} scaleTo={0.97} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${t.name}: ${t.note}`}
-                onPress={() => { if (!active) { chooseTheme(n); setPrefs(themePrefs()); } }}
-                style={{ width: 104, padding: 10, gap: 8, borderRadius: R.md, backgroundColor: t.colors.bg, borderWidth: 2, borderColor: active ? C.accent : t.colors.line }}>
-                <View style={{ flexDirection: 'row', gap: 5 }}>
-                  {[t.colors.surface, t.colors.accent, t.colors.text].map((c, i) => (
-                    <View key={i} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c, borderWidth: 1, borderColor: t.colors.line }} />
-                  ))}
-                </View>
-                <Text numberOfLines={1} style={{ color: t.colors.text, fontWeight: '700', fontSize: 13 }}>{t.name}</Text>
-              </Tap>
-            );
-          })}
+        <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
+          {[true, false].map((dark) => (
+            <View key={String(dark)} style={{ gap: 8 }}>
+              <Text style={T.small}>{dark ? 'Dark' : 'Light'}</Text>
+              <CardRow wrap={wide}>
+              {THEME_ORDER.filter((n) => THEMES[n].dark === dark).map((n) => {
+                const t = THEMES[n];
+                const active = n === chosen;
+                return (
+                  <Tap key={n} scaleTo={0.97} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${t.name}: ${t.note}`}
+                    onPress={() => { if (!active) { chooseTheme(n); setPrefs(themePrefs()); } }}
+                    style={{ width: 104, minHeight: 58, padding: 10, gap: 8, borderRadius: R.md, backgroundColor: t.colors.bg, borderWidth: 2, borderColor: active ? C.accent : t.colors.line }}>
+                    <View style={{ flexDirection: 'row', gap: 5 }}>
+                      {[t.colors.surface, t.colors.accent, t.colors.text].map((c, i) => (
+                        <View key={i} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c, borderWidth: 1, borderColor: t.colors.line }} />
+                      ))}
+                    </View>
+                    <Text numberOfLines={2} style={{ color: t.colors.text, fontWeight: '700', fontSize: 13 }}>{t.name}</Text>
+                  </Tap>
+                );
+              })}
+              </CardRow>
+            </View>
+          ))}
         </View>
-        <Text style={T.small}>{THEMES[chosen].note}. Kept on this device only.</Text>
+        <Text style={T.small}>{THEMES[chosen].name}: {THEMES[chosen].note}. Kept on this device only.</Text>
       </View>
       <View style={{ height: 1, backgroundColor: C.line }} />
       <Row last title={matchTitle}

@@ -56,6 +56,10 @@ export async function removeWithQuestion(hash: string, title: string, onConfirme
   }
 }
 
+/** Whether DownloadControls has anything to show for this book. */
+export const hasDownloadControls = (book: TBTorrent): boolean =>
+  Platform.OS !== 'web' && !book.local && (!!(book.hash && getDownloads()[book.hash.toLowerCase()]) || isReady(book));
+
 export function DownloadControls({ book, title, onDone, children }: {
   book: TBTorrent; title: string; onDone: () => void; children?: React.ReactNode;
 }) {
@@ -82,7 +86,7 @@ export function DownloadControls({ book, title, onDone, children }: {
             onPress={() => { onDone(); resumeDownload(rec.hash); sayStarted(rec.hash, 'Resuming download'); }} />
         )}
         {rec.status === 'failed' && rec.error ? (
-          <Text numberOfLines={3} style={[T.small, { color: C.danger, paddingHorizontal: 4 }]}>{rec.error}</Text>
+          <Text numberOfLines={3} style={[T.small, { color: C.danger, paddingHorizontal: 16, paddingBottom: 10 }]}>{rec.error}</Text>
         ) : null}
         {children}
         <Button kind="danger" icon="trash-outline" label="Remove download"
