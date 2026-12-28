@@ -40,6 +40,9 @@ read-along work.
   book (`src/components/BookStrip.tsx`), and a sleep timer that fades out and offers "Find my place" (`src/bedtime.ts`).
   Start new work from `main`.
 
+**Not released yet, on the branch `downloads-set`**: downloads that resume and go on in the background, "ready" notifications, a Downloads page and downloading from the player
+(`src/background.ts`, `src/ready-watch.ts`, `EarmarkJob.kt`, `DownloadsSheet.tsx`). See the history.
+
 **Goal, in the user's words**: better than Audible, "engaging and useful/fun but not bloated", and
 completely free to run (no paid services; AI features use the user's own free key).
 
@@ -50,6 +53,8 @@ page, and sharing progress with one other person. Turned down on 22 Dec: Android
 home screen widget, skip silence/volume boost. (Broader achievements: the quiz and year in review were built instead.)
 
 **Not yet seen for real**
+- `downloads-set`: all of it on a real phone, with a real account or another service than TorBox; Android 13 and older (`DownloadService`), a TV, a restart of the phone partway, and the ready check
+  at the times Android picks itself (on the emulator it was made to run). Tried on an emulated Android 15 phone with a made-up TorBox.
 - 1.3.59: closing by a pull run by Android itself, on a phone (the user tried the pull up to the build before: "works great"), a pull while reading along on any device,
   and the sliding panels and the player on a TV or the desktop app.
 - 1.3.58: downloads in `Android/media/<app>` (`src/downloads/shared-folder.ts`) on a TV. On the user's phone a new download and the move "both worked" (27 Dec).
@@ -136,6 +141,10 @@ home screen widget, skip silence/volume boost. (Broader achievements: the quiz a
 - **Files in a picked folder** (Android): write with `copyInto` (`src/surround.ts`); expo-file-system's `copy` fails there.
 - **Downloads** live in a folder the user can open. Delete only files the record or its `shared.json` names, never the folder's other contents, and an original only after its
   copy is saved as the one to play. expo-file-system can't create files there: use `src/downloads/shared-folder.ts`. A file with `saved` keeps that name. Versions up to 1.3.57 don't see moved books.
+- **Unfinished downloads**: `kept` in a file's record is what is certainly on disk (`syncFile` first), and only that much is resumed from; the final size must still match. No connection means
+  waiting (`hold`), never a failure. The JS loop downloads; Android's job (`EarmarkJob.kt`) only keeps it alive, or starts it again without a screen (`runDownloads`), so nothing there may need the UI.
+- **Notifications** go through `src/background.ts`, and only while the app is closed; open, it is a toast. Permission is asked once, at the first download or added book.
+- **Download buttons** in any menu are `DownloadControls`, and what to say after starting one is `sayStarted`.
 - **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.

@@ -20,6 +20,7 @@ android/src/main/java/app/earmark/surround/PcmBlockBatcher.kt
 android/src/main/java/app/earmark/surround/Ac3PassthroughAudioSink.kt
 android/src/main/java/app/earmark/surround/SurroundRenderersFactory.kt
 android/src/main/java/app/earmark/surround/EarmarkSurroundModule.kt
+android/src/main/java/app/earmark/surround/EarmarkJob.kt   background downloads, the ready check, notifications
 android/src/test/java/app/earmark/surround/PcmBlockBatcherTest.kt
 test/roundtrip.sh, test/ac3enc_cli.c, test/analyze.py   host round-trip proof
 ```

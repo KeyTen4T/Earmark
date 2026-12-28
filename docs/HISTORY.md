@@ -12,6 +12,16 @@ unedited notes from before the repo went public. The earlier history and the rel
 in the private `KeyTen4T/Earmark-private`.
 
 - **Current release: 1.3.59** (27 Dec): the entry below.
+- **Not released: the downloads set** (27 Dec, branch `downloads-set`), four things the user asked for.
+  - A download resumes where it stopped and goes on with Earmark closed, with a progress notification. The download loop stays in JavaScript, as it knows all the debrid services; Android 14 and
+    newer keeps it alive with a user-initiated job (4201), older versions with a foreground service. If Android ends the app, the job starts the loop again without a screen.
+  - Bytes are forced to disk every 32 MB and counted as `kept` only then. After a kill it goes on from there with a Range request; a server that refuses one starts the file over.
+  - "Ready to play" for a book TorBox was preparing: a job (4202) that asks every 5 minutes in the first hour, every 15 in the first day, then hourly for up to 14 days, only while a book is being prepared.
+    Android may run it later than that.
+  - A Downloads page (Library's "…" menu, and Settings), a download button in the player's menu, and "Use mobile data" in the "Will download on Wi-Fi" message.
+  - Tried on an emulated phone (Android 15) with a made-up TorBox: swiped away, killed partway (back in a second, went on from 33.7 of 50.4 MB, the file identical in the end), a cut connection,
+    Wi-Fi off and on, one book on mobile data, both notifications, removing one partway, playing from the page. Android 13 and older, a TV, a restart and a real account were not tried.
+  - Known: the "is downloaded" notification stays if the book is removed before it is tapped or swiped away.
 - **1.3.59: smoother** (27 Dec), the "smoothness set" the user picked from a list of ideas, then tuned over five test builds on their Pixel 7.
   - The phone's player closes by pulling it down, by 1/3.5 of the screen however fast the finger was (a short flick closed it by accident). Its cover flies into the mini player's,
     and grows out of it when the player opens. The page is built unseen first; building it while it moved showed as jitter.
