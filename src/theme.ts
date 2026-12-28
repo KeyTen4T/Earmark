@@ -4,7 +4,7 @@
 
 import { mixColor } from './contrast';
 
-export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black';
+export type ThemeName = 'ember' | 'midnight' | 'paper' | 'forest' | 'black' | 'graphite' | 'lagoon' | 'plum' | 'claret' | 'mist' | 'sage' | 'blossom';
 
 type Palette = {
   bg: string; surface: string; elevated: string; hover: string; line: string; text: string; sub: string; faint: string;
@@ -19,6 +19,7 @@ type Palette = {
 type Theme = { name: string; note: string; dark: boolean; colors: Palette };
 
 const HC_DARK = { hc: '#7C5CFF', hcIcon: '#B9A8FF', hcText: '#D8CEFF' };
+const HC_LIGHT = { hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0' };
 
 export const THEMES: Record<ThemeName, Theme> = {
   ember: { name: 'Ember', note: 'Warm dark, amber accent', dark: true, colors: {
@@ -32,7 +33,7 @@ export const THEMES: Record<ThemeName, Theme> = {
   paper: { name: 'Paper', note: 'Light: cream page, clay accent', dark: false, colors: {
     bg: '#F6F1E7', surface: '#FFFDF8', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#E2D8C6',
     text: '#2A2118', sub: '#5E5244', faint: '#6F6252', accent: '#A94A22', accentDeep: '#8E3D1A', accentInk: '#FFFFFF',
-    good: '#1F7A43', danger: '#B3261E', hc: '#6B4FD8', hcIcon: '#6B4FD8', hcText: '#4B34B0', knob: '#A94A22', thumb: '#FFFFFF' } },
+    good: '#1F7A43', danger: '#B3261E', ...HC_LIGHT, knob: '#A94A22', thumb: '#FFFFFF' } },
   forest: { name: 'Forest', note: 'Deep green-grey, brass accent', dark: true, colors: {
     bg: '#0F1411', surface: '#171E19', elevated: '#1E2620', hover: 'rgba(255,255,255,0.06)', line: '#2B362E',
     text: '#EAF0E6', sub: '#A9B8A8', faint: '#8C9C8B', accent: '#C9B26B', accentDeep: '#A8924F', accentInk: '#16140A',
@@ -41,8 +42,37 @@ export const THEMES: Record<ThemeName, Theme> = {
     bg: '#000000', surface: '#0E0D0B', elevated: '#1A1714', hover: 'rgba(255,255,255,0.07)', line: '#26221C',
     text: '#F6EEDF', sub: '#B8AC9A', faint: '#958A79', accent: '#F2B25C', accentDeep: '#E8834A', accentInk: '#1A1205',
     good: '#4ADE80', danger: '#FF6B6B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F6EEDF' } },
+  graphite: { name: 'Graphite', note: 'Neutral grey, silver accent', dark: true, colors: {
+    bg: '#121212', surface: '#1B1B1C', elevated: '#242426', hover: 'rgba(255,255,255,0.06)', line: '#363638',
+    text: '#F0F0F0', sub: '#B4B4B6', faint: '#949496', accent: '#D6D8DC', accentDeep: '#A9ADB5', accentInk: '#141414',
+    good: '#4ADE80', danger: '#FF7B7B', ...HC_DARK, knob: '#FFFFFF', thumb: '#F0F0F0' } },
+  lagoon: { name: 'Lagoon', note: 'Deep teal, seafoam accent', dark: true, colors: {
+    bg: '#0A1516', surface: '#112021', elevated: '#182A2B', hover: 'rgba(255,255,255,0.06)', line: '#24403F',
+    text: '#E4F2F0', sub: '#A2BAB7', faint: '#86A09D', accent: '#5FD3BC', accentDeep: '#35A893', accentInk: '#06201B',
+    good: '#7BE38B', danger: '#FF7F7A', ...HC_DARK, knob: '#E4F2F0', thumb: '#E4F2F0' } },
+  plum: { name: 'Plum', note: 'Aubergine, lilac accent', dark: true, colors: {
+    bg: '#15101A', surface: '#1F1826', elevated: '#292032', hover: 'rgba(255,255,255,0.06)', line: '#3D3149',
+    text: '#F1EAF6', sub: '#BBADC6', faint: '#9C8DA9', accent: '#CFA2F2', accentDeep: '#A874D6', accentInk: '#1E0F2B',
+    good: '#4ADE80', danger: '#FF7B86', ...HC_DARK, knob: '#F1EAF6', thumb: '#F1EAF6' } },
+  claret: { name: 'Claret', note: 'Dark wine, blush accent', dark: true, colors: {
+    bg: '#180D0F', surface: '#231417', elevated: '#2E1B1F', hover: 'rgba(255,255,255,0.06)', line: '#46292F',
+    text: '#F8E9E8', sub: '#C8AAAB', faint: '#AB8B8D', accent: '#F3B4BC', accentDeep: '#CF7885', accentInk: '#2A0B0E',
+    good: '#4ADE80', danger: '#FF6F61', ...HC_DARK, knob: '#F8E9E8', thumb: '#F8E9E8' } },
+  mist: { name: 'Mist', note: 'Light: cool grey, deep blue accent', dark: false, colors: {
+    bg: '#EEF2F6', surface: '#FAFCFE', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#D3DCE6',
+    text: '#1A2430', sub: '#465566', faint: '#566577', accent: '#1F5FA8', accentDeep: '#184B86', accentInk: '#FFFFFF',
+    good: '#1F7A43', danger: '#B3261E', ...HC_LIGHT, knob: '#1F5FA8', thumb: '#FFFFFF' } },
+  sage: { name: 'Sage', note: 'Light: soft green, pine accent', dark: false, colors: {
+    bg: '#EEF3EA', surface: '#FAFDF7', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#D2DDCA',
+    text: '#1C261B', sub: '#48573F', faint: '#586850', accent: '#2F6B45', accentDeep: '#245436', accentInk: '#FFFFFF',
+    good: '#1F7A43', danger: '#B3261E', ...HC_LIGHT, knob: '#2F6B45', thumb: '#FFFFFF' } },
+  blossom: { name: 'Blossom', note: 'Light: pale pink, raspberry accent', dark: false, colors: {
+    bg: '#FBF0F2', surface: '#FFFBFC', elevated: '#FFFFFF', hover: 'rgba(0,0,0,0.05)', line: '#EBD3D9',
+    text: '#2E1A20', sub: '#654B53', faint: '#765A63', accent: '#A82A5C', accentDeep: '#872049', accentInk: '#FFFFFF',
+    good: '#1F7A43', danger: '#B3261E', ...HC_LIGHT, knob: '#A82A5C', thumb: '#FFFFFF' } },
 };
-export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'paper', 'forest', 'black'];
+/** As the picker shows them: the dark ones, then the light ones. */
+export const THEME_ORDER: ThemeName[] = ['ember', 'midnight', 'forest', 'black', 'graphite', 'lagoon', 'plum', 'claret', 'paper', 'mist', 'sage', 'blossom'];
 export const isThemeName = (v: unknown): v is ThemeName => typeof v === 'string' && v in THEMES;
 /** The stored choice. Christmas, a light theme up to 1.3.61, is Paper now. */
 export const storedTheme = (v: unknown): ThemeName => (isThemeName(v) ? v : v === 'christmas' ? 'paper' : 'ember');
@@ -75,6 +105,8 @@ export const themeVersion = () => version;
 export const accentOnWashColor = (colors: Palette, dark: boolean) => (dark ? colors.accent : colors.accentDeep);
 /** Accent-coloured text on an accentWash background, darker on light themes. */
 export const accentOnWash = () => accentOnWashColor(C, isDarkTheme());
+/** A theme colour for the dark pills that lie on a cover. Those are dark in every theme, so a light theme's own colours are lightened to be seen. */
+export const onPill = (color: string, dark = isDarkTheme()) => (dark ? color : mixColor('#FFFFFF', color, 0.7));
 /** How dim the read-along's other paragraphs are: deeper on light themes to keep 4.5:1. */
 export const readalongDim = (dark = isDarkTheme()) => (dark ? 0.62 : 0.7);
 
@@ -99,7 +131,7 @@ export function setupBackdrop(name: ThemeName = current): [string, string, strin
 
 /**
  * The theme to show. With "Match the phone's dark mode" on, a phone in light mode gets the chosen theme when it is a light
- * one (Paper) and Paper otherwise; in dark mode the chosen theme when it is dark and Ember otherwise.
+ * one and Paper otherwise; in dark mode the chosen theme when it is dark and Ember otherwise.
  * Off, or with the mode unknown, the choice.
  */
 export function resolveTheme(chosen: ThemeName, follow: boolean, scheme: string | null | undefined): ThemeName {

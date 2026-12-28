@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { C, T, THEMES, resolveTheme, storedTheme, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint, accentOnWashColor, badgeColor, readalongDim, setupBackdrop } from '../src/theme';
+import { C, T, THEMES, resolveTheme, storedTheme, THEME_ORDER, accentWash, applyTheme, bgWash, isDarkTheme, isThemeName, subscribeTheme, themeName, themeVersion, tint, accentOnWashColor, badgeColor, readalongDim, setupBackdrop, onPill } from '../src/theme';
 import { bestInk, composite, contrastRatio, mixColor, rgba } from '../src/contrast';
 
 test('theme: Ember is the default and matches the original palette', () => {
@@ -136,5 +136,45 @@ test('theme: bestInk reads on every danger colour', () => {
     const ink = bestInk(danger);
     const ratio = contrastRatio(ink, danger);
     assert.ok(ratio >= 4.5, `${n} ${ink} on ${danger}: ${ratio.toFixed(2)}`);
+  }
+});
+
+test('theme: every theme is in the picker once, dark ones first', () => {
+  assert.deepEqual([...THEME_ORDER].sort(), Object.keys(THEMES).sort());
+  const dark = THEME_ORDER.map((n) => THEMES[n].dark);
+  assert.deepEqual(dark, [...dark].sort((a, b) => Number(b) - Number(a)));
+});
+
+test('theme: text, accent, danger and good read on every surface', () => {
+  for (const n of THEME_ORDER) {
+    const c = THEMES[n].colors;
+    for (const on of ['bg', 'surface', 'elevated'] as const) {
+      for (const key of ['text', 'sub', 'faint', 'accent', 'danger', 'good', 'hcText'] as const) {
+        const ratio = contrastRatio(c[key], c[on]);
+        assert.ok(ratio >= 4.5, `${n} ${key} on ${on}: ${ratio.toFixed(2)}`);
+      }
+    }
+    for (const fill of ['accent', 'accentDeep'] as const) {
+      const ratio = contrastRatio(c.accentInk, c[fill]);
+      assert.ok(ratio >= 4.5, `${n} accentInk on ${fill}: ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test("theme: matching the phone's dark mode keeps a light choice by day and a dark one by night", () => {
+  assert.equal(resolveTheme('mist', true, 'light'), 'mist');
+  assert.equal(resolveTheme('mist', true, 'dark'), 'ember');
+  assert.equal(resolveTheme('plum', true, 'dark'), 'plum');
+  assert.equal(resolveTheme('plum', true, 'light'), 'paper');
+});
+
+test('theme: what lies on a cover reads on its dark pill, even over a white cover', () => {
+  const pill = composite('rgba(0,0,0,0.65)', '#FFFFFF');
+  for (const n of THEME_ORDER) {
+    const t = THEMES[n];
+    for (const key of ['text', 'accent', 'good'] as const) {
+      const ratio = contrastRatio(onPill(t.colors[key], t.dark), pill);
+      assert.ok(ratio >= 3, `${n} ${key} on a pill: ${ratio.toFixed(2)}`);
+    }
   }
 });
