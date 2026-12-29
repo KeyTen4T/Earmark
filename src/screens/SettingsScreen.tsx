@@ -38,6 +38,7 @@ import { formatBytes } from '../scrapers/template';
 import type { Downloads } from '../downloads/state';
 import { toggleNarrator } from '../narrators';
 import { isTV, useLayout } from '../layout';
+import { ShelfScroll } from '../components/ShelfScroll';
 import type { TBTorrent } from '../torbox';
 import type { BookMeta } from '../storage';
 import { ListeningStatsSheet } from './ListeningStats';
@@ -1204,13 +1205,14 @@ function relativeTime(ms: number, now = Date.now()) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-/** The theme cards: one row that scrolls sideways on a phone, so they don't fill the page, and all of them at once where there is room. */
+const THEME_CARD = 104, CARD_GAP = 10;
+/** The theme cards: one row that scrolls sideways on a phone, with a shelf's ticks, so they don't fill the page, and all of them at once where there is room. */
 function CardRow({ wrap, children }: { wrap: boolean; children: React.ReactNode }) {
-  if (wrap) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{children}</View>;
+  if (wrap) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: CARD_GAP }}>{children}</View>;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -14 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 14 }}>
+    <ShelfScroll step={THEME_CARD + CARD_GAP} style={{ marginHorizontal: -14 }} contentContainerStyle={{ gap: CARD_GAP, paddingHorizontal: 14 }}>
       {children}
-    </ScrollView>
+    </ShelfScroll>
   );
 }
 
@@ -1241,7 +1243,7 @@ function ThemePicker() {
                 return (
                   <Tap key={n} scaleTo={0.97} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${t.name}: ${t.note}`}
                     onPress={() => { if (!active) { chooseTheme(n); setPrefs(themePrefs()); } }}
-                    style={{ width: 104, minHeight: 58, padding: 10, gap: 8, borderRadius: R.md, backgroundColor: t.colors.bg, borderWidth: 2, borderColor: active ? C.accent : t.colors.line }}>
+                    style={{ width: THEME_CARD, minHeight: 58, padding: 10, gap: 8, borderRadius: R.md, backgroundColor: t.colors.bg, borderWidth: 2, borderColor: active ? C.accent : t.colors.line }}>
                     <View style={{ flexDirection: 'row', gap: 5 }}>
                       {[t.colors.surface, t.colors.accent, t.colors.text].map((c, i) => (
                         <View key={i} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: c, borderWidth: 1, borderColor: t.colors.line }} />
