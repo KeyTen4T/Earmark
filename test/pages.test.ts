@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots } from '../src/readalong/pages';
+import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots, openAt } from '../src/readalong/pages';
 import type { LineCount, Spot } from '../src/readalong/pages';
-import { storedReadStyle } from '../src/read-style';
+import { readSize, readText, storedReadStyle } from '../src/read-style';
 
 const counts = (ns: number[]): LineCount => (p) => ns[p];
 
@@ -124,4 +124,32 @@ test('followSpot: stay, turn on, turn back, jump far, and deep jump', () => {
 test('storedReadStyle: known values, unknown string, null, number, toString', () => {
   const cases = [['scroll', 'scroll'], ['book', 'book'], ['unknown', 'scroll'], [null, 'scroll'], [3, 'scroll'], ['toString', 'scroll']] as const;
   for (const [v, want] of cases) assert.equal(storedReadStyle(v), want);
+});
+
+test('openAt: the pages opened at another text size have the same place on them', () => {
+  const small = counts([4, 10, 6]), large = counts([7, 19, 11]);
+  assert.deepEqual(openAt({ para: 1, share: 0, above: 0 }, 8, large), { para: 1, line: 0 });
+  assert.deepEqual(openAt({ para: 1, share: 0.5, above: 3 }, 8, large), { para: 1, line: 6 });
+  assert.deepEqual(openAt({ para: 0, share: 0, above: 3 }, 8, large), { para: 0, line: 0 });
+  assert.deepEqual(openAt({ para: 2, share: 1, above: 0 }, 8, large), { para: 2, line: 10 }); // the very end is still a line
+  assert.equal(openAt({ para: 1, share: 0.5, above: 0 }, 8, () => undefined), undefined);
+  assert.equal(openAt({ para: 1, share: 0, above: 2 }, 8, (p) => (p === 0 ? undefined : 9)), undefined);
+  for (let line = 0; line < 10; line++) for (const above of [0, 2, 7, 50]) {
+    const at = openAt({ para: 1, share: line / 10, above }, 8, large)!;
+    const end = forward(at, 8, large, 3)!;
+    const spot = { para: 1, line: Math.floor((line / 10) * 19 + 1e-6) };
+    assert.ok(compareSpots(at, spot) <= 0 && compareSpots(spot, end) < 0);
+    assert.deepEqual(openAt({ para: 1, share: line / 10, above: 0 }, 8, small), { para: 1, line }); // the same size keeps the line
+  }
+});
+
+test('the text size stays within its limits and lines are whole points', () => {
+  assert.equal(readSize(undefined), 1);
+  assert.equal(readSize('2'), 1);
+  assert.equal(readSize(NaN), 1);
+  assert.equal(readSize(0.1), 0.7);
+  assert.equal(readSize(9), 2);
+  assert.equal(readSize(1.13), 1.15);
+  assert.deepEqual(readText(1), { fontSize: 18, lineHeight: 30 });
+  for (let s = 0.7; s <= 2; s += 0.05) assert.equal(readText(readSize(s)).lineHeight % 1, 0);
 });

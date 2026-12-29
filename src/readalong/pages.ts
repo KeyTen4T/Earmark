@@ -67,6 +67,17 @@ export function lineOfWord(word: number, words: number, lines: number): number {
   return Math.max(0, Math.min(lines - 1, Math.floor((word / words) * lines)));
 }
 
+/** A place that outlasts another width or text size: how far into a paragraph, and how many lines are to stand above it. */
+export type Place = { para: number; share: number; above: number };
+
+/** Where the pages start that have `place` on them. Undefined while the paragraphs up to it have not been laid out. */
+export function openAt(place: Place, size: number, lines: LineCount): Spot | undefined {
+  const has = lines(place.para);
+  if (has === undefined) return undefined;
+  const line = Math.max(0, Math.min(has - 1, Math.floor(place.share * has + 1e-6)));
+  return backward({ para: place.para, line }, Math.max(0, Math.min(size - 1, place.above)), lines);
+}
+
 /**
  * The paragraphs still to be laid out before `ahead` lines after `from` and `behind` lines before it are known: at
  * most one run each way, so the caller asks again once those are in.

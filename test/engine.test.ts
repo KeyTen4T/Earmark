@@ -59,8 +59,6 @@ import './panes.test.ts';
 // Chapters embedded inside a single audio file (MP4 chpl/QuickTime track, MP3 ID3v2 CHAP) and the
 // HTTP range reader that fetches just enough to find them.
 import './chapters.test.ts';
-// The idle-chrome timings and the tap-to-seek guard for immersive reading.
-import './idle-chrome.test.ts';
 // Reading stored JSON: telling a corrupt value (kept as a backup) from a missing one.
 import './stored-json.test.ts';
 // The update check's version ordering, release parsing and note summary are pure.

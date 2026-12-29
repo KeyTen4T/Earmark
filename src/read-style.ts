@@ -9,6 +9,14 @@ export const READ_STYLES: Record<ReadStyle, { name: string; note: string }> = {
 };
 export const READ_STYLE_ORDER: ReadStyle[] = ['scroll', 'book'];
 
+/** How much larger or smaller than normal the text can be made, by pinching it or in Settings, in steps of 5%. */
+export const READ_SIZE = { least: 0.7, most: 2, step: 0.05 };
+export const readSize = (v: unknown): number =>
+  (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(READ_SIZE.least, Math.min(READ_SIZE.most, v)) * 20) / 20 : 1);
+
+/** The text at a size: whole points, so the lines of a page come out equally high. */
+export const readText = (size: number) => ({ fontSize: Math.round(18 * size * 2) / 2, lineHeight: Math.round(30 * size) });
+
 /** A stored value as a style; anything unknown (a newer version's style, say) shows as Scroll. */
 export const storedReadStyle = (v: unknown): ReadStyle =>
   (typeof v === 'string' && Object.prototype.hasOwnProperty.call(READ_STYLES, v) ? (v as ReadStyle) : 'scroll');

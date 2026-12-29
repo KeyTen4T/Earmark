@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  *
  * It is the app's only native module of its own, so small things unrelated to surround live here as
  * well: `wait`, the Wi-Fi watch, `copyInto`, the shared folder (`shared…`), the light touches (`touch`, `brush`) and the
- * page that can be pulled down (`PullPage`), and what goes on without the app being open (`EarmarkJob.kt`).
+ * page that can be pulled down (`PullPage`), the pages that curl (`PageCurl`), the text sized by pinching (`PinchText`), and what goes on without the app being open (`EarmarkJob.kt`).
  */
 class EarmarkSurroundModule : Module() {
     override fun definition() = ModuleDefinition {
@@ -45,6 +45,26 @@ class EarmarkSurroundModule : Module() {
             Prop("landing") { view: PullPage, id: String? -> view.landing = id }
             Prop("coverScale") { view: PullPage, scale: Double -> view.coverScale = scale }
             Prop("calm") { view: PullPage, calm: Boolean -> view.calm = calm }
+        }
+
+        View(PageCurl::class) {
+            Events("onGrab", "onFlip", "onDrop", "onTurned")
+            Prop("page") { view: PageCurl, id: String? -> view.page = id }
+            Prop("before") { view: PageCurl, id: String? -> view.before = id }
+            Prop("after") { view: PageCurl, id: String? -> view.after = id }
+            Prop("dir") { view: PageCurl, dir: Int -> view.dir = dir }
+            Prop("spread") { view: PageCurl, spread: Boolean -> view.spread = spread }
+            Prop("turns") { view: PageCurl, turns: Boolean -> view.turns = turns }
+            Prop("paper") { view: PageCurl, color: Int -> view.paper = color }
+            OnViewDidUpdateProps { view: PageCurl -> view.sync() }
+        }
+
+        View(PinchText::class) {
+            Events("onPinchStart", "onPinch", "onPinchEnd")
+            Prop("enabledHere") { view: PinchText, on: Boolean -> view.enabledHere = on }
+            Prop("least") { view: PinchText, size: Double -> view.least = size }
+            Prop("most") { view: PinchText, size: Double -> view.most = size }
+            Prop("size") { view: PinchText, size: Double -> view.size = size }
         }
 
         Function("encoderSelfTest") {

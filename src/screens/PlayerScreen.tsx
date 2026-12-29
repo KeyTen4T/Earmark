@@ -43,7 +43,6 @@ import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
 import { useReadStyle } from '../use-read-style';
 import { readalongTime, readalongSeekTarget } from '../player/seekbase';
-import { seekAllowed, CHROME_IDLE_MS, CHROME_HIDE_MS, CHROME_SHOW_MS } from '../player/idle-chrome';
 import type { SeekModel } from '../readalong/mp3seek';
 import { loadReadalongEffective, loadReadElsewhere } from '../storage';
 import type { BookMeta } from '../storage';
@@ -227,73 +226,26 @@ const SLEEP = [5, 15, 30, 45, 60, 90];
 // One toast a session for the first Hardcover sync failure; later ones only light up the pill.
 let hcFailureToasted = false;
 
-// Immersive reading. While `active`, no input for CHROME_IDLE_MS fades the player's chrome out and
-// then drops it from the layout; any input fades it back and restarts the timer. `poke` is called
-// from every input; `revealedAt` is a ref so the tap that reveals the chrome can be told apart from
-// one that should seek within the same touch.
-function useIdleChrome(active: boolean) {
-  const [hidden, setHidden] = useState(false);       // the fade-out has begun
-  const [collapsed, setCollapsed] = useState(false); // the fade-out finished: out of layout
+// More room for the read-along text: a button hides the player's controls, and they stay hidden until the button that takes
+// its place is pressed. They never go by themselves. `active` is whether there is a text to make room for; when it ends
+// they are back at once.
+const CHROME_HIDE_MS = 220;
+const CHROME_SHOW_MS = 180;
+function useChrome(active: boolean) {
+  const [hidden, setHidden] = useState(false);
+  const [collapsed, setCollapsed] = useState(false); // faded out, and out of the layout
   const opacity = useRef(new Animated.Value(1)).current;
-  const activeRef = useRef(active); activeRef.current = active;
-  const hiddenRef = useRef(false); hiddenRef.current = hidden;
-  const collapsedRef = useRef(false); collapsedRef.current = collapsed;
-  const revealedAt = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Bumped on every reveal; a hide animation only collapses the layout if its generation is current,
-  // so a reveal that lands as the fade finishes cannot be undone by the stale completion.
-  const generation = useRef(0);
-
-  const stopTimer = useCallback(() => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-  }, []);
-
-  const show = useCallback(() => {
-    stopTimer();
-    if (!hiddenRef.current && !collapsedRef.current) return; // already shown
-    generation.current++;
-    setCollapsed(false);
-    setHidden(false);
-    revealedAt.current = Date.now();
-    opacity.setValue(0);
-    Animated.timing(opacity, { toValue: 1, duration: CHROME_SHOW_MS, useNativeDriver: true }).start();
-  }, [opacity, stopTimer]);
-
-  const schedule = useCallback(() => {
-    stopTimer();
-    const g = generation.current;
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setHidden(true);
-      Animated.timing(opacity, { toValue: 0, duration: CHROME_HIDE_MS, useNativeDriver: true })
-        .start(({ finished }) => { if (finished && g === generation.current) setCollapsed(true); });
-    }, CHROME_IDLE_MS);
-  }, [opacity, stopTimer]);
-
-  const poke = useCallback(() => {
-    if (!activeRef.current) return;
-    show();
-    schedule();
-  }, [show, schedule]);
-
+  const toggle = useCallback((hide: boolean) => setHidden(hide), []);
+  useEffect(() => { if (!active) { setHidden(false); setCollapsed(false); opacity.setValue(1); } }, [active, opacity]);
+  const first = useRef(true);
   useEffect(() => {
-    if (!active) {
-      // Leaving the eligible state shows everything again at once and cancels the timer.
-      stopTimer();
-      generation.current++;
-      if (hiddenRef.current || collapsedRef.current) {
-        setCollapsed(false);
-        setHidden(false);
-        revealedAt.current = Date.now();
-        opacity.setValue(1);
-      }
-      return;
-    }
-    schedule();
-    return stopTimer;
-  }, [active, schedule, stopTimer, opacity]);
-
-  return { hidden, collapsed, opacity, poke, revealedAt };
+    if (first.current) { first.current = false; return; }
+    if (!hidden) setCollapsed(false);
+    const run = Animated.timing(opacity, { toValue: hidden ? 0 : 1, duration: hidden ? CHROME_HIDE_MS : CHROME_SHOW_MS, useNativeDriver: true });
+    run.start(({ finished }) => { if (finished && hidden) setCollapsed(true); });
+    return () => run.stop();
+  }, [hidden, opacity]);
+  return { collapsed: collapsed && hidden, opacity, toggle };
 }
 
 export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMeta, ending }: {
@@ -601,10 +553,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     activateKeepAwakeAsync(READING_AWAKE_TAG).catch(() => {});
     return () => { deactivateKeepAwake(READING_AWAKE_TAG).catch(() => {}); };
   }, [keepAwake]);
-  // Immersive reading is eligible only in the full player, with the text showing and no sheet open.
-  // Car mode is a separate full-screen layer, so the fade is suspended while it is up. Not on a TV:
-  // only a touch (or, on the web, the mouse and keys) brings the chrome back, and a remote sends
-  // neither, so the controls would be gone for good. Nor in a wide window, which has room for the player beside the text.
+  // Hiding the controls is offered only where they take room from the text. Not in a wide window, which has the player
+  // beside it, nor on a TV, which takes that layout too.
   const pull = usePullDown({ on: pulls, visible, drawn, height, coverScale: t.playing ? 1 : 0.86, onClose });
   // On Android the page moves by itself, so nothing that keeps JavaScript busy can hold it up.
   const PageMover = (pulls && PullPage ? PullPage : React.Fragment) as React.ComponentType<any>;
@@ -618,50 +568,12 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
     ],
   }).current;
-  const chromeActive = visible && (reading || showingText) && sheet === null && !carMode && !wide;
-  const { hidden: chromeHidden, collapsed: chromeCollapsed, opacity: chromeOpacity, poke: chromePoke, revealedAt } = useIdleChrome(chromeActive);
+  const chromeActive = visible && (reading || showingText) && !wide && !isTV;
+  const { collapsed: chromeCollapsed, opacity: chromeOpacity, toggle: hideChrome } = useChrome(chromeActive);
   const chromeFade = useRef(Animated.multiply(chromeOpacity, pull.fade)).current;
 
-  // The touch that reveals the chrome must not also seek (paragraphs are tap-to-seek). `touchHidden`
-  // records whether the chrome was hidden when this touch began, before `poke` reveals it, and
-  // `revealedAt` covers a tap just after a reveal — both refs, so they hold within one touch.
-  const chromeHiddenRef = useRef(false); chromeHiddenRef.current = chromeHidden;
-  const touchHidden = useRef(false);
-  const canSeek = useCallback(() => seekAllowed(touchHidden.current, revealedAt.current, Date.now()), [revealedAt]);
-  // The "Back to current" chip keeps working while the chrome is hidden, but its tap must not bring
-  // the chrome back. The chip's wrapper sets this flag on touch start (which bubbles child-first);
-  // the root handler below then skips the poke. Only set while hidden, so a tap on a visible chip is
-  // an ordinary input.
-  const chipTouched = useRef(false);
-  const onChipTouch = useCallback(() => {
-    if (chromeHiddenRef.current) chipTouched.current = true;
-  }, []);
-  const onRootTouchStart = useCallback(() => {
-    p.touch(); // awake, as far as bedtime mode is concerned
-    if (chipTouched.current) { chipTouched.current = false; return; } // the chip's tap: stay hidden
-    touchHidden.current = chromeHiddenRef.current;
-    chromePoke();
-  }, [chromePoke, p.touch]);
-
-  // The sleep timer is about to stop the book: the way to put it off must be on the screen.
-  useEffect(() => { if (p.fading) chromePoke(); }, [p.fading, chromePoke]);
-
-  // On the web, moving the mouse, wheeling and pressing a key are input too. Added only while the
-  // player is visible; the keydown listener does not consume the event, so the app's space/arrow
-  // shortcuts and Escape keep working.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !visible) return;
-    const w = globalThis as any;
-    const onAny = () => chromePoke();
-    w.addEventListener?.('mousemove', onAny);
-    w.addEventListener?.('wheel', onAny, { passive: true });
-    w.addEventListener?.('keydown', onAny);
-    return () => {
-      w.removeEventListener?.('mousemove', onAny);
-      w.removeEventListener?.('wheel', onAny);
-      w.removeEventListener?.('keydown', onAny);
-    };
-  }, [visible, chromePoke]);
+  // Something is up that only the controls show: the book failed, or the sleep timer is about to stop it.
+  useEffect(() => { if (p.fading || p.error) hideChrome(false); }, [p.fading, p.error, hideChrome]);
 
   if (!p.book || !drawn) return null;
   const book = p.book;
@@ -695,13 +607,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       onManage={(readalong || serverReady) ? () => setSheet('readalong') : undefined}
       onWho={(para, current) => { setWhoSpot({ fileId: p.chapters[p.index]?.id ?? -1, para, current }); setSheet('who'); }}
       chromeHidden={chromeCollapsed}
-      canSeek={canSeek}
-      onChipTouch={onChipTouch}
+      onChrome={chromeActive ? hideChrome : undefined}
       look={readStyle}
       cover={bookCover}
-      // The height the text has once the chrome is out of the layout: see the page's own padding below.
-      fullHeight={twoPane ? undefined : height - 6 - appInsets.top - bottomPad - 8}
-      onReveal={chromePoke}
     />
   );
 
@@ -858,8 +766,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
 
   // The phone layout, and the desktop fallback for a one-file book with no read-along. Unchanged
   // except while reading: the text sits closer to the compacted controls below it. While reading the
-  // header and the controls block are the phone's chrome — they fade out and then leave the layout
-  // so the text fills the screen. When Read is off nothing changes.
+  // header and the controls block are the phone's chrome: a button fades them out and takes them out of the layout,
+  // so that the text fills the screen. When Read is off nothing changes.
   const singleBody = (
     <>
       <Animated.View nativeID="pull-header" {...(pulls ? pull.pan : {})} style={{ opacity: chromeFade, display: chromeCollapsed ? 'none' : 'flex' }}>
@@ -933,13 +841,9 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       <View style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg }}>
       {pulls ? <Animated.View nativeID="pull-behind" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, opacity: pull.behind }]} /> : null}
       <PageMover {...mover}>
-      {/* Any touch anywhere in the player is input for the immersive reading timer. This bubbling
-          onTouchStart never takes the responder, so scrolling the text and pressing buttons work as
-          usual; the "Back to current" chip, whose wrapper handles the touch first, is the one touch
-          that keeps the chrome hidden. */}
       <Animated.View ref={pull.page} collapsable={false}
         style={{ flex: 1, backgroundColor: pulls ? undefined : C.bg, opacity: pulls ? pull.there : pageMoves.opacity, transform: pageMoves.transform }}
-        onTouchStart={onRootTouchStart}
+        onTouchStart={p.touch /* awake, as far as bedtime mode is concerned */}
       >
         {/* Darker behind the chapter list, and darkest behind the read-along text. */}
         {/* Kept as one finished picture on Android, so moving it costs nothing. */}

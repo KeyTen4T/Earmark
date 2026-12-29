@@ -1,8 +1,9 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { C, R, T, accentWash, textWash } from '../theme';
-import { READ_STYLES, READ_STYLE_ORDER, type ReadStyle } from '../read-style';
-import { chooseReadStyle, useReadStyle } from '../use-read-style';
+import { Platform, Text, View } from 'react-native';
+import { C, R, SERIF, T, accentWash, textWash } from '../theme';
+import { READ_SIZE, READ_STYLES, READ_STYLE_ORDER, readText, type ReadStyle } from '../read-style';
+import { chooseReadSize, chooseReadStyle, useReadSize, useReadStyle } from '../use-read-style';
+import { isTV } from '../layout';
 import { Tap } from './ui';
 
 /** Lines of text, the one being read in the accent. */
@@ -27,9 +28,18 @@ function Sketch({ style }: { style: ReadStyle }) {
   );
 }
 
+function Step({ label, sign, small, off, onPress }: { label: string; sign: string; small?: boolean; off: boolean; onPress: () => void }) {
+  return (
+    <Tap accessibilityLabel={label} disabled={off} onPress={onPress} hitSlop={6} style={{ width: 44, height: 36, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, opacity: off ? 0.4 : 1 }}>
+      <Text style={{ fontFamily: SERIF, color: C.text, fontSize: small ? 13 : 20 }}>{sign}</Text>
+    </Tap>
+  );
+}
+
 /** How the read-along shows the text: cards like the themes', in the colours of the theme in use. */
 export function ReadStylePicker() {
   const chosen = useReadStyle();
+  const size = useReadSize();
   return (
     <View style={{ padding: 14, gap: 10 }}>
       <Text style={T.body}>Read-along</Text>
@@ -47,6 +57,16 @@ export function ReadStylePicker() {
         })}
       </View>
       <Text style={T.small}>{READ_STYLES[chosen].name}: {READ_STYLES[chosen].note}. Kept on this device only.</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text style={[T.body, { flex: 1 }]}>Text size</Text>
+        <Step label="Smaller text" sign="A" small off={size <= READ_SIZE.least} onPress={() => chooseReadSize(size - 0.1)} />
+        <Text style={{ width: 48, textAlign: 'center', color: C.text, fontWeight: '700', fontSize: 13, fontVariant: ['tabular-nums'] }}>{`${Math.round(size * 100)}%`}</Text>
+        <Step label="Larger text" sign="A" off={size >= READ_SIZE.most} onPress={() => chooseReadSize(size + 0.1)} />
+      </View>
+      <View style={{ height: 66, borderRadius: R.md, paddingHorizontal: 12, justifyContent: 'center', overflow: 'hidden', backgroundColor: C.bg, borderWidth: 1, borderColor: C.line }}>
+        <Text numberOfLines={1} style={{ fontFamily: SERIF, color: C.text, ...readText(size) }}>Once upon a time, in a quiet town</Text>
+      </View>
+      {isTV ? null : <Text style={T.small}>{Platform.OS === 'web' ? 'Or pinch the text on a trackpad, or turn the wheel with Ctrl held.' : 'Or pinch the text while reading along, in any style.'}</Text>}
     </View>
   );
 }

@@ -228,7 +228,6 @@ const checks = {
     no(Math.hypot(up[0] - down[0], up[1] - down[1]) < 1.5, `it opens at ${up} and closes at ${down}`);
     await p.tap(/^Open player$/);
     await p.tap(/^Read along$/);
-    await wait(8000); // longer than the 6 s after which a phone hides its controls
     no((await p.names()).includes('Pause') && (await p.names()).includes('Close player'), 'the player hid while reading along');
     await p.picture('player-beside-text');
     await p.size(900, 640);
@@ -340,7 +339,7 @@ const checks = {
     no(!(await p.names()).some((n) => /Paragraph 40 /.test(n)), 'pages further on are drawn too');
     if (await p.run('innerWidth') < 900) { // the narrator reaches the foot of the page
       await p.tap(/^Skip forward 30/);
-      await p.offers(/Paragraph 11 says/);
+      await p.offers(/Paragraph 10 says/);
       no(!(await p.names()).includes('Back to current'), 'a page the narrator turned counts as turned by hand');
     }
     for (let i = 0; i < 4; i++) await p.tap(/^Skip forward 30/);
@@ -353,13 +352,66 @@ const checks = {
     await p.tap(/^Back to current$/);
     await p.offers(/Paragraph 3[0-9] says/);
     await wait(800);
-    await p.run(`dispatchEvent(new KeyboardEvent('keydown',{key:'Shift'}))`); // with the controls hidden, a tap only brings them back
-    await wait(900);
     const para = (await p.names()).filter((n) => /Paragraph \d+ says/.test(n)).pop().match(/\d+/)[0];
     await p.tap(new RegExp(`Paragraph ${para} says`));
     await wait(700);
     const at = await clock(p);
     no(Math.abs(at - para * 4) <= 3, `tapping paragraph ${para} went to ${at} s`);
+  },
+  'the controls stay while reading along, until their button hides them': async (p) => {
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.offers(/Paragraph 3 says that Maria/);
+    await wait(7000); // longer than the 6 s after which they used to go by themselves
+    const wide = await p.run('innerWidth') >= 900;
+    const has = async (x) => (await p.names()).includes(x);
+    no(await has('Previous chapter'), 'the controls went by themselves');
+    no((await has('Hide the controls')) === !wide, 'the button to hide them is in the wrong place');
+    if (wide) return;
+    await p.tap(/^Hide the controls$/);
+    await wait(700);
+    no(!(await has('Previous chapter')), 'the controls did not hide');
+    await p.picture('read-along-controls-hidden');
+    await p.run(`[...document.querySelectorAll('[role=button],button')].filter(e=>/Paragraph 5 says/.test(e.innerText)).pop().click()`);
+    await wait(500);
+    no(!(await has('Previous chapter')), 'a tap on the text brought the controls back');
+    await p.tap(/^Show the controls$/);
+    await p.offers(/^Previous chapter$/);
+    const at = await clock(p);
+    no(Math.abs(at - 20) <= 4, `the tapped paragraph was not gone to: ${at} s`);
+  },
+  'the text of a read-along grows and shrinks in every style': async (p) => {
+    const pinch = (by) => p.run(`(()=>{ const e=[...document.querySelectorAll('[role=button],button')].filter(e=>/Paragraph \\d+ says/.test(e.innerText)&&e.getClientRects().length).pop(); for (let i=0;i<8;i++) e.dispatchEvent(new WheelEvent('wheel',{deltaY:${by},ctrlKey:true,bubbles:true,cancelable:true})); })()`);
+    const size = () => p.run(`(()=>{ const e=[...document.querySelectorAll('[role=button] *,button *')].filter(e=>/^\\s*Paragraph \\d+ says/.test(e.textContent)&&!e.children.length&&e.getClientRects().length).pop(); return parseFloat(getComputedStyle(e).fontSize) })()`);
+    for (const style of ['scroll', 'book']) {
+      await p.go('');
+      await p.run(`localStorage.setItem('read_style', '"${style}"'); localStorage.removeItem('read_size')`);
+      await p.go('');
+      await p.tap(/^The Test Book, Jane Tester/);
+      await p.offers(/^Pause$/);
+      await p.tap(/^Read along$/);
+      await p.offers(/Paragraph 3 says that Maria/);
+      await wait(2200);
+      const before = await size();
+      await pinch(-20);
+      await p.sees(/Text size 1[5-9][05]%|Text size 200%/);
+      await wait(1100);
+      const after = await size();
+      no(after > before * 1.4, `${style}: the text went from ${before} to ${after}`);
+      await p.offers(/Paragraph 3 says that Maria/); // still at the place being read
+      no(!(await p.names()).includes('Back to current'), `${style}: a pinch counts as leaving the narrator`);
+      await p.picture(`text-size-${style}`);
+    }
+    await p.go(''); // kept
+    await p.tap(/^Settings$/);
+    await p.offers(/^Smaller text$/);
+    const kept = await p.run(`localStorage.getItem('read_size')`);
+    no(Number(kept) > 1.4, `the size was not kept: ${kept}`);
+    await p.tap(/^Smaller text$/);
+    await wait(200);
+    no(Number(await p.run(`localStorage.getItem('read_size')`)) < Number(kept), 'Smaller text did nothing');
   },
   'read-along as a book, with less motion': async (p) => {
     await p.calm();
@@ -373,7 +425,7 @@ const checks = {
     const turned = await p.run(`(async()=>{ let seen=false; const look=()=>{ if([...document.querySelectorAll('*')].some(e=>/rotateY/.test(e.style.transform))) seen=true; };
       const id=setInterval(look,16); [...document.querySelectorAll('[aria-label="Next page"]')].pop().click(); await new Promise(r=>setTimeout(r,700)); clearInterval(id); return seen })()`);
     no(!turned, 'a page moved');
-    await p.offers(/Paragraph 1[1-9] says/);
+    await p.offers(/Paragraph ([89]|1[0-9]) says/);
     await p.offers(/^Back to current$/);
   },
   'an EPUB by direct download says so, and TorBox fetches it': async (p) => {
