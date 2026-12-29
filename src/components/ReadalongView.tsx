@@ -18,10 +18,12 @@ import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewT
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, textWash, readalongDim, SERIF } from '../theme';
 import { Bar, Button, Tap } from './ui';
+import { BookPages, type BookCover } from './BookPages';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
 import { loadParagraphs, type ParagraphSource } from '../readalong/source';
 import { progressPercent, type BuildProgress } from '../readalong/build-progress';
+import type { ReadStyle } from '../read-style';
 import { computeWindow, shouldRecentre, growWindow, type WindowRange } from '../readalong/window';
 
 const FOLLOW_RESUME_MS = 10_000;
@@ -35,6 +37,8 @@ const HIGHLIGHT_TICK_MS = 100;
 // Any scroll within this long of a programmatic scroll is treated as ours, not the reader's.
 const PROGRAMMATIC_MS = 1000;
 const INITIAL_RENDER = 40; // covers the ~30 rows above the current paragraph in a fresh window
+/** What stands above the text while the chrome shows: the player's header and this view's own. */
+const CHROME_ABOVE = 46 + 36;
 const EMPTY_WINDOW: WindowRange = { start: 0, end: 0 };
 
 type Phase = 'loading' | 'downloading' | 'ready' | 'error';
@@ -42,7 +46,7 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
+export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch, look = 'scroll', cover, fullHeight, onReveal }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
@@ -64,6 +68,14 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   canSeek?: () => boolean;
   /** Fires when a touch starts on the "Back to current" chip, before the player's own root handler. */
   onChipTouch?: () => void;
+  /** How the text is shown (Settings → Look → Read-along). The rest of this file is about 'scroll'; 'book' has BookPages. */
+  look?: ReadStyle;
+  /** What is on the closed book's cover, and its title at the top of each page. */
+  cover?: BookCover;
+  /** The height this view has while the chrome is collapsed, where it can be. */
+  fullHeight?: number;
+  /** Shows the chrome again. */
+  onReveal?: () => void;
 }) {
   const [source, setSource] = useState<ParagraphSource | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -402,9 +414,19 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
     if (currentRef.current) onWhoRef.current?.(index, currentRef.current.para);
   }, []);
 
+  const book = look === 'book';
+  const placeNow = useCallback(() => {
+    if (!source) return null;
+    const found = locate(record, source.wordToPara, fileId, extrapolatePosition(clockRef.current, Date.now()) + HIGHLIGHT_LEAD_SECONDS);
+    if (!found) return null;
+    const first = paragraphStartWord(source.wordToPara, found.para);
+    return { para: found.para, word: found.word - first, words: paragraphStartWord(source.wordToPara, found.para + 1) - first };
+  }, [source, record, fileId]);
+  const nearest = useCallback(() => (source ? nearestKnownPara(record, source.wordToPara, fileId, extrapolatePosition(clockRef.current, Date.now())) : 0), [source, record, fileId]);
+
   const noText = !!source && source.paragraphs.length === 0;
   // The chip shows once the reader has scrolled away from the paragraph being read.
-  const showChip = !follow && current && phase === 'ready';
+  const showChip = !book && !follow && current && phase === 'ready';
   const chip = (
     <Tap onPress={resumeFollow} hitSlop={8} accessibilityLabel="Back to current" style={{
       flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -503,7 +525,7 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
             <Ionicons name="book-outline" size={30} color={C.faint} />
             <Text style={[T.body, { textAlign: 'center' }]}>No read-along for this file</Text>
           </View>
-        ) : phase === 'loading' || phase === 'downloading' ? (
+        ) : (phase === 'loading' || phase === 'downloading') && !book ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             <ActivityIndicator color={C.accent} />
             <Text style={T.body}>{phase === 'downloading' ? 'Downloading the EPUB…' : 'Reading the EPUB…'}</Text>
@@ -526,6 +548,12 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
               No paragraph matches this playback position. The read-along may not cover this part of the file.
             </Text>
           </View>
+        ) : book ? (
+          <BookPages paragraphs={phase === 'ready' ? source?.paragraphs ?? null : null} textKey={textKey} cover={cover ?? { title: record.epub.title }} title={cover?.title ?? record.epub.title}
+            loading={phase === 'downloading' ? 'Downloading the EPUB…' : 'Reading the EPUB…'}
+            current={current?.para ?? -1} stillAt={stillAt} placeNow={placeNow} fallback={nearest} playing={ticking && appActive}
+            onParagraph={onParagraph} onWho={askWho} chromeHidden={chromeHidden} onReveal={onReveal} onQuietTouch={onChipTouch}
+            fullHeight={fullHeight} lift={CHROME_ABOVE} resumeMs={FOLLOW_RESUME_MS} />
         ) : (
           <FlatList
             key={listKey}

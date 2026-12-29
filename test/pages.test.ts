@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots } from '../src/readalong/pages';
+import type { LineCount, Spot } from '../src/readalong/pages';
+import { storedReadStyle } from '../src/read-style';
+
+const counts = (ns: number[]): LineCount => (p) => ns[p];
+
+test('forward and backward: within, across, at ends, and when unknown', () => {
+  const l = counts([3, 2]);
+  assert.deepEqual(forward({ para: 0, line: 1 }, 1, l, 2), { para: 0, line: 2 });
+  assert.deepEqual(backward({ para: 0, line: 2 }, 1, l), { para: 0, line: 1 });
+  assert.deepEqual(forward({ para: 0, line: 1 }, 3, l, 2), { para: 1, line: 1 });
+  assert.deepEqual(backward({ para: 1, line: 1 }, 2, l), { para: 0, line: 2 });
+  // Exactly at a paragraph's end: forward moves to the next start, back to its last line.
+  assert.deepEqual(forward({ para: 0, line: 2 }, 1, l, 2), { para: 1, line: 0 });
+  assert.deepEqual(backward({ para: 1, line: 0 }, 1, l), { para: 0, line: 2 });
+  // Book start and end.
+  assert.deepEqual(forward({ para: 1, line: 1 }, 10, l, 2), { para: 2, line: 0 });
+  assert.deepEqual(forward({ para: 2, line: 0 }, 5, l, 2), { para: 2, line: 0 });
+  assert.deepEqual(backward({ para: 0, line: 0 }, 5, l), { para: 0, line: 0 });
+  // Undefined when a needed paragraph has not been laid out.
+  const unknown = (p: number) => (p === 0 ? 3 : undefined);
+  assert.equal(forward({ para: 0, line: 1 }, 3, unknown, 2), undefined);
+  assert.equal(backward({ para: 1, line: 0 }, 3, (p) => (p === 0 ? undefined : 2)), undefined);
+});
+
+const books = [[1], [50], [1, 50], [3, 1, 4, 1, 5, 9, 2, 6],
+  Array.from({ length: 12 }, (_, i) => 1 + ((i * 17 + 5) % 50)),
+  Array.from({ length: 50 }, (_, i) => 50 - i)];
+
+test('pages property: turns forward and back, and pieces cover every line once in order', () => {
+  for (const book of books) for (const size of [1, 7, 20]) {
+    const lines = counts(book), N = book.length;
+    const spots: Spot[] = [{ para: 0, line: 0 }];
+    for (;;) {
+      const next = forward(spots[spots.length - 1], size, lines, N);
+      assert.ok(next);
+      if (next.para === N) break;
+      spots.push(next);
+    }
+    let back = spots[spots.length - 1];
+    for (let i = spots.length - 1; i >= 0; i--) {
+      assert.deepEqual(back, spots[i]);
+      if (i > 0) {
+        const prev = backward(back, size, lines);
+        assert.ok(prev);
+        back = prev;
+      }
+    }
+    const seen: Spot[] = [];
+    for (const at of spots) {
+      for (const piece of pagePieces(at, size, lines, N))
+        for (let k = 0; k < piece.count; k++) seen.push({ para: piece.para, line: piece.from + k });
+    }
+    const all: Spot[] = [];
+    for (let p = 0; p < N; p++) for (let line = 0; line < book[p]; line++) all.push({ para: p, line });
+    assert.deepEqual(seen, all);
+  }
+});
+
+test('lineOfWord: first word, last word, zero words, and past the end', () => {
+  assert.equal(lineOfWord(0, 10, 4), 0);
+  assert.equal(lineOfWord(9, 10, 4), 3);
+  assert.equal(lineOfWord(0, 0, 4), 0);
+  assert.equal(lineOfWord(5, 0, 4), 0);
+  assert.equal(lineOfWord(0, 5, 0), 0);
+  assert.equal(lineOfWord(10, 10, 4), 3);
+  assert.equal(lineOfWord(99, 10, 4), 3);
+});
+
+test('toMeasure: nothing when known, runs ahead/behind, bounded indices', () => {
+  const all = counts([5, 5, 5, 5, 5, 5]);
+  assert.deepEqual(toMeasure({ para: 1, line: 2 }, 10, 10, all, 6), []);
+  const ahead = (p: number) => (p < 3 ? 5 : undefined);
+  assert.deepEqual(toMeasure({ para: 1, line: 2 }, 0, 15, ahead, 8), [3, 4, 5, 6, 7]);
+  const behind = (p: number) => (p >= 3 ? 5 : undefined);
+  assert.deepEqual(toMeasure({ para: 3, line: 0 }, 1, 0, behind, 6), [2, 1, 0]);
+  const cases: [number, Spot][] = [[0, { para: 0, line: 0 }], [5, { para: 0, line: 0 }], [5, { para: 5, line: 0 }]];
+  for (const [N, from] of cases) {
+    const need = toMeasure(from, 100, 100, () => undefined, N, 3);
+    for (const p of need) assert.ok(Number.isInteger(p) && p >= 0 && p < N);
+  }
+  assert.deepEqual(toMeasure({ para: 0, line: 0 }, 100, 100, () => undefined, 0), []);
+});
+
+test('toMeasure: measuring what it returns ends with []', () => {
+  const N = 30;
+  const known: (number | undefined)[] = Array(N).fill(undefined);
+  const from = { para: 0, line: 0 };
+  let rounds = 0;
+  for (;;) {
+    const need = toMeasure(from, 100, 100, (p) => known[p], N);
+    if (need.length === 0) break;
+    for (const p of need) {
+      assert.equal(known[p], undefined);
+      known[p] = 1;
+    }
+    rounds++;
+    assert.ok(rounds < N);
+  }
+  assert.equal(rounds, 2);
+});
+
+test('followSpot: stay, turn on, turn back, jump far, and deep jump', () => {
+  const l = counts([4, 4, 4]);
+  const at = { para: 0, line: 0 };
+  assert.deepEqual(followSpot(at, { para: 0, line: 1 }, 2, l, 3), { kind: 'stay' });
+  assert.deepEqual(followSpot(at, { para: 0, line: 2 }, 2, l, 3), { kind: 'turn', to: { para: 0, line: 2 } });
+  assert.deepEqual(followSpot({ para: 1, line: 0 }, { para: 0, line: 3 }, 2, l, 3), { kind: 'turn', to: { para: 0, line: 2 } });
+  assert.deepEqual(followSpot(at, { para: 2, line: 3 }, 2, l, 3), { kind: 'jump', to: { para: 2, line: 2 } });
+  const long = counts([30]);
+  const spot = { para: 0, line: 25 };
+  const follow = followSpot({ para: 0, line: 0 }, spot, 7, long, 1);
+  assert.equal(follow.kind, 'jump');
+  if (follow.kind === 'jump') {
+    assert.deepEqual(follow.to, { para: 0, line: 21 });
+    const end = forward(follow.to, 7, long, 1);
+    assert.ok(end);
+    assert.ok(compareSpots(spot, follow.to) >= 0 && compareSpots(spot, end) < 0);
+  }
+});
+
+test('storedReadStyle: known values, unknown string, null, number, toString', () => {
+  const cases = [['scroll', 'scroll'], ['book', 'book'], ['unknown', 'scroll'], [null, 'scroll'], [3, 'scroll'], ['toString', 'scroll']] as const;
+  for (const [v, want] of cases) assert.equal(storedReadStyle(v), want);
+});

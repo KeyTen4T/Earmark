@@ -3,6 +3,7 @@ import { View, Text, ScrollView, Linking, useWindowDimensions, Animated, Platfor
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, R, T, THEMES, THEME_ORDER, badgeColor } from '../theme';
+import { ReadStylePicker } from '../components/ReadStylePicker';
 import { chooseTheme, setFollowPhone, themePrefs } from '../use-theme';
 import app from '../../app.json';
 import { Tap, Sheet, Lingering, Button, Chip, toast, saveFailed, IconName, IconButton, useKeyboardHeight, HeroHeader, StickyBar, useScrollY, FadeIn, confirmAction, Input, FocusSwitch, Bar } from '../components/ui';
@@ -425,6 +426,8 @@ function SettingsScreenView({ jump, builtins, userScrapers, disabled, narrators,
 
         <Section title="Look">
           <ThemePicker />
+          <View style={{ height: 1, backgroundColor: C.line }} />
+          <ReadStylePicker />
         </Section>
 
         {Platform.OS !== 'web' && (

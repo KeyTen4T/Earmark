@@ -24,6 +24,7 @@ import { mergeRemoteBuiltins } from './scrapers/merge';
 import { dropServer, listServers, parseEbookServers, putServer, serverId, type EbookServer, type EbookServerMap, type EbookServerState } from './readalong/ebook-servers';
 import { mergeStamped } from './sync/merge';
 import { storedTheme, type ThemeName } from './theme';
+import { storedReadStyle, type ReadStyle } from './read-style';
 import { currentTask, serial } from './write-queue';
 import { forgetDebrid, rememberService, setDebridStore, setRemovalGuard } from './debrid';
 import { packLibrary, unpackLibrary } from './library-copy';
@@ -1022,6 +1023,9 @@ export const saveThemeName = (name: ThemeName) => setJSON('theme', name);
 /** "Match the phone's dark mode", off unless turned on. */
 export const loadThemeFollow = async () => (await getJSON<unknown>('theme_follow', false)) === true;
 export const saveThemeFollow = (on: boolean) => setJSON('theme_follow', on);
+/** How the read-along shows the text: device-local too. */
+export const loadReadStyle = async (): Promise<ReadStyle> => storedReadStyle(await getJSON<unknown>('read_style', 'scroll'));
+export const saveReadStyle = (style: ReadStyle) => setJSON('read_style', style);
 
 // ---- Misc settings ----
 // seekStep: seconds the seek bar moves per Left/Right press of a TV remote. Device-local, like

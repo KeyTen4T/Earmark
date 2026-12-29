@@ -324,6 +324,56 @@ const checks = {
     await p.sees(/Paragraph 3 says that Maria/);
     await p.picture('read-along');
   },
+  'read-along as a book': async (p) => {
+    await p.go('');
+    await p.offers(/^The Test Book/);
+    await p.tap(/^Settings$/);
+    await p.run(`[...document.querySelectorAll('[role=radio]')].find(e=>/^Book:/.test(e.getAttribute('aria-label'))).click()`);
+    await p.sees(/Book: A book that opens/);
+    await p.go(''); // the choice is kept
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.offers(/^Paragraph 3 says that Maria/); // a paragraph on a page; one only laid out to be counted is no button
+    await wait(1300);
+    await p.picture('read-along-book');
+    no(!(await p.names()).some((n) => /Paragraph 40 /.test(n)), 'pages further on are drawn too');
+    if (await p.run('innerWidth') < 900) { // the narrator reaches the foot of the page
+      await p.tap(/^Skip forward 30/);
+      await p.offers(/Paragraph 11 says/);
+      no(!(await p.names()).includes('Back to current'), 'a page the narrator turned counts as turned by hand');
+    }
+    for (let i = 0; i < 4; i++) await p.tap(/^Skip forward 30/);
+    await p.offers(/Paragraph 3[0-9] says/);
+    await wait(800);
+    await p.tap(/^Previous page$/);
+    await p.offers(/^Back to current$/);
+    await wait(800);
+    no(!(await p.names()).some((n) => /Paragraph 3[89] says/.test(n)), 'the page did not turn back');
+    await p.tap(/^Back to current$/);
+    await p.offers(/Paragraph 3[0-9] says/);
+    await wait(800);
+    const para = (await p.names()).filter((n) => /Paragraph \d+ says/.test(n)).pop().match(/\d+/)[0];
+    await p.tap(new RegExp(`Paragraph ${para} says`));
+    await wait(700);
+    const at = await clock(p);
+    no(Math.abs(at - para * 4) <= 3, `tapping paragraph ${para} went to ${at} s`);
+  },
+  'read-along as a book, with less motion': async (p) => {
+    await p.calm();
+    await p.go('');
+    await p.run(`localStorage.setItem('read_style', '"book"')`);
+    await p.go('');
+    await p.tap(/^The Test Book, Jane Tester/);
+    await p.offers(/^Pause$/);
+    await p.tap(/^Read along$/);
+    await p.offers(/Paragraph 3 says that Maria/);
+    const turned = await p.run(`(async()=>{ let seen=false; const look=()=>{ if([...document.querySelectorAll('*')].some(e=>/rotateY/.test(e.style.transform))) seen=true; };
+      const id=setInterval(look,16); [...document.querySelectorAll('[aria-label="Next page"]')].pop().click(); await new Promise(r=>setTimeout(r,700)); clearInterval(id); return seen })()`);
+    no(!turned, 'a page moved');
+    await p.offers(/Paragraph 1[1-9] says/);
+    await p.offers(/^Back to current$/);
+  },
   'an EPUB by direct download says so, and TorBox fetches it': async (p) => {
     await p.go('?noread&build');
     await p.tap(/^The Test Book, Jane Tester/);

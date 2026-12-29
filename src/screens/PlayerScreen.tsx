@@ -41,6 +41,7 @@ import { storyPlace } from '../story';
 import { displayAuthor } from '../book-name';
 import { ReadalongSheet, useReadalongJob } from '../components/ReadalongSheet';
 import { ReadalongView } from '../components/ReadalongView';
+import { useReadStyle } from '../use-read-style';
 import { readalongTime, readalongSeekTarget } from '../player/seekbase';
 import { seekAllowed, CHROME_IDLE_MS, CHROME_HIDE_MS, CHROME_SHOW_MS } from '../player/idle-chrome';
 import type { SeekModel } from '../readalong/mp3seek';
@@ -373,6 +374,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
   const pollBuild = useRef<() => void>(() => {});
   const [artBox, setArtBox] = useState(0); // height left for the cover, measured below
   const [showText, setShowText] = useState(false);
+  const readStyle = useReadStyle();
   const [carMode, setCarMode] = useState(false);
   const carDrawn = useLinger(carMode);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
@@ -682,6 +684,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
     : Math.max(140, Math.min(paneWidth - 48, height * 0.42, 340));
   const paneTitle = showingText ? 'Read along' : `${p.chapterCount} chapter${p.chapterCount === 1 ? '' : 's'}`;
 
+  const bookCover = { title: p.displayTitle, uri: p.meta.cover ?? hcLink?.image };
   const readalongView = () => (
     <LiveReadalong seek={raSeek} model={raModel}
       audioHash={book.hash}
@@ -694,6 +697,11 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       chromeHidden={chromeCollapsed}
       canSeek={canSeek}
       onChipTouch={onChipTouch}
+      look={readStyle}
+      cover={bookCover}
+      // The height the text has once the chrome is out of the layout: see the page's own padding below.
+      fullHeight={twoPane ? undefined : height - 6 - appInsets.top - bottomPad - 8}
+      onReveal={chromePoke}
     />
   );
 

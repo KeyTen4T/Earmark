@@ -530,3 +530,5 @@ import './local-books.test.ts';
 import './where-to-buy.test.ts';
 import './personal.test.ts';
 import './purchased.test.ts';
+// Book pages and read-style are pure; give them their own file.
+import './pages.test.ts';

@@ -78,6 +78,8 @@ export async function open({ port, url, shots }, width, height, deviceScaleFacto
       await mouse('mouseMoved', y + dy, 1);
       await mouse('mouseReleased', y + dy, 0);
     },
+    /** As with the device set to less motion. */
+    calm: () => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
     size: (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor, mobile: w < 700 }),
     picture: async (name) => {
       if (!shots) return;
