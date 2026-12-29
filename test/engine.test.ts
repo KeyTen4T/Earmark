@@ -530,3 +530,4 @@ import './local-books.test.ts';
 import './where-to-buy.test.ts';
 import './personal.test.ts';
 import './purchased.test.ts';
+import './iphone-server.test.ts';

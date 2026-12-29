@@ -1,0 +1,11 @@
+html, body { background: #12100D; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+/* Holding a cover opens the app's own menu, not Safari's. */
+#root { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#root input, #root textarea { -webkit-user-select: text; user-select: text; }
+.shell-notice {
+  position: fixed; z-index: 100000; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px;
+  display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 14px; background: #2A251E; color: #F4EDE2;
+  font: 15px/1.4 -apple-system, system-ui, sans-serif; box-shadow: 0 6px 24px #0008;
+}
+.shell-notice span { flex: 1; }
+.shell-notice button { flex: none; border: 0; padding: 10px 12px; border-radius: 10px; background: #453C30; color: inherit; font: inherit; }

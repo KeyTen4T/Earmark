@@ -1,0 +1,139 @@
+// Uses the iPhone site in headless Chrome, with made-up books and a made-up TorBox:  node iphone/check.mjs [site] [folder for pictures]
+// Chrome is not Safari: what iOS does with the phone locked can only be seen on an iPhone.
+import http from 'node:http';
+import { open, startChrome, wait } from '../tools/screens/page.mjs';
+import { createServer } from './server.mjs';
+
+const [root = 'dist-iphone', shots] = process.argv.slice(2);
+const no = (ok, what) => { if (!ok) throw new Error(what); };
+const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.address().port)));
+
+const RATE = 4000;
+function wav(seconds) {
+  const n = seconds * RATE, b = Buffer.alloc(44 + n, 128);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40);
+  return b;
+}
+// Where TorBox's files are: another address, which gives a page's script no permission to read them. As the real one.
+const sound = wav(40);
+const cdn = http.createServer((req, res) => {
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+  const a = m ? +m[1] : 0, b = m?.[2] ? Math.min(+m[2], sound.length - 1) : sound.length - 1;
+  res.writeHead(m ? 206 : 200, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-length': b - a + 1, ...(m ? { 'content-range': `bytes ${a}-${b}/${sound.length}` } : {}) });
+  res.end(sound.subarray(a, b + 1));
+});
+const cdnPort = await listen(cdn);
+const relayed = [];
+const book = { id: 5, hash: 'a'.repeat(40), name: 'Jane Tester - The Far Book', size: 9e6, created_at: '2026-12-01T00:00:00Z', download_finished: true, download_present: true, download_state: 'cached', progress: 1,
+  files: [1, 2].map((id) => ({ id, name: `The Far Book/0${id}.mp3`, size: sound.length, mimetype: 'audio/mpeg' })) };
+const site = createServer(root, { fetchImpl: async (url, init) => {
+  relayed.push({ url, auth: init.headers.authorization });
+  const json = (data) => new Response(JSON.stringify({ success: true, data }), { headers: { 'content-type': 'application/json' } });
+  if (url.includes('/torrents/mylist')) return json([book]);
+  if (url.includes('/requestdl')) return json(`http://localhost:${cdnPort}/${/file_id=(\d+)/.exec(url)[1]}.mp3`);
+  return json(url.includes('/user/me') ? { email: 'made-up' } : []);
+} });
+const url = `http://127.0.0.1:${await listen(site)}/`;
+const browser = await startChrome();
+
+/** Answers the next file dialog with these made-up files. */
+const answer = (names, seconds) => `(() => {
+  const n = ${seconds} * ${RATE}, b = new Uint8Array(44 + n).fill(128); b.set(Uint8Array.from(atob('${Buffer.from(wav(seconds).subarray(0, 44)).toString('base64')}'), (c) => c.charCodeAt(0)));
+  HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); for (const x of ${JSON.stringify(names)}) d.items.add(new File([b], x, { type: 'audio/wav' })); this.files = d.files; this.onchange(); };
+})()`;
+const spy = `(() => { window.__els = new Set(); const p = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { __els.add(this); return p.call(this); }; window.__sounding = () => [...__els].filter((e) => !e.paused && e.src); })()`;
+const stored = (p) => p.run(`new Promise((ok) => { const r = indexedDB.open('earmark-files', 1); r.onsuccess = () => { const q = r.result.transaction('files').objectStore('files').getAllKeys(); q.onsuccess = () => ok(q.result.length); }; })`);
+const until = async (what, test, ms = 9000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await test()) return; throw new Error(`never: ${what}`); };
+const at = (p) => p.run('__sounding()[0]?.currentTime ?? -1');
+const addressed = (p) => p.run('__sounding()[0]?.src ?? ""');
+
+const checks = {
+  'books from the phone: added, played on into the next file, kept, and cleared away once removed': async (p) => {
+    await p.go('');
+    await p.run(spy);
+    await p.run(answer(['Emma 01.mp3', 'Emma 02.mp3'], 40));
+    await p.picture('empty');
+    await p.tap(/^Add audiobooks$/);
+    await p.tap(/^Choose audio files$/);
+    await p.offers(/^Emma/);
+    no(await stored(p) === 2, 'the files were not copied');
+    await p.picture('library');
+    await p.tap(/^Emma/);
+    await until('it plays', async () => await at(p) > 0.5);
+    await wait(900);
+    await p.picture('player');
+    const first = await addressed(p);
+    no(first.startsWith('blob:'), `plays ${first}`);
+    await p.run('__sounding()[0].currentTime = 38');
+    await until('the second file', async () => { const s = await addressed(p); return s && s !== first; });
+    await until('it plays on', async () => await at(p) > 0.5);
+    no(await at(p) < 20, 'the second file did not start at its beginning');
+    no(await p.run('__els.size') === 1, 'another element played, which a locked iPhone would not allow');
+    // The end of the book is an end: it must not start over.
+    await p.run('__sounding()[0].currentTime = 38');
+    await until('the end', async () => await at(p) < 0, 6000);
+    await wait(1500);
+    no(await at(p) < 0, 'the book went round again');
+
+    await p.go('?again');
+    await p.offers(/^Emma/);
+    await p.run(spy);
+    await p.run('window.confirm = () => true');
+    await p.run(`[...document.querySelectorAll('[aria-label^="Emma"]')].pop().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await p.tap(/^Remove from library$/);
+    await wait(500);
+    await p.go('?third');
+    await p.offers(/^Add audiobooks$/);
+    await until('the copies are gone', async () => await stored(p) === 0);
+  },
+  'a jump to the start is no end': async (p) => {
+    await p.go('');
+    await p.run(spy);
+    await p.run(answer(['Solo 01.mp3', 'Solo 02.mp3'], 40));
+    await p.tap(/^Add audiobooks$/);
+    await p.tap(/^Choose audio files$/);
+    await p.tap(/^Solo/);
+    await until('it plays', async () => await at(p) > 0.5);
+    const first = await addressed(p);
+    await p.run('__sounding()[0].currentTime = 30');
+    await wait(800);
+    await p.run('__sounding()[0].currentTime = 0');
+    await wait(1500);
+    no(await addressed(p) === first, 'it went on to the next file');
+  },
+  'TorBox, through the relay, with the key in no address': async (p) => {
+    await p.go('');
+    await p.run(`localStorage.setItem('secret:torbox_api_key', 'made-up-key')`);
+    await p.go('?signed-in');
+    await p.offers(/The Far Book/);
+    await p.run(spy);
+    await p.tap(/The Far Book/);
+    await until('it streams', async () => await at(p) > 0.5);
+    no((await addressed(p)).startsWith(`http://localhost:${cdnPort}/`), 'the sound did not come straight from the file’s own address');
+    no(relayed.some((r) => /token=made-up-key/.test(r.url)), 'no link was asked for');
+    const seen = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key/.test(n))`);
+    no(!seen.length, `the key was in an address: ${seen}`);
+  },
+  'without a connection the app still opens': async (p) => {
+    await p.go('');
+    await until('the copy is made', () => p.run('navigator.serviceWorker.ready.then((r) => !!r.active && caches.keys().then((k) => k.length === 1))'), 20000);
+    await wait(500);
+    down = true;
+    try { await p.go('?offline'); await p.offers(/^Add audiobooks$/); } finally { down = false; }
+  },
+};
+let down = false;
+site.prependListener('connection', () => {});
+const answerAs = site.listeners('request')[0];
+site.removeAllListeners('request');
+site.on('request', (req, res) => (down ? req.socket.destroy() : answerAs(req, res)));
+
+let failed = 0;
+for (const [name, check] of Object.entries(checks)) {
+  const p = await open({ port: browser.port, url, shots }, 393, 852, shots ? 2 : 1);
+  try { await check(p); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); await p.picture(`failed-${failed}`).catch(() => {}); } finally { p.close(); }
+}
+await browser.stop();
+for (const s of [site, cdn]) { s.closeAllConnections(); s.close(); }
+process.exit(failed ? 1 : 0);

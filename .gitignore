@@ -3,6 +3,7 @@ node_modules/
 /android/
 /ios/
 dist/
+dist-iphone/
 *.apk
 desktop/node_modules/
 desktop/web/
