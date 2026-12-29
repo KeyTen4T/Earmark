@@ -1,23 +1,22 @@
-// Serves the iPhone site (build.mjs), and passes on what the app asks TorBox and Audible, as those turn a browser's own
-// requests away. It keeps nothing: no accounts, no library, no keys, no log. Meant to sit behind a proxy that adds https.
-//   node iphone/server.mjs [folder] [port] [address to listen on]
+// Serves the iPhone site (build.mjs), and answers what its app asks TorBox (shared-account.mjs) and Audible, as those turn
+// a browser's own requests away. It logs no requests. Meant to sit behind a proxy that adds https.
+//   node iphone/server.mjs [site] [port] [address to listen on] [folder with torbox-key]
+// Without the last one there is no TorBox, only the site.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { sharedAccount } from './shared-account.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2',
 };
-/** The only places it will ever ask, and only below these paths. */
-export const RELAYS = {
-  torbox: { to: 'https://api.torbox.app', paths: /^\/v1\/api\//, methods: ['GET', 'POST', 'PUT', 'DELETE'], key: true },
-  audible: { to: 'https://api.audible.com', paths: /^\/1\.0\/catalog\//, methods: ['GET'], key: false },
-};
-const MAX_BODY = 12 * 1024 * 1024, MAX_AT_ONCE = 40, TIMEOUT_MS = 60_000;
+/** What is passed on as it is, and only below these paths. */
+export const RELAYS = { audible: { to: 'https://api.audible.com', paths: /^\/1\.0\/catalog\// } };
+const MAX_BODY = 1024 * 1024, MAX_AT_ONCE = 40, TIMEOUT_MS = 60_000;
 const SAFE = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
   // Keys are kept in the browser, so no script but the app's own may ever run on this page.
@@ -28,9 +27,9 @@ const SAFE = {
 export function relayTarget(method, rawUrl) {
   const m = /^\/relay\/([a-z]+)(\/[^?#]*)(\?[^#]*)?$/.exec(rawUrl);
   const relay = m && Object.hasOwn(RELAYS, m[1]) ? RELAYS[m[1]] : null;
-  if (!relay || !relay.methods.includes(method)) return null;
+  if (!relay || method !== 'GET') return null;
   const url = new URL(relay.to + m[2] + (m[3] ?? '')); // sorts out any "..", also an encoded one
-  return url.origin === relay.to && relay.paths.test(url.pathname) && !/%2f|%5c|%2e/i.test(url.pathname) ? { url, key: relay.key } : null;
+  return url.origin === relay.to && relay.paths.test(url.pathname) && !/%2f|%5c|%2e/i.test(url.pathname) ? url : null;
 }
 
 async function bodyOf(req) {
@@ -40,35 +39,42 @@ async function bodyOf(req) {
   return Buffer.concat(parts);
 }
 
-export function createServer(root, { fetchImpl = fetch } = {}) {
+export function createServer(root, { fetchImpl = fetch, account = null } = {}) {
   root = path.resolve(root);
   let busy = 0;
   const plain = (res, status, text) => { res.writeHead(status, { ...SAFE, 'content-type': 'text/plain' }); res.end(text); };
+  // Never as a page of this site: an answer is data, whatever it calls itself.
+  const data = (res, status, type = 'application/json') => res.writeHead(status, { ...SAFE, 'content-type': type, 'cache-control': 'no-store' });
+
+  async function torbox(req, res) {
+    const { pathname, searchParams } = new URL(req.url, 'http://x');
+    const body = await bodyOf(req);
+    if (body === null) return plain(res, 413, 'Too big');
+    const given = req.headers['x-relay-token'] ?? /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    const a = await account.handle({ method: req.method, route: pathname.replace(/^\/relay\/torbox\/v1\/api/, ''), query: searchParams, given, type: req.headers['content-type'], body });
+    data(res, a.status);
+    res.end(JSON.stringify(a.body));
+  }
+
+  async function passOn(req, res) {
+    const url = relayTarget(req.method, req.url);
+    if (!url) return plain(res, 404, 'Not found');
+    const gone = new AbortController();
+    res.on('close', () => gone.abort());
+    const far = await fetchImpl(url.href, { redirect: 'manual', signal: AbortSignal.any([gone.signal, AbortSignal.timeout(TIMEOUT_MS)]) });
+    if (far.status >= 300 && far.status < 400) return plain(res, 502, 'Sent elsewhere');
+    data(res, far.status, /json/.test(far.headers.get('content-type') ?? '') ? 'application/json' : 'application/octet-stream');
+    if (far.body) await pipeline(Readable.fromWeb(far.body), res); else res.end();
+  }
 
   async function relay(req, res) {
     // Only this site's own page: another site must not be able to use it from a visitor's browser.
     if (req.headers['sec-fetch-site'] !== 'same-origin') return plain(res, 403, 'Not from here');
-    const target = relayTarget(req.method, req.url);
-    if (!target) return plain(res, 404, 'Not found');
     if (busy >= MAX_AT_ONCE) return plain(res, 503, 'Busy');
     busy++;
-    const gone = new AbortController();
-    res.on('close', () => gone.abort());
-    try {
-      const headers = {};
-      for (const h of ['accept', 'content-type', ...(target.key ? ['authorization'] : [])]) if (req.headers[h]) headers[h] = req.headers[h];
-      if (target.key && req.headers['x-relay-token']) target.url.searchParams.set('token', req.headers['x-relay-token']);
-      const body = req.method === 'GET' ? undefined : await bodyOf(req);
-      if (body === null) return plain(res, 413, 'Too big');
-      const far = await fetchImpl(target.url.href, { method: req.method, headers, body, redirect: 'manual', signal: AbortSignal.any([gone.signal, AbortSignal.timeout(TIMEOUT_MS)]) });
-      if (far.status >= 300 && far.status < 400) return plain(res, 502, 'Sent elsewhere');
-      const type = far.headers.get('content-type') ?? '';
-      // Never as a page of this site: an answer is data, whatever it calls itself.
-      res.writeHead(far.status, { ...SAFE, 'content-type': /json/.test(type) ? 'application/json' : 'application/octet-stream', 'cache-control': 'no-store' });
-      if (far.body) await pipeline(Readable.fromWeb(far.body), res); else res.end();
-    } catch {
-      if (!res.headersSent) plain(res, 502, 'Could not reach it'); else res.destroy();
-    } finally { busy--; }
+    try { await (account && req.url.startsWith('/relay/torbox/v1/api/') ? torbox(req, res) : passOn(req, res)); }
+    catch { if (!res.headersSent) plain(res, 502, 'Could not reach it'); else res.destroy(); }
+    finally { busy--; }
   }
 
   return http.createServer((req, res) => {
@@ -92,6 +98,6 @@ export function createServer(root, { fetchImpl = fetch } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [root = 'dist-iphone', port = '8793', host = '127.0.0.1'] = process.argv.slice(2);
-  createServer(root).listen(Number(port), host, () => console.log(`http://${host}:${port}/`));
+  const [root = 'dist-iphone', port = '8793', host = '127.0.0.1', dir] = process.argv.slice(2);
+  createServer(root, { account: dir ? sharedAccount({ dir }) : null }).listen(Number(port), host, () => console.log(`http://${host}:${port}/${dir ? ', with TorBox' : ''}`));
 }

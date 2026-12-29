@@ -26,7 +26,16 @@ export type TBTorrent = {
   files: TBFile[] | null;
   /** Audio files the listener added from this device (src/local-books.ts), not something in the account. */
   local?: true;
+  /** TorBox's own labels, of which Earmark uses the two below. */
+  tags?: string[] | null;
 };
+
+// Two people on one TorBox account, each with a library of their own (iphone/server.mjs is the other one's side).
+/** Only in the other person's library. */
+export const TAG_OTHERS = 'earmark:other';
+/** In both libraries. */
+export const TAG_SHARED = 'earmark:shared';
+export const hasTag = (t: TBTorrent | undefined, tag: string): boolean => !!t?.tags?.includes(tag);
 
 export const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|wma)$/i;
 export const isAudio = (f: TBFile) => AUDIO_EXT.test(f.name) || !!f.mimetype?.startsWith('audio/');
@@ -157,12 +166,6 @@ export function nameFitsAudiobook(raw: string): boolean {
   return AUDIO_NAME.test(name) || !VIDEO_NAME.test(name);
 }
 
-/** The account's torrents that look like audiobooks, including ones still downloading or expired. */
-export async function listBooks(token: string): Promise<TBTorrent[]> {
-  const data = await call<TBTorrent[] | null>(token, '/torrents/mylist?bypass_cache=true');
-  return (data ?? []).filter(looksLikeAudiobook);
-}
-
 /**
  * Every torrent in the account, with no audiobook filter. The read-along builder needs this: an
  * EPUB-only torrent is not an audiobook, so `listBooks` would hide it once it finishes downloading.
@@ -170,6 +173,15 @@ export async function listBooks(token: string): Promise<TBTorrent[]> {
 export async function listTorrents(token: string): Promise<TBTorrent[]> {
   const data = await call<TBTorrent[] | null>(token, '/torrents/mylist?bypass_cache=true');
   return data ?? [];
+}
+
+/** Puts one of Earmark's two labels on a torrent instead of the other. TorBox replaces the whole list, so the rest goes along. */
+export async function markTorrent(token: string, t: TBTorrent, tag: string): Promise<void> {
+  await call(token, '/torrents/edittorrent', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ torrent_id: t.id, tags: [...(t.tags ?? []).filter((x) => x !== TAG_OTHERS && x !== TAG_SHARED), tag] }),
+  });
 }
 
 export async function verifyKey(token: string) {

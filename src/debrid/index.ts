@@ -2,7 +2,7 @@
 // the others implement `DebridService`, and here their entries get the numeric ids the rest of the app works with.
 // Pure: storage is handed in with `setDebridStore` and `setRemovalGuard`.
 import * as torbox from '../torbox';
-import { looksLikeAudiobook, isStuck, type TBTorrent } from '../torbox';
+import { hasTag, isStuck, looksLikeAudiobook, TAG_OTHERS, TAG_SHARED, type TBTorrent } from '../torbox';
 import { hashFromMagnet } from '../scrapers/bencode';
 import { alldebrid } from './alldebrid';
 import { DebridError, idFromHash, type DebridService, type Listed } from './common';
@@ -91,7 +91,43 @@ export async function findInAccount(token: string, hash: string): Promise<TBTorr
 }
 
 export async function listBooks(token: string): Promise<TBTorrent[]> {
-  return other(token) ? (await list(token)).filter(looksLikeAudiobook) : torbox.listBooks(token);
+  if (other(token)) return (await list(token)).filter(looksLikeAudiobook);
+  const all = await readTorbox(token);
+  for (const t of all) {
+    // Added here while it was already the other person's: from now on it is in both libraries.
+    if (!hasTag(t, TAG_OTHERS) || !addedHere.has(t.hash?.toLowerCase())) continue;
+    try { await claim(token, t); } catch { /* tried again at the next look */ }
+  }
+  return all.filter((t) => looksLikeAudiobook(t) && !hasTag(t, TAG_OTHERS));
+}
+
+// ---- One TorBox account, two libraries: see the labels in ../torbox. Without any label nothing here does a thing. ----
+let labelled: TBTorrent[] = [];
+const addedHere = new Map<string, number | undefined>(); // hash -> id
+async function readTorbox(token: string): Promise<TBTorrent[]> {
+  const all = await torbox.listTorrents(token);
+  labelled = all.filter((t) => hasTag(t, TAG_OTHERS) || hasTag(t, TAG_SHARED));
+  return all;
+}
+async function claim(token: string, t: TBTorrent): Promise<void> {
+  await torbox.markTorrent(token, t, TAG_SHARED);
+  t.tags = [...(t.tags ?? []).filter((x) => x !== TAG_OTHERS), TAG_SHARED];
+}
+async function addToTorbox(token: string, magnet: string, name?: string) {
+  const hash = hashFromMagnet(magnet)?.toLowerCase();
+  if (hash) addedHere.set(hash, undefined);
+  const theirs = labelled.find((t) => hash && t.hash?.toLowerCase() === hash && hasTag(t, TAG_OTHERS) && !isStuck(t));
+  if (theirs) try { await claim(token, theirs); return { torrent_id: theirs.id, hash: theirs.hash, name: theirs.name }; } catch { /* gone meanwhile: added like any other */ }
+  const res = await torbox.addMagnet(token, magnet, name);
+  if (hash) addedHere.set(hash, res?.torrent_id);
+  return res;
+}
+async function deleteFromTorbox(token: string, id: number): Promise<void> {
+  // Only asked again where two people share the account: the other may have taken this book since.
+  const t = labelled.length ? (await readTorbox(token)).find((x) => x.id === id) : undefined;
+  for (const [hash, added] of addedHere) if (added === id || hash === t?.hash?.toLowerCase()) addedHere.delete(hash);
+  if (hasTag(t, TAG_SHARED)) return torbox.markTorrent(token, t!, TAG_OTHERS); // it stays theirs
+  return torbox.deleteTorrent(token, id);
 }
 
 export async function verifyKey(token: string): Promise<void> {
@@ -101,7 +137,7 @@ export async function verifyKey(token: string): Promise<void> {
 
 export async function addMagnet(token: string, magnet: string, name?: string): Promise<{ torrent_id?: number; queued_id?: number; hash: string; name?: string }> {
   const o = other(token);
-  if (!o) return torbox.addMagnet(token, magnet, name);
+  if (!o) return addToTorbox(token, magnet, name);
   // Unlike TorBox, these add a second copy of a torrent they already have.
   const hash = hashFromMagnet(magnet);
   if (hash) await list(token);
@@ -117,7 +153,7 @@ export async function addMagnet(token: string, magnet: string, name?: string): P
 
 export async function deleteTorrent(token: string, id: number): Promise<void> {
   const o = other(token);
-  if (!o) return torbox.deleteTorrent(token, id);
+  if (!o) return deleteFromTorbox(token, id);
   const hit = await find(token, id);
   // One copy that can't be removed doesn't keep the others, and trying again asks only for what is left.
   const left: string[] = [];

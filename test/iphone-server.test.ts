@@ -1,4 +1,4 @@
-// The iPhone site's server: it may only ever pass things on to the two services it was made for, and keeps nothing.
+// The iPhone site's server: what it passes on, and the second library on one TorBox account.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -8,15 +8,140 @@ import { test } from 'node:test';
 // @ts-ignore -- plain JavaScript
 import { createServer, relayTarget } from '../iphone/server.mjs';
 
-test('the relay reaches only the services it was made for', () => {
-  assert.equal(relayTarget('GET', '/relay/torbox/v1/api/torrents/mylist?bypass_cache=true').url.href, 'https://api.torbox.app/v1/api/torrents/mylist?bypass_cache=true');
-  assert.equal(relayTarget('GET', '/relay/audible/1.0/catalog/products?x=1').key, false);
+// @ts-ignore
+import { sharedAccount } from '../iphone/shared-account.mjs';
+import * as debrid from '../src/debrid';
+
+test('only the catalogue is passed on as it is', () => {
+  assert.equal(relayTarget('GET', '/relay/audible/1.0/catalog/products?x=1').href, 'https://api.audible.com/1.0/catalog/products?x=1');
   for (const [method, url] of [
-    ['GET', '/relay/other/v1/api/x'], ['GET', '/relay/constructor/v1/api/x'], ['GET', '/relay/torbox/'], ['GET', '/relay/torbox//evil.example/v1/api/'],
-    ['GET', '/relay/torbox/v1/api/../../admin'], ['GET', '/relay/torbox/v1/api/%2e%2e/%2e%2e/admin'], ['GET', '/relay/torbox/v1/api/..%2f..%2fadmin'],
-    ['GET', '/relay/torbox@evil.example/v1/api/x'], ['POST', '/relay/audible/1.0/catalog/products'], ['PATCH', '/relay/torbox/v1/api/x'],
+    ['GET', '/relay/torbox/v1/api/torrents/mylist'], ['GET', '/relay/constructor/1.0/catalog/x'], ['GET', '/relay/audible//evil.example/1.0/catalog/'],
+    ['GET', '/relay/audible/1.0/catalog/../../user'], ['GET', '/relay/audible/1.0/catalog/%2e%2e/%2e%2e/user'], ['GET', '/relay/audible/1.0/catalog/..%2f..%2fuser'],
+    ['GET', '/relay/audible@evil.example/1.0/catalog/x'], ['POST', '/relay/audible/1.0/catalog/products'],
   ]) assert.equal(relayTarget(method, url), null, `${method} ${url}`);
 });
+
+const KEY = 'the-owners-key', magnet = (h: string) => `magnet:?xt=urn:btih:${h}`;
+const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40));
+
+/** A made-up TorBox account that both people use. */
+function torbox() {
+  let next = 10;
+  const items: any[] = [];
+  const asked: { url: string; auth: string; method: string }[] = [];
+  const put = (hash: string, tags: string[] = []) => { const t = { id: next++, hash, name: `Book ${hash[0]}`, size: 5, auth_id: 'private', tags, download_finished: true, download_present: true, progress: 1, files: [{ id: 0, name: 'x/1.mp3', size: 5, s3_path: 'private' }] }; items.push(t); return t; };
+  const fetcher = async (url: string, init: any = {}) => {
+    const headers = new Headers(init.headers), u = new URL(url), method = init.method ?? 'GET';
+    asked.push({ url, auth: headers.get('authorization') ?? '', method });
+    const say = (data: any, status = 200, error: string | null = null) => new Response(JSON.stringify({ success: status === 200, error, detail: error ?? '', data }), { status });
+    if (headers.get('authorization') !== `Bearer ${KEY}`) return say(null, 401, 'BAD_TOKEN');
+    const route = u.pathname.replace('/v1/api', ''), json = () => JSON.parse(init.body), at = (id: number) => items.find((t) => t.id === id);
+    if (route === '/torrents/mylist') return say(structuredClone(items));
+    if (route === '/torrents/createtorrent') {
+      const hash = /btih:(\w+)/.exec(init.body.get('magnet'))![1], had = items.find((t) => t.hash === hash);
+      return say({ torrent_id: (had ?? put(hash)).id, hash });
+    }
+    if (route === '/torrents/edittorrent') { const j = json(); if (!at(j.torrent_id)) return say(null, 404, 'ITEM_NOT_FOUND'); at(j.torrent_id).tags = j.tags; return say(null); }
+    if (route === '/torrents/controltorrent') { const j = json(); if (j.operation === 'delete') items.splice(items.indexOf(at(j.torrent_id)), 1); return say(null); }
+    if (route === '/torrents/requestdl') return say(`https://cdn.example/${u.searchParams.get('torrent_id')}/${u.searchParams.get('file_id')}`);
+    return say(null, 500, 'UNEXPECTED');
+  };
+  return { items, asked, put, fetcher };
+}
+
+async function household(run: (h: any) => Promise<void>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-shared-')), box = torbox(), real = globalThis.fetch;
+  fs.writeFileSync(path.join(dir, 'torbox-key'), `${KEY}\n`);
+  const start = () => sharedAccount({ dir, fetchImpl: box.fetcher });
+  let account = start();
+  const code = fs.readFileSync(path.join(dir, 'code'), 'utf8').trim();
+  const her = async (method: string, route: string, o: any = {}) => {
+    const [r, q] = route.split('?');
+    const form = o.form && new Response(Object.entries(o.form).reduce((f, [k, v]) => (f.append(k, String(v)), f), new FormData()));
+    return account.handle({ method, route: r, query: new URLSearchParams(q), given: 'given' in o ? o.given : code, type: form ? form.headers.get('content-type') : 'application/json',
+      body: form ? Buffer.from(await form.arrayBuffer()) : Buffer.from(JSON.stringify(o.json ?? {})) });
+  };
+  globalThis.fetch = box.fetcher as any;
+  try {
+    await run({ ...box, dir, code, her, restart: () => { account = start(); },
+      hers: async () => (await her('GET', '/torrents/mylist')).body.data.map((t: any) => t.hash),
+      his: async () => (await debrid.listBooks(KEY)).map((t) => t.hash),
+      sheAdds: (h: string) => her('POST', '/torrents/createtorrent', { form: { magnet: magnet(h) } }),
+      sheRemoves: (id: number) => her('POST', '/torrents/controltorrent', { json: { torrent_id: id, operation: 'delete' } }),
+    });
+  } finally { globalThis.fetch = real; fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('one TorBox account, two libraries', () => household(async ({ put, items, his, hers, sheAdds, sheRemoves, restart }) => {
+  put(A, ['my own label']);
+  assert.deepEqual(await hers(), [], 'she sees his books');
+  await sheAdds(B);
+  assert.deepEqual(await hers(), [B]);
+  assert.deepEqual(await his(), [A], 'he sees hers');
+
+  // She takes one he has: both have it, and his label stays.
+  const { body } = await sheAdds(A);
+  assert.equal(body.data.torrent_id, items[0].id);
+  assert.deepEqual((await hers()).sort(), [A, B]);
+  assert.deepEqual(await his(), [A]);
+  assert.deepEqual(items[0].tags, ['my own label', 'earmark:shared']);
+  restart();
+  assert.deepEqual((await hers()).sort(), [A, B], 'forgotten after a restart');
+
+  await sheRemoves(items[0].id); // hers no longer, still his
+  assert.deepEqual(await hers(), [B]);
+  assert.deepEqual(await his(), [A]);
+  assert.deepEqual(items[0].tags, ['my own label']);
+  await sheRemoves(items[1].id); // nobody else's: gone
+  assert.deepEqual(items.map((t: any) => t.hash), [A]);
+}));
+
+test('he adds one of hers, and either can remove it without the other losing it', () => household(async ({ items, his, hers, sheAdds, sheRemoves }) => {
+  await sheAdds(B); await hers(); await his();
+  const n = items.length;
+  await debrid.addMagnet(KEY, magnet(B));
+  assert.equal(items.length, n);
+  assert.deepEqual(await his(), [B]);
+  assert.deepEqual(await hers(), [B]);
+  await debrid.deleteTorrent(KEY, items[0].id);
+  assert.deepEqual(await his(), []);
+  assert.deepEqual(await hers(), [B], 'his removing took hers away');
+  await debrid.addMagnet(KEY, magnet(B)); await his();
+  await sheRemoves(items[0].id);
+  assert.deepEqual(await his(), [B], 'her removing took his away');
+  await debrid.deleteTorrent(KEY, items[0].id);
+  assert.equal(items.length, 0);
+}));
+
+test('added by him when his app did not know it was hers yet', () => household(async ({ his, hers, sheAdds }) => {
+  await his();
+  await sheAdds(C); await hers();
+  await debrid.addMagnet(KEY, magnet(C));
+  assert.deepEqual(await his(), [C]);
+  assert.deepEqual(await hers(), [C]);
+}));
+
+test('she can reach nothing of his, and learns nothing about the account', () => household(async ({ put, items, asked, her, sheRemoves, sheAdds, hers }) => {
+  put(A);
+  for (const given of [undefined, '', 'wrong', KEY]) assert.equal((await her('GET', '/torrents/mylist', { given })).status, 401);
+  assert.equal(asked.length, 0, 'TorBox was asked for a stranger');
+  assert.equal((await sheRemoves(items[0].id)).status, 404);
+  assert.equal((await her('POST', '/torrents/controltorrent', { json: { all: true, operation: 'delete' } })).status, 404);
+  assert.equal((await her('GET', `/torrents/requestdl?torrent_id=${items[0].id}&file_id=0`)).status, 404);
+  for (const [m, r] of [['PUT', '/torrents/edittorrent'], ['GET', '/user/settings'], ['GET', '/torrents/exportdata'], ['POST', '/webdl/createwebdownload'], ['GET', '/torrents/mylist/../../user/me']]) assert.equal((await her(m, r)).status, 404, r);
+  assert.equal(items.length, 1);
+  await sheAdds(B);
+  await hers();
+  const all = [await her('GET', '/torrents/mylist'), await her('GET', '/user/me'), await her('GET', `/torrents/requestdl?torrent_id=${items[1].id}&file_id=0&token=x`)];
+  assert.equal(all[2].body.data, `https://cdn.example/${items[1].id}/0`);
+  assert.ok(!/private|the-owners-key|earmark:/.test(JSON.stringify(all)), 'something of the owner’s leaked');
+}));
+
+test('a damaged list of her books stops the server instead of starting empty', () => household(async ({ dir, sheAdds, restart }) => {
+  await sheAdds(B);
+  fs.writeFileSync(path.join(dir, 'library.json'), '{"v":1,"bo');
+  assert.throws(restart);
+}));
 
 test('the site: files, keys as headers, and nothing for other sites', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-iphone-'));
@@ -25,7 +150,8 @@ test('the site: files, keys as headers, and nothing for other sites', async () =
   fs.writeFileSync(path.join(root, 'secret'), 'not for you');
   const asked: any[] = [];
   let answer = () => new Response('{"success":true}', { headers: { 'content-type': 'application/json', 'set-cookie': 'a=b' } });
-  const server = createServer(path.join(root, 'site'), { fetchImpl: async (url: string, init: any) => { asked.push({ url, ...init }); return answer(); } });
+  const server = createServer(path.join(root, 'site'), { fetchImpl: async (url: string, init: any) => { asked.push({ url, ...init }); return answer(); },
+    account: { handle: async (r: any) => ({ status: 200, body: { method: r.method, route: r.route, file: r.query.get('file_id'), given: r.given, body: String(r.body) } }) } });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as any;
   // Not fetch: it tidies addresses up and refuses the sec- headers.
@@ -41,24 +167,21 @@ test('the site: files, keys as headers, and nothing for other sites', async () =
     for (const p of ['/../secret', '/%2e%2e/secret', '/..%2fsecret', '/nothing', '/%00']) assert.notEqual((await ask(p)).status, 200, p);
 
     const key = { authorization: 'Bearer K', 'x-relay-token': 'K', cookie: 'c=1' };
-    assert.equal((await ask('/relay/torbox/v1/api/x', key)).status, 403);
+    assert.equal((await ask('/relay/audible/1.0/catalog/x', key)).status, 403);
     assert.equal((await ask('/relay/torbox/v1/api/x', { ...key, 'sec-fetch-site': 'cross-site' })).status, 403);
     assert.equal(asked.length, 0);
 
-    const ok = await ask('/relay/torbox/v1/api/torrents/requestdl?file_id=2', { ...own, ...key });
+    const ok = await ask('/relay/audible/1.0/catalog/products', { ...own, ...key });
     assert.equal(ok.text, '{"success":true}');
     assert.equal(ok.headers['set-cookie'], undefined);
-    assert.equal(asked[0].url, 'https://api.torbox.app/v1/api/torrents/requestdl?file_id=2&token=K');
-    assert.deepEqual(asked[0].headers, { authorization: 'Bearer K' });
-
-    await ask('/relay/audible/1.0/catalog/products', { ...own, ...key });
-    assert.deepEqual(asked[1].headers, {}, 'a key went to a service it is not for');
-    assert.ok(!asked[1].url.includes('token'));
-
+    assert.equal(asked[0].headers, undefined, 'something of the visitor’s was passed on');
     answer = () => new Response('<script>', { headers: { 'content-type': 'text/html' } });
-    assert.equal((await ask('/relay/torbox/v1/api/x', own)).headers['content-type'], 'application/octet-stream');
+    assert.equal((await ask('/relay/audible/1.0/catalog/x', own)).headers['content-type'], 'application/octet-stream');
     answer = () => new Response(null, { status: 302, headers: { location: 'http://10.0.0.1/' } });
-    assert.equal((await ask('/relay/torbox/v1/api/x', own)).status, 502);
-    assert.equal((await ask('/relay/torbox/v1/api/x', own, 'POST', Buffer.alloc(13 * 1024 * 1024))).status, 413);
+    assert.equal((await ask('/relay/audible/1.0/catalog/x', own)).status, 502);
+
+    const mine = await ask('/relay/torbox/v1/api/torrents/requestdl?file_id=2', { ...own, ...key }, 'POST', Buffer.from('hi'));
+    assert.deepEqual(JSON.parse(mine.text), { method: 'POST', route: '/torrents/requestdl', file: '2', given: 'K', body: 'hi' });
+    assert.equal((await ask('/relay/torbox/v1/api/x', own, 'POST', Buffer.alloc(2 * 1024 * 1024))).status, 413);
   } finally { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -1,8 +1,12 @@
 // Uses the iPhone site in headless Chrome, with made-up books and a made-up TorBox:  node iphone/check.mjs [site] [folder for pictures]
 // Chrome is not Safari: what iOS does with the phone locked can only be seen on an iPhone.
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { open, startChrome, wait } from '../tools/screens/page.mjs';
 import { createServer } from './server.mjs';
+import { sharedAccount } from './shared-account.mjs';
 
 const [root = 'dist-iphone', shots] = process.argv.slice(2);
 const no = (ok, what) => { if (!ok) throw new Error(what); };
@@ -25,15 +29,22 @@ const cdn = http.createServer((req, res) => {
 });
 const cdnPort = await listen(cdn);
 const relayed = [];
+const theirs = { id: 4, hash: 'b'.repeat(40), name: 'The Owner’s Book', size: 9e6, created_at: '2026-12-01T00:00:00Z', download_finished: true, download_present: true, download_state: 'cached', progress: 1,
+  files: [{ id: 1, name: 'x/01.mp3', size: 9e6, mimetype: 'audio/mpeg' }] };
 const book = { id: 5, hash: 'a'.repeat(40), name: 'Jane Tester - The Far Book', size: 9e6, created_at: '2026-12-01T00:00:00Z', download_finished: true, download_present: true, download_state: 'cached', progress: 1,
   files: [1, 2].map((id) => ({ id, name: `The Far Book/0${id}.mp3`, size: sound.length, mimetype: 'audio/mpeg' })) };
-const site = createServer(root, { fetchImpl: async (url, init) => {
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-check-'));
+fs.writeFileSync(path.join(dir, 'torbox-key'), 'made-up-key');
+fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ v: 1, books: { [book.hash]: { added: Date.now(), own: true, labelled: false } } }));
+const account = sharedAccount({ dir, fetchImpl: async (url, init) => {
   relayed.push({ url, auth: init.headers.authorization });
   const json = (data) => new Response(JSON.stringify({ success: true, data }), { headers: { 'content-type': 'application/json' } });
-  if (url.includes('/torrents/mylist')) return json([book]);
+  if (url.includes('/torrents/mylist')) return json([theirs, book]);
   if (url.includes('/requestdl')) return json(`http://localhost:${cdnPort}/${/file_id=(\d+)/.exec(url)[1]}.mp3`);
-  return json(url.includes('/user/me') ? { email: 'made-up' } : []);
+  return json([]);
 } });
+const code = fs.readFileSync(path.join(dir, 'code'), 'utf8').trim();
+const site = createServer(root, { account, fetchImpl: async () => new Response('{}') });
 const url = `http://127.0.0.1:${await listen(site)}/`;
 const browser = await startChrome();
 
@@ -102,18 +113,25 @@ const checks = {
     await wait(1500);
     no(await addressed(p) === first, 'it went on to the next file');
   },
-  'TorBox, through the relay, with the key in no address': async (p) => {
+  'TorBox with a code: only their own books, and neither code nor key in an address': async (p) => {
     await p.go('');
-    await p.run(`localStorage.setItem('secret:torbox_api_key', 'made-up-key')`);
-    await p.go('?signed-in');
+    await p.tap(/^Settings$/);
+    await p.tap(/Connect a debrid service/);
+    await p.offers(/^Continue$/);
+    await p.run(`(() => { const i = document.querySelector('input[type=password]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '${code}'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await p.tap(/^Continue$/);
+    await wait(500);
+    if ((await p.names()).includes('Library')) await p.tap(/^Library$/);
     await p.offers(/The Far Book/);
+    no(!/Owner/.test(await p.text()), 'the owner’s book shows');
+    await p.picture('her-library');
     await p.run(spy);
     await p.tap(/The Far Book/);
     await until('it streams', async () => await at(p) > 0.5);
     no((await addressed(p)).startsWith(`http://localhost:${cdnPort}/`), 'the sound did not come straight from the file’s own address');
     no(relayed.some((r) => /token=made-up-key/.test(r.url)), 'no link was asked for');
-    const seen = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key/.test(n))`);
-    no(!seen.length, `the key was in an address: ${seen}`);
+    const seen = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key|earmark-[\\w-]{20}/.test(n))`);
+    no(!seen.length, `the key or code was in an address: ${seen}`);
   },
   'without a connection the app still opens': async (p) => {
     await p.go('');
@@ -136,4 +154,5 @@ for (const [name, check] of Object.entries(checks)) {
 }
 await browser.stop();
 for (const s of [site, cdn]) { s.closeAllConnections(); s.close(); }
+fs.rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);
