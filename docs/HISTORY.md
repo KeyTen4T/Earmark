@@ -11,6 +11,16 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: a web app for an iPhone, chapter names, sources asked again** (28 Dec, branch `claude/project-thread-kc94ly`), asked for by the user, for a second person without a paid Apple account.
+  - `iphone/` wraps the web export for the Home Screen and has its own small server. `iphone/README.md` says how it works and is set up; `npm test` covers the server, `iphone/check.mjs` the app in headless Chrome.
+  - Two people can share one TorBox account with a library each. The labels are letters only (`earmarkother`, `earmarkshared`): TorBox silently drops a colon, so with one neither side knew its own again. A version without this shows the other person's books too.
+  - Chapter names no longer come from the chapters' pictures (`src/chapters/embedded.ts`; `EMBEDDED_CACHE_VERSION` reads old ones again). Tried on the seven real files that showed it.
+  - A source answering with an error of its own (500 and up) is asked up to three more times (`src/scrapers/engine.ts`): one the user has fails about one request in five.
+- **Not released: the Kindle syncs by itself while you read and when it wakes up** (28 Dec, branch `claude/project-thread-dn1ueu`), asked for by the user, who wanted "Sync this book now" to be automatic.
+  - Before, it synced only on opening and closing a book, going to sleep and KOReader's `NetworkConnected`. A Kindle left awake told nothing, and one that woke up asked nothing: KOReader sends that event after sleep only with its own setting to restore Wi-Fi.
+  - `earmark_auto.lua`: 15 s after a page is turned, then at most every 2 minutes, and nothing while no page is turned; on waking it tries up to five times in 80 s. It runs beside KOReader like following does, uses only Wi-Fi that is on, and asks nothing asleep.
+  - While pages are being turned it never moves the page. Listened and read since the last sync: the usual question. A sync that KOReader waits for ends the one beside it, so an older place is never written last.
+  - Checked with the plugin's tests, also on the Kindle's own LuaJIT, then by the user on their Kindle and phone: "worked". Battery use not measured.
 - **Not released: read-along styles, Scroll and Book** (28 Dec, branch `claude/project-thread-iwiiyo`, on top of the themes branch), asked for by the user: "a flipping page with a book opening animation when read is clicked. This would be enabled similar to app themes".
   - Settings → Look → Read-along (`src/read-style.ts`, `src/use-read-style.ts`, `ReadStylePicker.tsx`), kept per device like the theme (`read_style`). Scroll is the old look and the default. Book is `src/components/BookPages.tsx`; `ReadalongView` still loads the text and knows the place for both.
   - A page is a number of equally high lines (`src/readalong/pages.ts`): paragraphs are indented, not spaced, so turning on and back lands on the same page. Lines are counted by laying the paragraphs around the open pages out once, unseen. A page can turn in the middle of a paragraph; the line is worked out from the word being read.
