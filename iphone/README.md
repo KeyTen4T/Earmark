@@ -15,7 +15,7 @@ Every phone keeps its own places and books from files. Nothing of anyone's is bu
 
 ## One TorBox account, two libraries
 
-The owner's TorBox key is only on the server. The other person pastes a code into the app where it asks for a TorBox key, and
+The owner's TorBox key is only on the server. The other person enters a code when the app first opens, and
 the server answers in TorBox's place: only their own books, and adding, playing and removing those. Nothing else of the account is reachable.
 
 - Whose book is whose: `library.json` on the server, and a label in the TorBox account. `earmark:other` is only the other
