@@ -8,6 +8,8 @@ export const NOTHING = { sources: [], disabled: [], ebookSearchUrl: '', ebookSer
 /** As the app introduces itself to a source (src/scrapers/engine.ts). */
 const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36';
 const MAX_ANSWER = 8 * 1024 * 1024, MAX_HOPS = 4;
+/** A busy site often answers the same question a moment later. */
+const AGAIN_MS = [500, 1500, 3000];
 
 /** Looked at each time, so a new file counts at once. One that can't be read says so in the log and gives nothing. */
 export function readSetup(dir) {
@@ -39,8 +41,17 @@ export function hostsOf(setup) {
   return hosts;
 }
 
-/** Asks one of those sites. Null when the address, or one it sends on to, is none of theirs. */
-export async function askSource(setup, { address, method, type, accept, body }, { fetchImpl, signal }) {
+/** Asks one of those sites, again if it stumbles over a question that changes nothing. */
+export async function askSource(setup, request, { again = AGAIN_MS, ...how }) {
+  for (let i = 0; ; i++) {
+    const res = await askOnce(setup, request, how).catch((e) => { if (request.method !== 'GET' || i >= again.length || how.signal?.aborted || e.message === 'too big') throw e; });
+    if (res === null || (res && (res.status < 500 || request.method !== 'GET' || i >= again.length))) return res;
+    await new Promise((ok) => setTimeout(ok, again[i]));
+  }
+}
+
+/** Null when the address, or one it sends on to, is none of theirs. */
+async function askOnce(setup, { address, method, type, accept, body }, { fetchImpl, signal }) {
   const hosts = hostsOf(setup);
   let init = { method, ...(method === 'POST' ? { body } : {}) };
   for (let hop = 0; hop < MAX_HOPS; hop++) {
