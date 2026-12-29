@@ -64,6 +64,8 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
+- Not released: the iPhone web app on a real iPhone: sound with the phone locked, going on to the next file, the lock screen's buttons (tried in headless Chrome only). Also the other person's books staying hidden in the user's own app.
+- Not released: what the Kindle syncing by itself costs in battery (the syncing itself "worked" on the user's Kindle, 28 Dec).
 - Not released: the read-along's Book style (`BookPages.tsx`, `PageCurl.kt`, `PageBend.tsx`), pinching the text (`PinchText.kt`) and the button that hides the controls, on a real phone or TV (tried in headless Chrome and an Android emulator; the user tried the first version on their Pixel 7).
 - Not released: seven more themes, the Library's long-press menu in groups (`MenuGroup` in `src/components/ui.tsx`) and the new order of Settings, on a phone or a TV (tried in headless Chrome only).
 - Not released: the Kindle staying put when Earmark starts playing after reading on it (tried in headless Chrome only).

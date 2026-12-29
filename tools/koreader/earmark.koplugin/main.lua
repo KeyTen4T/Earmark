@@ -11,6 +11,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local _ = require("gettext")
 local core = require("earmark_core")
+local Auto = require("earmark_auto")
 local Follow = require("earmark_follow")
 local Watch = require("earmark_watch")
 local gist = require("earmark_gist")
@@ -120,6 +121,8 @@ function Earmark:onReaderReady()
     UIManager:scheduleIn(1, function() self:sync("open") end)
     self.follow = Follow:new(self, readToken)
     if G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
+    self.auto = Auto:new(self, readToken)
+    self.auto:start()
 end
 
 --- When a page was last turned (this device's clock). KOReader tells before it knows the new place, so where to is asked later.
@@ -127,6 +130,7 @@ function Earmark:onPageUpdate()
     if not self.state or self.jumping then return end
     if self.follow and self.follow:playing() then return self.follow:turned() end -- looking around, while the book is listened to
     self.state.read_at = os.time()
+    if self.auto then self.auto:turned() end
 end
 Earmark.onPosUpdate = Earmark.onPageUpdate
 
@@ -146,19 +150,22 @@ end
 function Earmark:onSuspend()
     self.watch:stop()
     if self.follow then self.follow:stop() end
+    if self.auto then self.auto:stop() end
     self:sync("leave")
 end
 function Earmark:onResume()
     if not self.gone then self.watch:start() end
     if self.state and self.follow and G_reader_settings:isTrue("earmark_follow") then self.follow:start() end
+    if self.state and self.auto then self.auto:start(); self.auto:wake() end
     if not self.ui.document then self:lookForBooks() end
 end
 function Earmark:onCloseDocument()
     self.watch:stop()
     if self.follow then self.follow:stop() end
+    if self.auto then self.auto:stop() end
     self:sync("leave")
     self:save() -- KOReader saves after this, when the state is gone
-    self.state, self.follow = nil, nil
+    self.state, self.follow, self.auto = nil, nil, nil
 end
 function Earmark:onSaveSettings() self:save() end
 
@@ -187,6 +194,11 @@ function Earmark:fetch(token)
     end
     if not files then return nil, err end
     files.id = id
+    return self:timed(files)
+end
+
+--- With how far GitHub's clock is ahead of this one.
+function Earmark:timed(files)
     files.offset = (core.http_time(files.date) or os.time()) - os.time()
     return files
 end
@@ -250,7 +262,7 @@ function Earmark:spot(here)
     return xp, check ~= 0 and check or nil
 end
 
---- why: "open", "leave" (nothing may be asked, and it must be quick) or "menu" (says what happened).
+--- Syncs while KOReader waits for it. why: "open", "leave" (nothing may be asked, and it must be quick) or "menu" (says what happened).
 function Earmark:sync(why)
     if not self.state or self.asking then return end
     local by_hand = why == "menu"
@@ -265,6 +277,7 @@ function Earmark:sync(why)
         if by_hand then NetworkMgr:runWhenOnline(function() self:sync("menu") end) end
         return -- a page turned offline is kept, and sent when there is a connection
     end
+    if self.auto then self.auto:drop() end -- never two at a time: the older one could be written last
     local ok, err = pcall(self.exchange, self, token, why)
     if not ok then
         logger.warn("Earmark: sync failed:", err)
@@ -283,22 +296,40 @@ function Earmark:exchange(token, why)
         return
     end
     self.files = files
+    self:settle(token, files, why)
+end
+
+--- What was asked for beside KOReader (earmark_auto.lua). why: "wake" (the reader woke up) or "read" (pages are being turned).
+function Earmark:heard(files, why)
+    local token = readToken()
+    if not self.state or self.asking or not token then return end
+    self:timed(files)
+    local ok, err = pcall(self.settle, self, token, files, why)
+    if not ok then logger.warn("Earmark: sync failed:", err) end
+    if why == "wake" then books.take(files.waiting, os.time() + files.offset) end
+end
+
+--- Compares the two places and does what follows from it.
+function Earmark:settle(token, files, why)
+    local by_hand, beside = why == "menu", why == "wake" or why == "read"
     local state = self.state
     local book = state.key and files.to[state.key]
     -- Not linked yet, or its read-along was made again from another EPUB.
     if not book or book.epub ~= state.epub then
         if not self:link(files.to, by_hand) then
             if by_hand then say(_("This isn’t a book you are listening to in Earmark, or not the same EPUB. Listen to it for a moment, pause, and try again.")) end
+            if self.auto then self.auto.unknown = true end -- not asked about again for every page
             return
         end
+        if self.auto then self.auto.unknown = nil end
         book = files.to[state.key]
         if why ~= "leave" then UIManager:show(Notification:new{ text = _("Earmark: found this book") }) end
     end
     local what = core.decide(state, book, self:hasRead())
-    if what == "jump" and why ~= "leave" then
+    if what == "jump" and why ~= "leave" and why ~= "read" then -- never away from a page somebody is reading
         self:jump(book)
     elseif what == "send" then
-        self:send(token, files, state.read_at, by_hand)
+        self:send(token, files, state.read_at, by_hand, beside)
     elseif what == "ask" and why ~= "leave" then
         self.asking = true
         UIManager:show(ConfirmBox:new{
@@ -335,19 +366,27 @@ function Earmark:jump(book)
     UIManager:show(Notification:new{ text = _("Moved to where you stopped listening") })
 end
 
-function Earmark:send(token, files, read_at, tell)
+--- beside: without KOReader waiting for it.
+function Earmark:send(token, files, read_at, tell, beside)
     local state = self.state
     local here = self:here()
     local at = ((read_at or os.time()) + files.offset) * 1000
     local xp, check = self:spot(here)
     if not xp then return end
     files.from[state.key] = { xp = xp, epub = state.epub, at = at, check = check }
+    local what = { at = at, here = here }
+    if beside then return self.auto:write(token, files.id, files.from, what) end
     local ok, err = gist.write(request, token, files.id, files.from)
-    if ok then
-        state.sent, state.place, state.read_at = at, here, nil
-        self:save()
-    end
+    if ok then self:wasSent(what) end
     if tell then say(ok and _("Earmark will go on from this page.") or err) end
+end
+
+--- Earmark has this place now. Pages turned since then are still to be sent.
+function Earmark:wasSent(what)
+    local state = self.state
+    state.sent, state.place = what.at, what.here
+    if self:here() == what.here then state.read_at = nil end
+    self:save()
 end
 
 -- ---- Menu ----

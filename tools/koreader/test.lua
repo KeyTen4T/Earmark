@@ -399,6 +399,62 @@ test("switched off, nothing is asked", function()
     clock = 1; playing(2, 8, 5); local b = follow(P(2, 1)); b.plugin.watch:stop(); b.plugin:toggleFollow(); pass(5); local n = #calls
     pass(100); assert(#calls == n and not b.lit()); b.plugin:toggleFollow(); pass(5); assert(#calls > n)
 end)
+-- ---- Syncing by itself ----
+--- A book open at a page and already known, nothing playing, Earmark's place told, the first sync done.
+local function reading(at)
+    clock = 1; files["earmark-live.json"], files["earmark-books.json"] = nil, nil
+    local b = follow(at); b.plugin:toggleFollow() -- off
+    told(1, 1, 1000); pass(4)
+    b.turn(at); b.plugin:followed(); calls = {}
+    return b
+end
+local function writes() local n = 0; for _, m in ipairs(calls) do if m == "PATCH" then n = n + 1 end end; return n end
+test("a page read is sent by itself, without a word", function()
+    local b = reading(P(2, 1)); shown = {}
+    b.turn(P(3, 3)); pass(14); assert(#calls == 0); pass(3)
+    assert(sent() and sent().xp == P(2, 3) and writes() == 1 and #shown == 0 and not b.plugin:hasRead())
+    pass(3000); assert(#calls <= 12, "and then only the look for books every five minutes")
+    local n = #calls; b.plugin:onCloseDocument(); assert(#calls == n, "nothing left to send")
+end)
+test("reading on is sent every two minutes at most, with the last page", function()
+    local b = reading(P(2, 1))
+    for n = 1, 12 do b.turn(P(3 + math.floor(n / 11), n)); pass(30) end
+    assert(writes() >= 3 and writes() <= 4, writes()); pass(130)
+    assert(sent().xp == P(3, 12) and not b.plugin:hasRead()); b.plugin:onCloseDocument()
+end)
+test("a page looked at and left again is not sent", function()
+    local b = reading(P(2, 1)); b.turn(P(5, 1)); b.turn(P(2, 1)); pass(60); assert(#calls == 0); b.plugin:onCloseDocument()
+end)
+test("waking up goes to where the listening is, once Wi-Fi is back", function()
+    local b = reading(P(2, 1)); b.plugin:onSuspend(); assert(#calls == 0)
+    online = false; b.plugin:onResume(); told(3, 15, (5000 + clock) * 1000); pass(10); assert(#calls == 0 and b.page() == 1)
+    online = true; pass(12); assert(b.page() == page_of(P(4, 15)) and last().kind == "note" and writes() == 0)
+    b.plugin:onCloseDocument(); assert(sent() == nil, "a jump is not reading")
+end)
+test("without Wi-Fi it gives up waking, and a page goes out later", function()
+    local b = reading(P(2, 1)); b.plugin:onSuspend(); online = false; b.plugin:onResume(); b.turn(P(3, 3)); pass(200)
+    assert(#calls == 0 and sent() == nil); online = true; pass(130); assert(sent().xp == P(2, 3)); b.plugin:onCloseDocument()
+end)
+test("nothing is asked while asleep or once closed", function()
+    local b = reading(P(2, 1)); b.turn(P(3, 3)); b.plugin:onSuspend(); assert(sent()); local n = #calls; pass(1000); assert(#calls == n)
+    b.plugin:onResume(); b.plugin:onCloseDocument(); b.plugin:onCloseWidget(); n = #calls; pass(1000); assert(#calls == n)
+end)
+test("listened and read meanwhile: asks once, and never moves a page that is being read", function()
+    local b = reading(P(2, 1)); told(4, 4, (5000 + clock) * 1000); b.turn(P(3, 3)); pass(20)
+    assert(last().kind == "ask" and writes() == 0 and b.page() == page_of(P(3, 3))); local n = #calls
+    b.turn(P(3, 5)); pass(250); assert(#calls == n)
+    last().cancel_callback(); assert(sent().xp == P(2, 5)); b.plugin:onCloseDocument()
+end)
+test("trouble is waited out quietly, and a page turned while sending is kept", function()
+    local b = reading(P(2, 1)); shown = {}; answer = 500; b.turn(P(3, 3)); pass(100); assert(#shown == 0 and #calls == 1)
+    answer = nil; pass(60); assert(sent().xp == P(2, 3))
+    b.turn(P(3, 5)); b.plugin:wasSent({ at = sent().at, here = P(3, 4) }); assert(b.plugin:hasRead() and b.plugin.state.read_at)
+    b.plugin:onCloseDocument(); assert(sent().xp == P(2, 5))
+end)
+test("a book Earmark doesn't know is not asked about for every page", function()
+    local b = reading(P(2, 1)); files["earmark-to-reader.json"] = nil; b.turn(P(3, 3)); pass(20); local n = #calls
+    for p = 4, 9 do b.turn(P(3, p)); pass(45) end; assert(n == 1 and #calls <= n + 1, #calls); b.plugin:onCloseDocument()
+end)
 -- ---- Another copy of the same edition ----
 --- The same text with empty paragraphs put in: `more` of them at the start of each file, and one after the twelfth.
 local function other_copy(more, f)
