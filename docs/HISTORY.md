@@ -11,6 +11,11 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: the Kindle syncs by itself while you read and when it wakes up** (28 Dec, branch `claude/project-thread-dn1ueu`), asked for by the user, who wanted "Sync this book now" to be automatic.
+  - Before, it synced only on opening and closing a book, going to sleep and KOReader's `NetworkConnected`. A Kindle left awake told nothing, and one that woke up asked nothing: KOReader sends that event after sleep only with its own setting to restore Wi-Fi.
+  - `earmark_auto.lua`: 15 s after a page is turned, then at most every 2 minutes, and nothing while no page is turned; on waking it tries up to five times in 80 s. It runs beside KOReader like following does, uses only Wi-Fi that is on, and asks nothing asleep.
+  - While pages are being turned it never moves the page. Listened and read since the last sync: the usual question. A sync that KOReader waits for ends the one beside it, so an older place is never written last.
+  - Checked with the plugin's tests in LuaJIT only, not in KOReader or on the Kindle.
 - **Not released: the Kindle no longer jumps back when Earmark starts playing** (28 Dec, branch `claude/project-thread-r6zpx8`), approved by the user.
   - Playback starts from this device's place while a sync still looks for a newer one, and that old place was already sent to the reader, which followed it for some seconds. `tellReader` now waits while the place is unsure (`checking`, `isOwn`); a pause still goes through.
   - Found by GitHub's screen check after 1.3.63 (it failed twice). On two processor cores it failed 4 of 12 times before and 0 of 24 after. Not tried on the real Kindle.
