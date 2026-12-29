@@ -64,7 +64,7 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
-- Not released: the Kindle syncing by itself while reading and after waking (made-up KOReader only), and what it costs in battery.
+- Not released: what the Kindle syncing by itself costs in battery (the syncing itself "worked" on the user's Kindle, 28 Dec).
 - Not released: the Kindle staying put when Earmark starts playing after reading on it (tried in headless Chrome only).
 - 1.3.62: the code scan's fixes on a real device: the ending page's next book appearing later, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs there since 28 Dec, but no two books have finished at once). On the user's Pixel 7 signing out and in during a download, closing the player right after choosing a book and car mode's shared clip button "all work" (28 Dec).
 - 1.3.62: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").
