@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots, openAt, sideOf } from '../src/readalong/pages';
+import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots, openAt, sideOf, pressReach } from '../src/readalong/pages';
 import type { LineCount, Spot } from '../src/readalong/pages';
 import { readSize, readText, storedReadStyle } from '../src/read-style';
 
@@ -160,4 +160,17 @@ test('sideOf: the left page until its last line, then the right one', () => {
   assert.equal(sideOf({ para: 0, line: 0 }, { para: 1, line: 1 }, 6, l, 3), 0);
   assert.equal(sideOf({ para: 0, line: 0 }, { para: 1, line: 2 }, 6, l, 3), 1);
   assert.equal(sideOf({ para: 2, line: 0 }, { para: 2, line: 5 }, 6, l, 3), 0); // nothing on the right at the book's end
+});
+
+test('pressReach: a paragraph of the right page, slid into sight by Android, stays pressed while the finger trembles', () => {
+  const pageW = 382, text = { left: 25, right: 357, top: 200, bottom: 350 }; // where the paragraph is seen
+  const known = { ...text, left: text.left + pageW, right: text.right + pageW }; // where React Native takes it to be
+  // As Pressability's _isTouchWithinResponderRegion has it.
+  const holds = (x: number, y: number, r: typeof text, by = pressReach(pageW)) => x > r.left - by.left && x < r.right + by.right && y > r.top - by.top && y < r.bottom + by.bottom;
+  for (const x of [text.left + 1, 190, text.right - 1]) {
+    assert.ok(holds(x, 280, known), `right page, ${x}`);
+    assert.ok(holds(x, 280, text), `left page, ${x}`);
+  }
+  assert.ok(!holds(190, 280, known, { left: 20, right: 20, top: 20, bottom: 30 }), 'without it the press is lost');
+  assert.ok(!holds(190, 420, known), 'a finger that leaves for another paragraph presses nothing');
 });

@@ -20,7 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, SERIF, T, accentOnWash, accentWash, isDarkTheme, paletteFor, readalongDim, textWash } from '../theme';
 import { isTV } from '../layout';
-import { backward, compareSpots, followSpot, forward, lineOfWord, openAt, pagePieces, sideOf, toMeasure, type Piece, type Place, type Spot } from '../readalong/pages';
+import { backward, compareSpots, followSpot, forward, lineOfWord, openAt, pagePieces, pressReach, sideOf, toMeasure, type Piece, type Place, type Spot } from '../readalong/pages';
 import { readText } from '../read-style';
 import { CoverBackdrop } from './CoverBackdrop';
 import { Cover, Tap } from './ui';
@@ -116,8 +116,8 @@ function Passing({ side, w, h }: { side: 'left' | 'right'; w: number; h: number 
   );
 }
 
-const Printed = React.memo(function Printed({ line, pieces, paragraphs, current, lineH, head, foot, onPress, onWho }: {
-  line: ReturnType<typeof lineStyle>; pieces: Piece[]; paragraphs: string[]; current: number; lineH: number; head: string; foot: string;
+const Printed = React.memo(function Printed({ line, pieces, paragraphs, current, lineH, head, foot, reach, onPress, onWho }: {
+  line: ReturnType<typeof lineStyle>; pieces: Piece[]; paragraphs: string[]; current: number; lineH: number; head: string; foot: string; reach?: ReturnType<typeof pressReach>;
   onPress: (para: number) => void; onWho: (para: number) => void;
 }) {
   const small = { position: 'absolute' as const, left: PAD_X, right: PAD_X, textAlign: 'center' as const, color: C.faint, fontSize: 11, fontFamily: SERIF };
@@ -127,7 +127,7 @@ const Printed = React.memo(function Printed({ line, pieces, paragraphs, current,
       {pieces.map((p) => {
         const read = p.para === current;
         return (
-          <Tap key={p.para} onPress={() => onPress(p.para)} onMenu={() => onWho(p.para)} scaleTo={1} style={{ height: p.count * lineH, overflow: 'hidden' }}>
+          <Tap key={p.para} onPress={() => onPress(p.para)} onMenu={() => onWho(p.para)} pressRetentionOffset={reach} scaleTo={1} style={{ height: p.count * lineH, overflow: 'hidden' }}>
             <View style={{ marginTop: -p.from * lineH }}>
               <Text style={[line, { color: read ? accentOnWash() : textWash(Math.max(0.82, readalongDim())) }]}>
                 {INDENT}<Text style={read ? { backgroundColor: accentWash(0.1) } : null}>{paragraphs[p.para]}</Text>
@@ -139,7 +139,7 @@ const Printed = React.memo(function Printed({ line, pieces, paragraphs, current,
       <Text maxFontSizeMultiplier={1} style={[small, { bottom: 9 }]}>{foot}</Text>
     </View>
   );
-}, (a, b) => a.line === b.line && a.paragraphs === b.paragraphs && a.current === b.current && a.lineH === b.lineH && a.head === b.head && a.foot === b.foot
+}, (a, b) => a.line === b.line && a.paragraphs === b.paragraphs && a.current === b.current && a.lineH === b.lineH && a.head === b.head && a.foot === b.foot && a.reach === b.reach
   && a.onPress === b.onPress && a.onWho === b.onWho && JSON.stringify(a.pieces) === JSON.stringify(b.pieces));
 const lineStyle = (size: number) => ({ fontFamily: SERIF, ...readText(size) });
 const RULER_LINES = 11;
@@ -520,12 +520,13 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   }, [stage]);
 
   // ---- Drawing.
+  const reach = useMemo(() => (curls && folded ? pressReach(pageW) : undefined), [curls, folded, pageW]);
   const page = (from: Spot | undefined | null, half: 'left' | 'right') => {
     const pieces = from && paragraphs && measurable ? pagePieces(from, perPage, lines, N) : [];
     return (
       <Paper side={half} w={pageW} h={paperH} away={folded && stage === 'open' && (side === 0) !== (half === 'left')}>
         {pieces.length ? (
-          <Printed pieces={pieces} paragraphs={paragraphs!} line={line} current={pieces.some((p) => p.para === current) ? current : -1} lineH={lineH} onPress={press} onWho={onWho}
+          <Printed pieces={pieces} paragraphs={paragraphs!} line={line} current={pieces.some((p) => p.para === current) ? current : -1} lineH={lineH} reach={reach} onPress={press} onWho={onWho}
             head={title} foot={`${Math.floor((pieces[0].para / N) * 100)}%`} />
         ) : null}
       </Paper>

@@ -133,3 +133,10 @@ export function sideOf(at: Spot, spot: Spot, perPage: number, lines: LineCount, 
   const right = forward(at, perPage, lines, N);
   return right && right.para < N && compareSpots(spot, right) >= 0 ? 1 : 0;
 }
+
+/**
+ * How far outside a paragraph a finger may be and still press it (`pressRetentionOffset`), where Android slides the book
+ * to its right page by itself. React Native then still takes that page to lie `pageW` further right, and would drop any
+ * press whose finger moves a hair. The rest is its own default.
+ */
+export const pressReach = (pageW: number) => ({ left: pageW + 20, right: 20, top: 20, bottom: 30 });
