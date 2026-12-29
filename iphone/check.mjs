@@ -1,4 +1,4 @@
-// Uses the iPhone site in headless Chrome, with made-up books and a made-up TorBox:  node iphone/check.mjs [site] [folder for pictures]
+// Uses the iPhone site in headless Chrome, with made-up books and a made-up TorBox:  node iphone/check.mjs [site] [folder for pictures] [part of one check's name]
 // Chrome is not Safari: what iOS does with the phone locked can only be seen on an iPhone.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -8,7 +8,7 @@ import { open, startChrome, wait } from '../tools/screens/page.mjs';
 import { createServer } from './server.mjs';
 import { sharedAccount } from './shared-account.mjs';
 
-const [root = 'dist-iphone', shots] = process.argv.slice(2);
+const [root = 'dist-iphone', shots, only] = process.argv.slice(2);
 const no = (ok, what) => { if (!ok) throw new Error(what); };
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 
@@ -44,8 +44,20 @@ const account = sharedAccount({ dir, fetchImpl: async (url, init) => {
   return json([]);
 } });
 const code = fs.readFileSync(path.join(dir, 'code'), 'utf8').trim();
-const site = createServer(root, { account, fetchImpl: async () => new Response('{}') });
+// Her setup: a made-up source on a site that, like the real ones, says nothing about being read by a web page.
+const source = { id: 'madeup', name: 'Made-up Books', type: 'html', baseUrl: 'https://books.example.org', search: { url: 'https://books.example.org/?s={query|urlencode}' },
+  results: { itemRegex: '<a href="([^"]+)">(.*?)</a>', fields: { title: '{2}', detailUrl: '{1|abs}' } }, detail: { regex: 'Hash: ([0-9a-f]{40})', fields: { infoHash: '{1}' } } };
+const setup = { sources: [source], disabled: [], ebookSearchUrl: '', ebookServers: [] };
+const searched = [];
+const site = createServer(root, { account, setup: () => setup, fetchImpl: async (u) => {
+  if (!u.startsWith('https://books.example.org/')) return new Response('{}');
+  searched.push(u);
+  return new Response('<a href="/emma">Emma Found There</a>', { headers: { 'content-type': 'text/html' } });
+} });
 const url = `http://127.0.0.1:${await listen(site)}/`;
+// Without an account there is no code: only the books on the phone.
+const noAccount = createServer(root);
+const plainUrl = `http://127.0.0.1:${await listen(noAccount)}/`;
 const browser = await startChrome();
 
 /** Answers the next file dialog with these made-up files. */
@@ -59,6 +71,15 @@ const until = async (what, test, ms = 9000) => { for (const end = Date.now() + m
 const at = (p) => p.run('__sounding()[0]?.currentTime ?? -1');
 const addressed = (p) => p.run('__sounding()[0]?.src ?? ""');
 
+const type = (p, text) => p.run(`(() => { document.querySelector('#enter input').value = ${JSON.stringify(text)}; document.querySelector('#enter button').click(); })()`);
+/** Opens the app and enters the code. */
+const start = async (p) => {
+  await p.go('');
+  await until('the code is asked for', () => p.run(`!!document.getElementById('enter')`));
+  await type(p, code);
+  await until('the code is taken', () => p.run(`!document.getElementById('enter')`));
+};
+
 const checks = {
   'the launch page greets, goes away by itself, and the app behind it is on paper': async (p) => {
     if (!fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('id="launch"')) return console.log('     (built without EARMARK_GREETING)');
@@ -67,7 +88,9 @@ const checks = {
     no(await p.run(`document.fonts.check('40px Launch') && !!document.querySelector('#launch svg')`), 'the page is not there, or not in its own letters');
     await p.picture('launch');
     await until('it is gone', () => p.run(`!document.getElementById('launch')`));
-    await p.offers(/^Add audiobooks$/);
+    no(await p.run(`!!document.getElementById('enter')`), 'the code is not asked for');
+    await start(p);
+    await p.offers(/The Far Book/);
     no(await p.run(`localStorage.getItem('theme')`) === '"paper"', 'not the Paper theme');
     await p.picture('after-launch');
     await p.run(`localStorage.setItem('theme', '"ember"')`);
@@ -129,32 +152,54 @@ const checks = {
     await wait(1500);
     no(await addressed(p) === first, 'it went on to the next file');
   },
-  'TorBox with a code: only their own books, and neither code nor key in an address': async (p) => {
+  'the code sets everything up: TorBox with only their own books, the sources, and nothing secret in an address': async (p) => {
     await p.go('');
-    await p.tap(/^Settings$/);
-    await p.tap(/Connect a debrid service/);
-    await p.offers(/^Continue$/);
-    await p.run(`(() => { const i = document.querySelector('input[type=password]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '${code}'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await p.tap(/^Continue$/);
-    await wait(500);
-    if ((await p.names()).includes('Library')) await p.tap(/^Library$/);
+    await until('the launch page is gone', () => p.run(`!document.getElementById('launch')`));
+    no(await p.run(`!!document.getElementById('enter') && !document.getElementById('root').childElementCount`), 'the app shows without the code');
+    await p.picture('code');
+    await type(p, 'earmark-wrong');
+    await until('a wrong code is refused', async () => /not the right code/.test(await p.text()));
+    await type(p, ` ${code} \n`);
     await p.offers(/The Far Book/);
     no(!/Owner/.test(await p.text()), 'the owner’s book shows');
     await p.picture('her-library');
+    no(await p.run(`JSON.parse(localStorage.getItem('scrapers')).map((s) => s.id).join()`) === 'madeup', 'the source did not come along');
+    const found = await p.run(`fetch('https://books.example.org/?s=emma').then(async (r) => r.url + ' ' + await r.text())`);
+    no(found === 'https://books.example.org/?s=emma <a href="/emma">Emma Found There</a>', `the source answered ${found}`);
     await p.run(spy);
     await p.tap(/The Far Book/);
     await until('it streams', async () => await at(p) > 0.5);
     no((await addressed(p)).startsWith(`http://localhost:${cdnPort}/`), 'the sound did not come straight from the file’s own address');
     no(relayed.some((r) => /token=made-up-key/.test(r.url)), 'no link was asked for');
-    const seen = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key|earmark-[\\w-]{20}/.test(n))`);
-    no(!seen.length, `the key or code was in an address: ${seen}`);
+    const secrets = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key|earmark-[\\w-]{20}/.test(n))`);
+    no(!secrets.length, `the key or code was in an address: ${secrets}`);
+    // A source removed here stays away, and the code isn't asked for again.
+    await p.run(`localStorage.setItem('scrapers', '[]')`);
+    await p.go('?again');
+    await p.offers(/The Far Book/);
+    no(await p.run(`localStorage.getItem('scrapers')`) === '[]', 'a removed source came back');
+  },
+  'searching in the app asks the source': async (p) => {
+    await start(p);
+    await p.offers(/The Far Book/);
+    await p.tap(/^(Search|Discover)$/);
+    await p.offers(/^(Search|Discover)$/);
+    await p.tap(/^My sources$/);
+    await wait(400);
+    const field = `[...document.querySelectorAll('input')].find((x) => x.offsetParent)`;
+    await p.run(`(() => { const i = ${field}; i.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'emma'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await wait(200);
+    await p.run(`${field}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }))`);
+    await p.offers(/Emma Found There/).catch(async (e) => { throw new Error(`${e.message}; asked ${searched}; ${(await p.text()).slice(0, 300)}`); });
+    no(searched.some((u) => /s=emma/i.test(u)), 'the source was not asked');
+    await p.picture('search');
   },
   'without a connection the app still opens': async (p) => {
-    await p.go('');
+    await start(p);
     await until('the copy is made', () => p.run('navigator.serviceWorker.ready.then((r) => !!r.active && caches.keys().then((k) => k.length === 1))'), 20000);
     await wait(500);
     down = true;
-    try { await p.go('?offline'); await p.offers(/^Add audiobooks$/); } finally { down = false; }
+    try { await p.go('?offline'); await p.offers(/^Library$/); no(await p.run(`!document.getElementById('enter')`), 'the code is asked for again'); } finally { down = false; }
   },
 };
 let down = false;
@@ -165,10 +210,11 @@ site.on('request', (req, res) => (down ? req.socket.destroy() : answerAs(req, re
 
 let failed = 0;
 for (const [name, check] of Object.entries(checks)) {
-  const p = await open({ port: browser.port, url, shots }, 393, 852, shots ? 2 : 1);
+  if (only && !name.includes(only)) continue;
+  const p = await open({ port: browser.port, url: /^(books from the phone|a jump)/.test(name) ? plainUrl : url, shots }, 393, 852, shots ? 2 : 1);
   try { await check(p); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.message}`); await p.picture(`failed-${failed}`).catch(() => {}); } finally { p.close(); }
 }
 await browser.stop();
-for (const s of [site, cdn]) { s.closeAllConnections(); s.close(); }
+for (const s of [site, noAccount, cdn]) { s.closeAllConnections(); s.close(); }
 fs.rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

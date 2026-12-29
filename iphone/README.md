@@ -27,10 +27,16 @@ the server answers in TorBox's place: only their own books, and adding, playing 
 The server runs with Node 22 and nothing else: `node server.mjs <site> 8793 0.0.0.0 <data folder>`. The data folder has to hold `torbox-key`,
 put there by the owner; the server makes `code` and `library.json`. Keep the folder: without `library.json` the other's library is empty.
 
+### One code sets everything up
+
+The app asks for the code before anything else. It connects TorBox and brings what is in the data folder's `setup.json`: the file Earmark saves
+under Settings, Backup, "Share my setup" (sources and EPUB servers, never a key). A new file reaches the phone at its next start; each source is
+handed over once, so one removed on the phone stays away. The server asks those sites itself (`setup.mjs`), as they turn a web page away, and no others.
+
 ### Who can open it
 
 Every address answers "Not found" without the private link, `https://<address>/in/<secret>` (secret in the data folder's `link`). The link leaves
-a cookie, and the Home Screen icon opens the link again. TorBox needs the code as well. Someone with both could use the library, but not
+a cookie, and the Home Screen icon opens the link again. The app and TorBox need the code as well. Someone with both could use the library, but not
 see the TorBox key or the owner's books. `deploy/` has the Docker setup beside Nginx Proxy Manager, `torbox-key.sh` (enter the key) and
 `her-link.sh` (show the link and code, or make new ones). The address itself is `nginx.conf` (no access log, as the link is in an address), with
 its own certificate, which `renew-cert.sh` renews from a weekly cron job.

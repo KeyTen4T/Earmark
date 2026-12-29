@@ -5,14 +5,18 @@
   'use strict';
   const APP = document.currentScript.dataset.app;
   const now = () => Date.now();
+  const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
   // ---- The launch page (build.mjs), long enough to be read, and until the app is there behind it. A tap is enough too. ----
   const launch = document.getElementById('launch');
+  let seen = () => {}; // something else than the app is there to be seen
   if (launch) {
     // The app matches it until another theme is chosen.
     try { if (localStorage.getItem('theme') === null) localStorage.setItem('theme', '"paper"'); } catch { /* the app has its own then */ }
     const root = document.getElementById('root');
     const drawn = new Promise((ok) => {
+      seen = ok;
       if (root.childElementCount) return ok();
       new MutationObserver((_m, o) => { if (root.childElementCount) { o.disconnect(); ok(); } }).observe(root, { childList: true });
       setTimeout(ok, 15_000); // whatever went wrong must be seen
@@ -39,8 +43,94 @@
       if (token) { u.searchParams.delete('token'); headers.set('x-relay-token', token); }
       url = u.href;
     }
+    // The sites of the sources that came with the code: asked by the server, which knows the code.
+    const far = /^https?:/i.test(url) && new URL(url);
+    if (far && far.origin !== location.origin && sourceHosts.has(far.host) && codeHere()) {
+      headers.set('x-relay-token', codeHere());
+      headers.set('x-far-address', far.href);
+      const res = await realFetch('/relay/source', { method: init.method, body: init.body, signal: init.signal, headers });
+      // The app looks at where an answer came from.
+      Object.defineProperty(res, 'url', { value: res.headers.get('x-far-address') ?? far.href });
+      return res;
+    }
     return realFetch(typeof input === 'object' && input?.url && url === input.url ? input : url, { ...init, headers });
   };
+
+  // ---- The code. Entered once, it connects TorBox and brings what the owner set up (setup.mjs). Asked for before the app
+  // starts, and only by a server that has one. ----
+  const CODE = 'secret:torbox_api_key'; // where the app keeps it (src/secure.ts)
+  const kept = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) ?? none; } catch { return none; } };
+  const keep = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  const codeHere = () => localStorage.getItem(CODE);
+  const sourceHosts = new Set(kept('shell_hosts', []));
+  /** The setup, or why there is none: 'wrong' code, 'none' here, or 'away'. */
+  async function askSetup(code, ms) {
+    try {
+      const res = await realFetch('/relay/setup', { headers: code ? { 'x-relay-token': code } : {}, signal: AbortSignal.timeout(ms) });
+      return res.ok ? await res.json() : res.status === 401 ? 'wrong' : res.status === 404 ? 'none' : 'away';
+    } catch { return 'away'; }
+  }
+  /** Each source is handed over once: what is switched off or removed here later stays so. */
+  function take(setup) {
+    const given = kept('shell_given', []), fresh = setup.sources.filter((s) => !given.includes(s.id));
+    if (fresh.length) keep('scrapers', [...kept('scrapers', []).filter((s) => !fresh.some((f) => f.id === s.id)), ...fresh]);
+    const servers = [...(setup.ebookSearchUrl ? [{ url: setup.ebookSearchUrl, name: '' }] : []), ...setup.ebookServers];
+    const all = kept('ebook_servers', {}), added = servers.filter((s) => !given.includes(s.url));
+    for (const s of added) if (!all[s.url] || s.name) all[s.url] = { value: { name: s.name ?? '', ...(s.source ? { source: s.source } : {}) }, updated: now() };
+    if (added.length) keep('ebook_servers', all);
+    if (setup.ebookSearchUrl && added.some((s) => s.url === setup.ebookSearchUrl) && !kept('ebook_search_url', '')) keep('ebook_search_url', setup.ebookSearchUrl);
+    const off = setup.disabled.filter((id) => !given.includes(id) && !given.includes(`off:${id}`));
+    if (off.length) keep('scrapers_disabled', [...new Set([...kept('scrapers_disabled', []), ...off])]);
+    keep('shell_given', [...new Set([...given, ...setup.sources.map((s) => s.id), ...servers.map((s) => s.url), ...setup.disabled.map((id) => `off:${id}`)])]);
+    // Only for asking: the server has its own list, and that one decides.
+    const hosts = new Set();
+    for (const text of [...setup.sources, ...setup.ebookServers].flatMap((s) => [s.url, s.baseUrl, s.search?.url, s.detail?.url, s.source?.baseUrl, s.source?.search?.url, s.source?.detail?.url]).concat(setup.ebookSearchUrl)) {
+      const m = /^https?:\/\/([a-z0-9.-]+(?::\d+)?)(?=[/?#]|$)/i.exec(text ?? '');
+      if (m) { const h = new URL(`http://${m[1]}`).host.replace(/^www\./, ''); hosts.add(h).add(`www.${h}`); }
+    }
+    keep('shell_hosts', [...hosts]);
+    sourceHosts.clear();
+    hosts.forEach((h) => sourceHosts.add(h));
+  }
+  function enterCode() {
+    return new Promise((ok) => {
+      const form = document.createElement('form');
+      form.id = 'enter';
+      const add = (tag, props) => { const el = Object.assign(document.createElement(tag), props); form.append(el); return el; };
+      add('h1', { textContent: 'Enter your code' });
+      const inSafari = isIPhone && !installed;
+      add('p', { textContent: inSafari ? 'First tap Share, then “Add to Home Screen”. Open Earmark from there and enter your code in it, not here.' : 'It sets everything up. You only do this once.' });
+      const input = add('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, placeholder: 'earmark-…' });
+      input.setAttribute('autocorrect', 'off');
+      input.setAttribute('aria-label', 'Your code');
+      const button = add('button', { type: 'submit', textContent: 'Open my library' });
+      const says = add('p', { className: 'enter-says' });
+      says.setAttribute('role', 'status');
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const code = input.value.replace(/\s+/g, '');
+        if (!code || button.disabled) return;
+        button.disabled = true;
+        says.textContent = 'One moment…';
+        const setup = await askSetup(code, 20_000);
+        button.disabled = false;
+        if (typeof setup !== 'object') { says.textContent = setup === 'wrong' ? 'That is not the right code. Copy the whole code and paste it here.' : 'Couldn’t check the code. Look at your connection and try again.'; return; }
+        try { localStorage.setItem(CODE, code); take(setup); } catch { says.textContent = 'This browser would not keep the code. That is not possible in a private tab.'; return; }
+        input.blur();
+        form.remove();
+        ok();
+      });
+      document.body.append(form);
+      seen();
+    });
+  }
+  async function getReady() {
+    const code = codeHere();
+    const setup = await askSetup(code, code ? 5000 : 15_000);
+    // With a code here already, a server that can't be reached must not keep anyone from the books on the phone.
+    if (typeof setup === 'object') take(setup);
+    else if (setup === 'wrong' || (setup === 'away' && !code)) await enterCode();
+  }
 
   // ---- Audio files kept on this phone. Safari can't reopen a file the user picked, so each is copied in. ----
   const PREFIX = `${location.origin}/local-file/`;
@@ -250,7 +340,6 @@
   })();
 
   // ---- Holding a book opens its menu. The app listens for a right click, which an iPhone never sends. ----
-  const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (isIPhone) {
     let hold = 0, from = null, held = false;
     const stop = () => { clearTimeout(hold); hold = 0; };
@@ -290,7 +379,6 @@
     return { say, close };
   }
   // Safari and the installed app don't share what they store, so it is worth saying before any book is added.
-  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const hint = () => {
     if (!isIPhone || installed || localStorage.getItem('shell_hint')) return;
     notice('To use Earmark like an app, tap Share, then “Add to Home Screen”, and open it from there. Do this before adding books: they are kept separately.',
@@ -298,7 +386,10 @@
   };
 
   navigator.serviceWorker?.register('/sw.js').catch((e) => console.warn('No offline copy:', e));
-  loadFiles().catch((e) => console.warn('Could not read the stored audio files:', e)).then(() => {
+  Promise.all([
+    getReady().catch((e) => console.warn('Could not take over the setup:', e)),
+    loadFiles().catch((e) => console.warn('Could not read the stored audio files:', e)),
+  ]).then(() => {
     const start = document.createElement('script');
     start.src = APP;
     document.body.append(start);

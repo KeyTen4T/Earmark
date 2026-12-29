@@ -1,5 +1,5 @@
 // Serves the iPhone site (build.mjs), and answers what its app asks TorBox (shared-account.mjs) and Audible, as those turn
-// a browser's own requests away. It logs no requests. Meant to sit behind a proxy that adds https.
+// a browser's own requests away. So do the sources the owner hands on (setup.mjs). It logs no requests. Meant to sit behind a proxy that adds https.
 //   node iphone/server.mjs [site] [port] [address to listen on] [folder with torbox-key]
 // Without the last one there is no TorBox, only the site, for anyone. With it nothing is shown without the private link, whose
 // secret is in the folder's `link` (made at the first start).
@@ -10,6 +10,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { NOTHING, askSource, readSetup } from './setup.mjs';
 import { sharedAccount } from './shared-account.mjs';
 
 const TYPES = {
@@ -56,7 +57,7 @@ async function bodyOf(req) {
   return Buffer.concat(parts);
 }
 
-export function createServer(root, { fetchImpl = fetch, account = null, secret = '' } = {}) {
+export function createServer(root, { fetchImpl = fetch, account = null, secret = '', setup = () => NOTHING } = {}) {
   root = path.resolve(root);
   let busy = 0;
   const plain = (res, status, text) => { res.writeHead(status, { ...SAFE, 'content-type': 'text/plain' }); res.end(text); };
@@ -71,6 +72,21 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
     const a = await account.handle({ method: req.method, route: pathname.replace(/^\/relay\/torbox\/v1\/api/, ''), query: searchParams, given, type: req.headers['content-type'], body });
     data(res, a.status);
     res.end(JSON.stringify(a.body));
+  }
+
+  /** For someone with the code: what the owner set up, and the answers of the sources in it. */
+  async function forThem(req, res) {
+    const known = account.knows(req.headers['x-relay-token']);
+    if (known === null) return plain(res, 404, 'Not found'); // there is no code yet
+    if (!known) return plain(res, 401, 'This code is not known here');
+    if (req.url === '/relay/setup' && req.method === 'GET') { data(res, 200); return res.end(JSON.stringify(setup())); }
+    if (req.url !== '/relay/source' || !['GET', 'POST'].includes(req.method)) return plain(res, 404, 'Not found');
+    const body = await bodyOf(req);
+    if (body === null) return plain(res, 413, 'Too big');
+    const far = await askSource(setup(), { address: req.headers['x-far-address'], method: req.method, type: req.headers['content-type'], accept: req.headers.accept, body }, { fetchImpl, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!far) return plain(res, 403, 'Not one of the sources');
+    res.writeHead(far.status, { ...SAFE, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'content-length': far.body.length, 'x-far-address': far.address });
+    res.end(far.body);
   }
 
   async function passOn(req, res) {
@@ -89,7 +105,11 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
     if (req.headers['sec-fetch-site'] !== 'same-origin') return plain(res, 403, 'Not from here');
     if (busy >= MAX_AT_ONCE) return plain(res, 503, 'Busy');
     busy++;
-    try { await (account && req.url.startsWith('/relay/torbox/v1/api/') ? torbox(req, res) : passOn(req, res)); }
+    try {
+      if (account && req.url.startsWith('/relay/torbox/v1/api/')) await torbox(req, res);
+      else if (account && /^\/relay\/(?:setup|source)$/.test(req.url)) await forThem(req, res);
+      else await passOn(req, res);
+    }
     catch { if (!res.headersSent) plain(res, 502, 'Could not reach it'); else res.destroy(); }
     finally { busy--; }
   }
@@ -134,14 +154,15 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
 /** Without a key yet the site already works, for audio files, and says what is missing where TorBox is asked for. It looks again each time. */
 export function accountOf(dir) {
   let account = null;
-  return { handle: async (r) => {
-    if (!account && !fs.existsSync(path.join(dir, 'torbox-key'))) return { status: 503, body: { success: false, error: 'NO_KEY', detail: 'TorBox is not set up on the server yet.', data: null } };
+  const ready = () => !!account || fs.existsSync(path.join(dir, 'torbox-key'));
+  return { knows: (given) => (ready() ? (account ??= sharedAccount({ dir })).knows(given) : null), handle: async (r) => {
+    if (!ready()) return { status: 503, body: { success: false, error: 'NO_KEY', detail: 'TorBox is not set up on the server yet.', data: null } };
     return (account ??= sharedAccount({ dir })).handle(r);
   } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [root = 'dist-iphone', port = '8793', host = '127.0.0.1', dir] = process.argv.slice(2);
-  createServer(root, dir ? { account: accountOf(dir), secret: linkSecret(dir) } : {}).listen(Number(port), host, () => console.log(`http://${host}:${port}/${dir ? ', with TorBox' : ''}`));
+  createServer(root, dir ? { account: accountOf(dir), secret: linkSecret(dir), setup: () => readSetup(dir) } : {}).listen(Number(port), host, () => console.log(`http://${host}:${port}/${dir ? ', with TorBox' : ''}`));
   if (dir && fs.existsSync(path.join(dir, 'torbox-key'))) sharedAccount({ dir }); // a damaged list must show at the start
 }

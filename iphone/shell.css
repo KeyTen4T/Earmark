@@ -27,3 +27,16 @@ html.greets, html.greets body { background: #EFECE4; }
 @keyframes ink { from { opacity: 0; } }
 @keyframes read { to { background-size: 100% 100%; } }
 @media (prefers-reduced-motion: reduce) { #launch, .launch-words, .launch-foot i { animation: none; } .launch-foot i { background-size: 100% 100%; } }
+
+/* Where the code is entered, once. */
+#enter {
+  position: fixed; z-index: 99998; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 16px; margin: auto; max-width: 420px;
+  padding: 0 28px 14vh; color: #1B1A18; font: 17px/1.45 Launch, Georgia, serif;
+}
+html:not(.greets) #enter { color: #F4EDE2; }
+#enter h1 { margin: 0; font-size: 34px; font-weight: 400; }
+#enter p { margin: 0; }
+#enter input, #enter button { font: 17px/1.2 -apple-system, system-ui, sans-serif; padding: 15px 14px; border: 1.5px solid currentColor; border-radius: 6px; color: inherit; background: none; min-width: 0; }
+#enter button { background: #1B1A18; border-color: #1B1A18; color: #F4F1EA; }
+#enter button:disabled { opacity: .5; }
+#enter .enter-says { min-height: 3em; }

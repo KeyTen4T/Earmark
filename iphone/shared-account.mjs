@@ -159,6 +159,7 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
     }
   }
   return {
+    knows: (given) => !!given && same(given, code),
     async handle(request) {
       try { return { status: 200, body: { success: true, error: null, detail: '', data: (await answer(request)) ?? null } }; }
       catch (e) {

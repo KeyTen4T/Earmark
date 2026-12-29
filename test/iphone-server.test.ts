@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 // @ts-ignore -- plain JavaScript
+import { hostsOf, readSetup } from '../iphone/setup.mjs';
 import { accountOf, createServer, linkSecret, relayTarget } from '../iphone/server.mjs';
 
 // @ts-ignore
@@ -218,8 +219,54 @@ test('nothing is shown without the private link', async () => {
     const cookie = set.split(';')[0];
     assert.equal((await ask('/shell.js', { cookie })).text, 'shell.js');
     assert.ok(!(await ask('/', { cookie })).text.includes(secret));
+    assert.equal((await ask('/relay/setup', { ...own, cookie })).status, 404);
     const torbox = await ask('/relay/torbox/v1/api/user/me', { ...own, cookie });
     assert.equal(torbox.status, 503);
     assert.match(torbox.text, /not set up/);
   } finally { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the setup and its sources: only with the code, and only the sites in it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-setup-'));
+  fs.writeFileSync(path.join(dir, 'torbox-key'), 'the-owners-key');
+  const source = (url: string, more = {}) => ({ id: url, name: 'x', type: 'html', search: { url: `${url}/?s={query}`, headers: { 'x-extra': '1' } }, results: { fields: { title: '{1}' } }, detail: { fields: {} }, ...more });
+  const file = { app: 'earmark', kind: 'setup', version: 1, data: { sources: [source('https://books.example.org'), source('http://192.168.1.5:9117'), source('http://readalong-server:8080'), source('http://localhost')], disabled: ['a'], ebookSearchUrl: '', ebookServers: [{ url: 'https://epubs.example.net/find', name: 'E' }] } };
+  fs.writeFileSync(path.join(dir, 'setup.json'), JSON.stringify(file));
+  assert.deepEqual([...hostsOf(readSetup(dir))].filter((h) => !h.startsWith('www.')), ['books.example.org', 'epubs.example.net']);
+  const asked: any[] = [];
+  let answer = (_u: string) => new Response('<b>found</b>', { headers: { 'content-type': 'text/html', 'set-cookie': 'a=b' } });
+  const server = createServer(dir, { account: accountOf(dir), setup: () => readSetup(dir), fetchImpl: async (url: string, init: any) => { asked.push({ url, ...init }); return answer(url); } });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as any;
+  const ask = (url: string, headers: any = {}, method = 'GET', body = '') => new Promise<any>((done) => { http.request({ port, host: '127.0.0.1', path: url, method, headers: { 'sec-fetch-site': 'same-origin', ...headers } }, (res) => { let text = ''; res.on('data', (d) => { text += d; }); res.on('end', () => done({ status: res.statusCode, headers: res.headers, text })); }).end(body); });
+  try {
+    const far = { 'x-far-address': 'https://books.example.org/?s=emma' };
+    assert.equal((await ask('/relay/setup')).status, 401);
+    const token = { 'x-relay-token': fs.readFileSync(path.join(dir, 'code'), 'utf8').trim() };
+    for (const h of [far, { ...far, 'x-relay-token': 'wrong' }]) assert.equal((await ask('/relay/source', h)).status, 401);
+    assert.equal((await ask('/relay/source', { ...token, ...far, 'sec-fetch-site': 'cross-site' })).status, 403);
+    const got = await ask('/relay/setup', token);
+    assert.equal(JSON.parse(got.text).sources.length, 4);
+    assert.ok(!/the-owners-key/.test(got.text));
+    for (const a of ['', 'x', 'http://192.168.1.5:9117/', 'http://readalong-server:8080/', 'http://localhost/', 'https://books.example.org.evil.com/', 'https://books.example.org@evil.com/', 'https://u:p@books.example.org/', 'https://books.example.org:8443/', 'file:///etc/passwd'])
+      assert.equal((await ask('/relay/source', { ...token, 'x-far-address': a })).status, 403, a);
+    assert.equal(asked.length, 0);
+
+    const ok = await ask('/relay/source', { ...token, ...far, cookie: 'c=1' });
+    assert.equal(ok.text, '<b>found</b>');
+    assert.equal(ok.headers['content-type'], 'application/octet-stream');
+    assert.equal(ok.headers['set-cookie'], undefined);
+    assert.deepEqual(Object.keys(asked[0].headers).sort(), ['user-agent', 'x-extra']);
+    answer = (u) => (/moved/.test(u) ? new Response('there') : new Response(null, { status: 301, headers: { location: '/moved' } }));
+    const moved = await ask('/relay/source', { ...token, ...far });
+    assert.equal(moved.text, 'there');
+    assert.equal(moved.headers['x-far-address'], 'https://books.example.org/moved');
+    answer = () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/' } });
+    const before = asked.length;
+    assert.equal((await ask('/relay/source', { ...token, ...far })).status, 403);
+    assert.equal(asked.length, before + 1);
+
+    fs.writeFileSync(path.join(dir, 'setup.json'), '{"app":');
+    assert.deepEqual(JSON.parse((await ask('/relay/setup', token)).text).sources, []);
+  } finally { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
