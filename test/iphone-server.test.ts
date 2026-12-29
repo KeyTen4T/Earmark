@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 // @ts-ignore -- plain JavaScript
-import { createServer, relayTarget } from '../iphone/server.mjs';
+import { accountOf, createServer, linkSecret, relayTarget } from '../iphone/server.mjs';
 
 // @ts-ignore
 import { sharedAccount } from '../iphone/shared-account.mjs';
@@ -183,5 +183,43 @@ test('the site: files, keys as headers, and nothing for other sites', async () =
     const mine = await ask('/relay/torbox/v1/api/torrents/requestdl?file_id=2', { ...own, ...key }, 'POST', Buffer.from('hi'));
     assert.deepEqual(JSON.parse(mine.text), { method: 'POST', route: '/torrents/requestdl', file: '2', given: 'K', body: 'hi' });
     assert.equal((await ask('/relay/torbox/v1/api/x', own, 'POST', Buffer.alloc(2 * 1024 * 1024))).status, 413);
+  } finally { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('nothing is shown without the private link', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-gate-')), site = path.join(root, 'site');
+  fs.mkdirSync(site);
+  fs.writeFileSync(path.join(site, 'index.html'), '<link href="/manifest.webmanifest">Hello you');
+  fs.writeFileSync(path.join(site, 'manifest.webmanifest'), '{"start_url":"/","scope":"/"}');
+  for (const f of ['shell.js', 'sw.js', 'app-icon.png']) fs.writeFileSync(path.join(site, f), f);
+  const secret = linkSecret(root);
+  assert.equal(linkSecret(root), secret);
+  assert.equal(fs.statSync(path.join(root, 'link')).mode & 0o77, 0);
+  const server = createServer(site, { secret, account: accountOf(root), fetchImpl: async () => assert.fail('a stranger was served') });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as any;
+  const ask = (url: string, headers: any = {}) => new Promise<any>((done) => http.get({ port, host: '127.0.0.1', path: url, headers }, (res) => { let text = ''; res.on('data', (d) => { text += d; }); res.on('end', () => done({ status: res.statusCode, headers: res.headers, text })); }));
+  try {
+    const own = { 'sec-fetch-site': 'same-origin' };
+    for (const u of ['/', '/index.html', '/shell.js', '/sw.js', '/manifest.webmanifest', '/in/', '/in/wrong', `/in/${secret}x`, `/in/${secret}/shell.js`, `/${secret}`, `/?${secret}`, '/relay/audible/1.0/catalog/x', '/relay/torbox/v1/api/user/me']) {
+      for (const cookie of ['', '__Host-earmark=wrong', `__Host-earmark=${secret}`]) {
+        const r = await ask(u, { ...own, cookie });
+        assert.equal(`${r.status} ${r.text}`, '404 Not found', u);
+        assert.equal(r.headers['set-cookie'], undefined);
+      }
+    }
+    const page = await ask(`/in/${secret}`);
+    assert.match(page.text, /Hello you/);
+    const set = page.headers['set-cookie'][0];
+    assert.match(set, /Secure; HttpOnly/);
+    assert.ok(!set.includes(secret));
+    const manifest = await ask(/href="([^"]+)"/.exec(page.text)![1]);
+    assert.equal(JSON.parse(manifest.text).start_url, `/in/${secret}`);
+    const cookie = set.split(';')[0];
+    assert.equal((await ask('/shell.js', { cookie })).text, 'shell.js');
+    assert.ok(!(await ask('/', { cookie })).text.includes(secret));
+    const torbox = await ask('/relay/torbox/v1/api/user/me', { ...own, cookie });
+    assert.equal(torbox.status, 503);
+    assert.match(torbox.text, /not set up/);
   } finally { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -1,7 +1,9 @@
 // Serves the iPhone site (build.mjs), and answers what its app asks TorBox (shared-account.mjs) and Audible, as those turn
 // a browser's own requests away. It logs no requests. Meant to sit behind a proxy that adds https.
 //   node iphone/server.mjs [site] [port] [address to listen on] [folder with torbox-key]
-// Without the last one there is no TorBox, only the site.
+// Without the last one there is no TorBox, only the site, for anyone. With it nothing is shown without the private link, whose
+// secret is in the folder's `link` (made at the first start).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -23,6 +25,21 @@ const SAFE = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src 'self' data:; connect-src *; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
+// ---- The private link: /in/<secret>. It shows the app and leaves a cookie; without either there is nothing here to see. The
+// Home Screen icon opens the link itself, as an iPhone gives the app on it none of Safari's cookies. ----
+const COOKIE = '__Host-earmark', YEAR = 31_536_000;
+const digest = (x) => crypto.createHash('sha256').update(String(x)).digest();
+const same = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
+/** The cookie holds a digest, so it is no copy of the link. */
+const passOf = (secret) => crypto.createHmac('sha256', secret).update('cookie').digest('base64url');
+export function linkSecret(dir) {
+  const file = path.join(dir, 'link');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, `${crypto.randomBytes(24).toString('base64url')}\n`, { mode: 0o600 });
+  const secret = fs.readFileSync(file, 'utf8').trim();
+  if (secret.length < 20) throw new Error(`${file} is too short to be a secret`);
+  return secret;
+}
+
 /** Where a request may be passed on to, or null. */
 export function relayTarget(method, rawUrl) {
   const m = /^\/relay\/([a-z]+)(\/[^?#]*)(\?[^#]*)?$/.exec(rawUrl);
@@ -39,7 +56,7 @@ async function bodyOf(req) {
   return Buffer.concat(parts);
 }
 
-export function createServer(root, { fetchImpl = fetch, account = null } = {}) {
+export function createServer(root, { fetchImpl = fetch, account = null, secret = '' } = {}) {
   root = path.resolve(root);
   let busy = 0;
   const plain = (res, status, text) => { res.writeHead(status, { ...SAFE, 'content-type': 'text/plain' }); res.end(text); };
@@ -78,6 +95,14 @@ export function createServer(root, { fetchImpl = fetch, account = null } = {}) {
   }
 
   return http.createServer((req, res) => {
+    let link = '';
+    if (secret) {
+      const m = /^\/in\/([\w-]+)(\/manifest\.webmanifest)?\/?(?:\?.*)?$/.exec(req.url);
+      const cookie = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
+      if (m && same(m[1], secret)) { link = `/in/${secret}`; req.url = m[2] ?? '/'; }
+      // The icon is fetched by the phone itself, without the cookie. It says nothing.
+      else if (!(cookie && same(cookie, passOf(secret))) && req.url !== '/app-icon.png') return plain(res, 404, 'Not found');
+    }
     if (req.url.startsWith('/relay/')) return void relay(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return plain(res, 405, 'No');
     let name;
@@ -88,16 +113,35 @@ export function createServer(root, { fetchImpl = fetch, account = null } = {}) {
     let stat = null;
     try { stat = file.startsWith(root + path.sep) ? fs.statSync(file) : null; } catch { /* not there */ }
     if (!stat?.isFile()) return plain(res, 404, 'Not found');
+    if (secret && (name === '/index.html' || name === '/manifest.webmanifest')) {
+      // Both name the way in, which only whoever came by the link is told.
+      let text = fs.readFileSync(file, 'utf8');
+      if (link && name === '/index.html') text = text.replace('href="/manifest.webmanifest"', `href="${link}/manifest.webmanifest"`);
+      if (link && name === '/manifest.webmanifest') text = text.replace('"start_url":"/"', `"start_url":"${link}"`);
+      res.writeHead(200, { ...SAFE, 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
+        ...(link ? { 'set-cookie': `${COOKIE}=${passOf(secret)}; Path=/; Max-Age=${YEAR}; Secure; HttpOnly; SameSite=Lax` } : {}) });
+      return res.end(req.method === 'HEAD' ? undefined : text);
+    }
     res.writeHead(200, {
       ...SAFE, 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': stat.size,
-      'cache-control': name.startsWith('/_expo/') || name.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'cache-control': name.startsWith('/_expo/') || name.startsWith('/assets/') ? `${secret ? 'private' : 'public'}, max-age=31536000, immutable` : 'no-cache',
     });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   });
 }
 
+/** Without a key yet the site already works, for audio files, and says what is missing where TorBox is asked for. It looks again each time. */
+export function accountOf(dir) {
+  let account = null;
+  return { handle: async (r) => {
+    if (!account && !fs.existsSync(path.join(dir, 'torbox-key'))) return { status: 503, body: { success: false, error: 'NO_KEY', detail: 'TorBox is not set up on the server yet.', data: null } };
+    return (account ??= sharedAccount({ dir })).handle(r);
+  } };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [root = 'dist-iphone', port = '8793', host = '127.0.0.1', dir] = process.argv.slice(2);
-  createServer(root, { account: dir ? sharedAccount({ dir }) : null }).listen(Number(port), host, () => console.log(`http://${host}:${port}/${dir ? ', with TorBox' : ''}`));
+  createServer(root, dir ? { account: accountOf(dir), secret: linkSecret(dir) } : {}).listen(Number(port), host, () => console.log(`http://${host}:${port}/${dir ? ', with TorBox' : ''}`));
+  if (dir && fs.existsSync(path.join(dir, 'torbox-key'))) sharedAccount({ dir }); // a damaged list must show at the start
 }
