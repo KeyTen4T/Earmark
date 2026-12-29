@@ -64,6 +64,8 @@ Decide in one pure function whether to show it, off in personal builds, on a TV 
 
 Take a line off once the user or a real device has shown it to work.
 
+- Not released: the read-along's Book style (`BookPages.tsx`, `PageCurl.kt`, `PageBend.tsx`), pinching the text (`PinchText.kt`) and the button that hides the controls, on a real phone or TV (tried in headless Chrome and an Android emulator; the user tried the first version on their Pixel 7).
+- Not released: seven more themes, the Library's long-press menu in groups (`MenuGroup` in `src/components/ui.tsx`) and the new order of Settings, on a phone or a TV (tried in headless Chrome only).
 - Not released: the Kindle staying put when Earmark starts playing after reading on it (tried in headless Chrome only).
 - 1.3.62: the code scan's fixes on a real device: the ending page's next book appearing later, a TV nudge just before the player closes, and the gist lock on the real read-along server (it runs there since 28 Dec, but no two books have finished at once). On the user's Pixel 7 signing out and in during a download, closing the player right after choosing a book and car mode's shared clip button "all work" (28 Dec).
 - 1.3.62: the added vibrations (seek bar, switches, every tap), on any phone but the user's Pixel 7 (there: "it works").

@@ -52,7 +52,7 @@ export async function open({ port, url, shots }, width, height, deviceScaleFacto
     return r.result.value;
   };
   const text = () => run('document.body.innerText');
-  const names = () => run(`[...document.querySelectorAll('[role=button],button,[role=tab],[role=switch],input[type=checkbox]')].filter(e=>e.getClientRects().length).map(e=>e.getAttribute('aria-label')||e.innerText.trim())`);
+  const names = () => run(`[...document.querySelectorAll('[role=button],button,[role=tab],[role=switch],input[type=checkbox]')].filter(e=>e.getClientRects().length&&!e.closest('[aria-hidden=true]')).map(e=>e.getAttribute('aria-label')||e.innerText.trim())`);
   const until = async (what, test) => {
     for (const end = Date.now() + 9000; Date.now() < end; await wait(100)) if (await test()) return;
     throw new Error(`never saw ${what}`);
@@ -78,6 +78,8 @@ export async function open({ port, url, shots }, width, height, deviceScaleFacto
       await mouse('mouseMoved', y + dy, 1);
       await mouse('mouseReleased', y + dy, 0);
     },
+    /** As with the device set to less motion. */
+    calm: () => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
     size: (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor, mobile: w < 700 }),
     picture: async (name) => {
       if (!shots) return;

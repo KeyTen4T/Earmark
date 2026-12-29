@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, T, isDarkTheme } from './src/theme';
 import { initTheme, useThemeVersion } from './src/use-theme';
+import { initReadStyle } from './src/use-read-style';
 import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { appPage, TabBar, MiniPlayer, Sidebar, PlayerBar, Tab, TAB_BAR_HEIGHT, type PlayerBarSheet } from './src/components/Chrome';
 import { setHomePermits } from './src/scrapers/home-network';
@@ -90,7 +91,7 @@ export default function App() {
   useEffect(readKey, [readKey]);
   // The look is set before the first screen draws, so it never flashes the default first.
   const [themeReady, setThemeReady] = useState(false);
-  useEffect(() => { initTheme().catch(() => {}).finally(() => setThemeReady(true)); }, []);
+  useEffect(() => { Promise.allSettled([initTheme(), initReadStyle()]).finally(() => setThemeReady(true)); }, []);
   useThemeVersion();
   // Cross-device sync: read the stored GitHub token, then take a first look at the gist.
   useEffect(() => { void initSync().then(() => syncNow(), () => toast('Sync couldn’t start: its saved token couldn’t be read.', 'err')); }, []);

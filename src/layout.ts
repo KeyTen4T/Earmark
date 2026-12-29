@@ -1,6 +1,6 @@
 // One place that decides between the phone layout and the desktop one (sidebar, wide grids, dialogs).
 import { Platform, useWindowDimensions } from 'react-native';
-import { C, subscribeTheme } from './theme';
+import { C, accentWash, subscribeTheme } from './theme';
 
 export const SIDEBAR_WIDTH = 236;
 /** Side padding the desktop shell puts around each screen. */
@@ -26,32 +26,34 @@ export function useLayout() {
 
 let watchingTheme = false;
 
-/** Dark scrollbars and no focus rings on mouse clicks, with the theme's accent for the keyboard's. */
+/** Scrollbars, text selection and the keyboard's focus ring in the theme's colours, and no ring on mouse clicks. */
 export function applyDesktopStyles() {
   if (Platform.OS !== 'web') return;
   const doc = (globalThis as any).document;
   if (!doc) return;
   const root = doc.documentElement;
-  const syncAccent = () => root?.style?.setProperty('--earmark-accent', C.accent);
-  syncAccent();
+  const syncColors = () => {
+    for (const [name, color] of [['accent', C.accent], ['bg', C.bg], ['line', C.line], ['faint', C.faint], ['selection', accentWash(0.35)]]) root?.style?.setProperty(`--earmark-${name}`, color);
+  };
+  syncColors();
   if (!watchingTheme) {
     watchingTheme = true;
-    subscribeTheme(syncAccent);
+    subscribeTheme(syncColors);
   }
   if (doc.getElementById('earmark-desktop-css')) return;
   const el = doc.createElement('style');
   el.id = 'earmark-desktop-css';
   el.textContent = `
-    html, body { background: #12100D; }
-    * { scrollbar-width: thin; scrollbar-color: #352D24 transparent; }
+    html, body { background: var(--earmark-bg); }
+    * { scrollbar-width: thin; scrollbar-color: var(--earmark-line) transparent; }
     ::-webkit-scrollbar { width: 10px; height: 10px; }
-    ::-webkit-scrollbar-thumb { background: #352D24; border-radius: 5px; }
-    ::-webkit-scrollbar-thumb:hover { background: #4D4235; }
+    ::-webkit-scrollbar-thumb { background: var(--earmark-line); border-radius: 5px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--earmark-faint); }
     ::-webkit-scrollbar-track { background: transparent; }
     input, textarea { outline: none; }
     :focus-visible { outline: 2px solid var(--earmark-accent); outline-offset: 2px; }
     input:focus-visible, textarea:focus-visible { outline: none; }
-    ::selection { background: rgba(242,178,92,0.35); }
+    ::selection { background: var(--earmark-selection); }
   `;
   doc.head.appendChild(el);
 }

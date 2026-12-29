@@ -67,15 +67,18 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
   waiting (`hold`), never a failure. The JS loop downloads; Android's job (`EarmarkJob.kt`) only keeps it alive, or starts it again without a screen (`runDownloads`), so nothing there may need the UI.
 - **Notifications** go through `src/background.ts`, and only while the app is closed; open, it is a toast. Permission is asked once, at the first download or added book.
 - **Download buttons** in any menu are `DownloadControls`, and what to say after starting one is `sayStarted`.
+- **Long menus**: `Button`s inside a `MenuGroup`, in this order: what you do with the book, Shelf, Files and devices, Details, removing it last.
 - **Vibrations** go through `haptic` (`src/components/ui.tsx`) or `brush` (`src/touch.ts`), never `Vibration`: it is far too strong. The user picked the strengths. `Tap` and `FocusSwitch` tick by themselves; a press with its own vibration passes `haptic={false}`.
 - **Titles**: show them with `displayTitle` / `displayAuthor` (`src/book-name.ts`). Never overwrite a title,
   author or cover the user chose.
 - **Look**: the name of a book is set with `bookFont(size)` (`src/theme.ts`; `Sheet` has a `book` prop), without a
-  bold weight. Take colours from `C`, `accentWash` (accent text on it: `accentOnWash()`), `bgWash` and `tint`, never typed in, and read them while rendering: themes
+  bold weight. Take colours from `C`, `accentWash` (accent text on it: `accentOnWash()`), `bgWash` and `tint`, never typed in, and read them while rendering (on a cover's dark pill through `onPill`): themes
   change `C` in place, so a colour copied out at load time stays in the old theme. Motion goes through
   `src/components/motion.tsx` (still on a TV and with reduced motion). Fade pictures in with `FadeInImage`.
   Nothing that moves past the status bar may sit in a `SafeAreaView`: on Android it skips every frame in which its overlap with the bar changes.
   What follows a finger must not wait for JavaScript, which is busy for seconds after a book opens: on Android the player is pulled by `PullPage.kt` (`modules/earmark-surround`), in a browser by `usePullDown`; keep their rules alike.
+- **Read-along styles** (`src/read-style.ts`): `ReadalongView` loads the text and finds the place for every style; Book is drawn by `BookPages`, where every line must stay equally high (`src/readalong/pages.ts`). Its leaves are turned by `PageCurl.kt` on Android and `PageBend` in a browser: keep their rules alike. On a phone one of its two pages is in sight (`side`) and the book glides between them. Text sizes come from `readText(size)`; every style must keep the place when the size changes.
+- **Controls while reading along** never hide by themselves, only with their button (the user's wish).
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.
 - **Toasts** show above the player and any `Sheet`, which mount their own `ToastHost`. Any other full-screen `Modal` needs one too.

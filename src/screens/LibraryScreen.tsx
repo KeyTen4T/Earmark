@@ -4,9 +4,9 @@ import { View, Text, RefreshControl, Animated, BackHandler, Platform, ScrollView
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash } from '../theme';
+import { C, R, T, paletteFor, fmtApprox, bookFont, isDarkTheme, accentWash, onPill } from '../theme';
 import { ShelfScroll } from '../components/ShelfScroll';
-import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, haptic } from '../components/ui';
+import { Tap, Cover, Bar, Sheet, Lingering, Empty, Button, MenuGroup, IconButton, toast, saveFailed, FadeIn, Pop, Skeleton, HeroHeader, StickyBar, useScrollY, confirmAction, Input, AudioBadges, haptic } from '../components/ui';
 import { TBTorrent, isReady, isStuck, chapterList, magnetForHash, prepStatus } from '../torbox';
 import { useHasAiKey } from '../use-ai-key';
 import { Progress, BookMeta, bookFraction, loadHiddenBooks, hideBook, saveMeta, fillMissingMeta, loadMeta, loadProgress, saveProgress, editReadElsewhere, addReadElsewhere, removeReadElsewhere, loadWishlist, loadSetAside, setBookAside, loadPurchased, setPurchased, mayRemove, loadKindleGist } from '../storage';
@@ -32,7 +32,7 @@ import { getDownloads, subscribeDownloads, removeDownload } from '../downloads';
 import { epubToSend, sendToKindle } from '../kindle/send';
 import { canSaveFiles, removableCopy, saveBookFiles, savedText } from '../save-files';
 import { isComplete, type DownloadBook, type Downloads } from '../downloads/state';
-import { DownloadControls, downloadStatus } from '../components/DownloadControls';
+import { DownloadControls, downloadStatus, hasDownloadControls } from '../components/DownloadControls';
 import { DownloadsSheet } from '../components/DownloadsSheet';
 import { matchesLibrarySearch } from '../library-search';
 import { bookFinishedAt, entryFinishedAt, finishedGoneBooks, formatFinishedDate, ratingAfterTap, shelfGroups } from '../shelf';
@@ -904,69 +904,80 @@ function LibraryScreenView(props: {
                 : [isStuck(menu) ? menu.download_state : prepStatus(menu, Date.now()).text, formatBytes(menu.size)]).filter(Boolean).join(' · ')}</Text>
               <AudioBadges name={menu.name} style={{ marginTop: 6 }} />
             </View>
-            {!isReady(menu) && !isStuck(menu) && (
-              <Button kind="ghost" icon="refresh" label="Try again" onPress={() => { const b = menu; setMenu(null); void retry(b); }} />
-            )}
-            {isStuck(menu) && !!menu.hash && (
-              <Button kind="ghost" icon="refresh" label="Add again" onPress={() => { const b = menu; setMenu(null); void addAgain(b); }} />
-            )}
-            {isReady(menu) && (
-              <Button kind="ghost" icon="play-skip-back" label="Play from the beginning"
-                onPress={() => { const b = menu; setMenu(null); onOpen(b); player.open(b, m(b), { autoplay: true, chapter: 0 }); }} />
-            )}
-            {aiOn && isReady(menu) && (
-              <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const b = menu; setMenu(null); setQuizFor(b); }} />
-            )}
-            {isReady(menu) && !!menu.hash && progress[menu.id] && !progress[menu.id].finished && !aside(menu) && (
-              <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
-                onPress={() => { const b = menu; setMenu(null); void putBack(b).catch(saveFailed); }} />
-            )}
-            {isReady(menu) && nowPlayingId !== menu.id && (
-              progress[menu.id]?.finished ? (<>
-                {menu.hash ? <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const b = menu; setMenu(null); void dateBook(b); }} /> : null}
-                <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
-                  onPress={() => { const b = menu; setMenu(null); void setFinished(b, false).catch(saveFailed); }} />
-              </>) : (
-                <Button kind="ghost" icon="checkmark-done-outline" label="Mark as finished"
-                  onPress={() => void finishFromMenu(menu)} />
-              )
-            )}
-            <DownloadControls book={menu} title={titleOf(menu)} onDone={() => setMenu(null)}>
-              {!isTV && canSaveFiles(menu.hash) && (
-                <Button kind="ghost" icon="folder-open-outline" label="Save files to a folder"
-                  onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
+            {/* What you do with the book first, then where it stands, its files, what it says about itself, and removing it last. */}
+            <MenuGroup>
+              {!isReady(menu) && !isStuck(menu) && (
+                <Button kind="ghost" icon="refresh" label="Try again" onPress={() => { const b = menu; setMenu(null); void retry(b); }} />
               )}
-            </DownloadControls>
-            {kindleOn && isReady(menu) && !!menu.hash && (
-              <Button kind="ghost" icon="tablet-portrait-outline" label="Send to Kindle" onPress={() => { const b = menu; setMenu(null); void toKindle(b); }} />
-            )}
-            <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
-            {isHidden(menu) ? (
-              <Button kind="ghost" icon="eye-outline" label="Move back to library"
-                onPress={() => { const b = menu; setMenu(null); setBookHidden(b, false); toast('Moved back to library'); }} />
-            ) : (
-              <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
-                onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
-            )}
-            {!menu.local && !!props.token && !!menu.hash && (
-              <Button kind="ghost" icon={isPurchased(bought, menu.hash) ? 'lock-open-outline' : 'lock-closed-outline'} label={isPurchased(bought, menu.hash) ? 'Not purchased after all' : 'I purchased this book'}
-                onPress={() => { const b = menu; setMenu(null); void markPurchased(b, !isPurchased(bought, b.hash)).catch(saveFailed); }} />
-            )}
-            {menu.local ? <Button kind="danger" icon="trash-outline" label="Remove from library"
-              onPress={async () => {
-                const b = menu;
-                if (!(await confirmAction('Remove from library?', `“${titleOf(b)}” leaves Earmark. Its files stay on this device, and adding them again brings back your place.`, 'Remove'))) return;
-                setMenu(null);
-                if (nowPlayingId === b.id) player.stop();
-                await removeLocal(b.hash).then(() => toast('Removed. The files are still on this device'), saveFailed);
-              }} /> : !props.token ? null : isPurchased(bought, menu.hash) ? (
-              <Text style={[T.small, { textAlign: 'center' }]}>Purchased, so it can’t be removed from {debridName()} here.</Text>
-            ) : <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
-              onPress={async () => {
-                const b = menu;
-                if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;
-                setMenu(null); remove(b);
-              }} />}
+              {isStuck(menu) && !!menu.hash && (
+                <Button kind="ghost" icon="refresh" label="Add again" onPress={() => { const b = menu; setMenu(null); void addAgain(b); }} />
+              )}
+              {isReady(menu) && (
+                <Button kind="ghost" icon="play-skip-back" label="Play from the beginning"
+                  onPress={() => { const b = menu; setMenu(null); onOpen(b); player.open(b, m(b), { autoplay: true, chapter: 0 }); }} />
+              )}
+              {aiOn && isReady(menu) && (
+                <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const b = menu; setMenu(null); setQuizFor(b); }} />
+              )}
+            </MenuGroup>
+            <MenuGroup title="Shelf">
+              {isReady(menu) && !!menu.hash && progress[menu.id] && !progress[menu.id].finished && !aside(menu) && (
+                <Button kind="ghost" icon="bookmark-outline" label="Move to Want to listen"
+                  onPress={() => { const b = menu; setMenu(null); void putBack(b).catch(saveFailed); }} />
+              )}
+              {isReady(menu) && nowPlayingId !== menu.id && (
+                progress[menu.id]?.finished ? (<>
+                  {menu.hash ? <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const b = menu; setMenu(null); void dateBook(b); }} /> : null}
+                  <Button kind="ghost" icon="arrow-undo-outline" label="Mark as not finished"
+                    onPress={() => { const b = menu; setMenu(null); void setFinished(b, false).catch(saveFailed); }} />
+                </>) : (
+                  <Button kind="ghost" icon="checkmark-done-outline" label="Mark as finished"
+                    onPress={() => void finishFromMenu(menu)} />
+                )
+              )}
+              {isHidden(menu) ? (
+                <Button kind="ghost" icon="eye-outline" label="Move back to library"
+                  onPress={() => { const b = menu; setMenu(null); setBookHidden(b, false); toast('Moved back to library'); }} />
+              ) : (
+                <Button kind="ghost" icon="eye-off-outline" label="Hide from library"
+                  onPress={() => { const b = menu; setMenu(null); setBookHidden(b, true); toast('Moved to Hidden books, in the library’s ⋯ menu'); }} />
+              )}
+            </MenuGroup>
+            <MenuGroup title="Files and devices">
+              {hasDownloadControls(menu) && <DownloadControls book={menu} title={titleOf(menu)} onDone={() => setMenu(null)}>
+                {!isTV && canSaveFiles(menu.hash) && (
+                  <Button kind="ghost" icon="folder-open-outline" label="Save files to a folder"
+                    onPress={() => { const b = menu; setMenu(null); void saveFiles(b); }} />
+                )}
+              </DownloadControls>}
+              {kindleOn && isReady(menu) && !!menu.hash && (
+                <Button kind="ghost" icon="tablet-portrait-outline" label="Send to Kindle" onPress={() => { const b = menu; setMenu(null); void toKindle(b); }} />
+              )}
+            </MenuGroup>
+            <MenuGroup title="Details">
+              <Button kind="ghost" icon="create-outline" label="Edit details and cover" onPress={() => { const b = menu; setMenu(null); setEditFor(b); }} />
+              {!menu.local && !!props.token && !!menu.hash && (
+                <Button kind="ghost" icon={isPurchased(bought, menu.hash) ? 'lock-open-outline' : 'lock-closed-outline'} label={isPurchased(bought, menu.hash) ? 'Not purchased after all' : 'I purchased this book'}
+                  onPress={() => { const b = menu; setMenu(null); void markPurchased(b, !isPurchased(bought, b.hash)).catch(saveFailed); }} />
+              )}
+            </MenuGroup>
+            <MenuGroup>
+              {menu.local ? <Button kind="danger" icon="trash-outline" label="Remove from library"
+                onPress={async () => {
+                  const b = menu;
+                  if (!(await confirmAction('Remove from library?', `“${titleOf(b)}” leaves Earmark. Its files stay on this device, and adding them again brings back your place.`, 'Remove'))) return;
+                  setMenu(null);
+                  if (nowPlayingId === b.id) player.stop();
+                  await removeLocal(b.hash).then(() => toast('Removed. The files are still on this device'), saveFailed);
+                }} /> : !props.token ? null : isPurchased(bought, menu.hash) ? (
+                <Text style={[T.small, { textAlign: 'center', padding: 14 }]}>Purchased, so it can’t be removed from {debridName()} here.</Text>
+              ) : <Button kind="danger" icon="trash-outline" label={`Remove from ${debridName()}`}
+                onPress={async () => {
+                  const b = menu;
+                  if (!(await confirmAction(`Remove from ${debridName()}?`, `“${titleOf(b)}” will be deleted from your ${debridName()} account. You would have to add it again to listen to it.`, 'Remove'))) return;
+                  setMenu(null); remove(b);
+                }} />}
+            </MenuGroup>
           </ScrollView>
         )}
       </Sheet>
@@ -975,10 +986,18 @@ function LibraryScreenView(props: {
         {elsewhereMenu && (
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>{seriesOf.has(elsewhereMenu.id) ? `One of the books in ${seriesOf.get(elsewhereMenu.id)}. Play it from there.` : `Read elsewhere · ${hasAccount() ? `not in your ${debridName()} library` : notInLibrary()}, so there is nothing to play.`}</Text>
-            {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
-            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
-            <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
-            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu).catch(saveFailed)} />
+            <MenuGroup>
+              {aiOn ? <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfQuizFor({ id: x.id, title: x.title, author: x.author }); }} /> : null}
+            </MenuGroup>
+            <MenuGroup title="Shelf">
+              <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); dateElsewhere(x); }} />
+            </MenuGroup>
+            <MenuGroup title="Details">
+              <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = elsewhereMenu; setElsewhereMenu(null); setShelfCoverFor(x); }} />
+            </MenuGroup>
+            <MenuGroup>
+              <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeElsewhere(elsewhereMenu).catch(saveFailed)} />
+            </MenuGroup>
           </ScrollView>
         )}
       </Sheet>
@@ -987,12 +1006,20 @@ function LibraryScreenView(props: {
         {goneMenu && (
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, paddingTop: 6 }}>
             <Text style={T.small}>Finished book · {hasAccount() ? `not in your ${debridName()} library` : notInLibrary()}, so there is nothing to play.</Text>
-            {aiOn && goneMenu.meta.title ? (
-              <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
-            ) : null}
-            <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
-            <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
-            <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu).catch(saveFailed)} />
+            <MenuGroup>
+              {aiOn && goneMenu.meta.title ? (
+                <Button kind="ghost" icon="school-outline" label="Quiz me" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfQuizFor({ id: x.hash, title: x.meta.title ?? '', author: x.meta.author }); }} />
+              ) : null}
+            </MenuGroup>
+            <MenuGroup title="Shelf">
+              <Button kind="ghost" icon="calendar-outline" label="Change finish date" onPress={() => { const x = goneMenu; setGoneMenu(null); dateGone(x); }} />
+            </MenuGroup>
+            <MenuGroup title="Details">
+              <Button kind="ghost" icon="image-outline" label="Change cover" onPress={() => { const x = goneMenu; setGoneMenu(null); setShelfCoverFor(x); }} />
+            </MenuGroup>
+            <MenuGroup>
+              <Button kind="danger" icon="trash-outline" label="Remove from shelf" onPress={() => void removeGone(goneMenu).catch(saveFailed)} />
+            </MenuGroup>
           </ScrollView>
         )}
       </Sheet>
@@ -1052,7 +1079,7 @@ const ShelfCover = React.memo(function ShelfCover<T>({ title, uri, size, label, 
         <Cover title={title} uri={uri} size={cover} radius={R.md} marked={local || purchased} />
         {saved ? (
           <View style={{ position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name="bookmark" size={12} color={C.accent} />
+            <Ionicons name="bookmark" size={12} color={onPill(C.accent)} />
           </View>
         ) : null}
         <CoverMarks local={local} purchased={purchased} download={download} />
@@ -1084,7 +1111,7 @@ const SavedCard = React.memo(function SavedCard({ book, col, index, tv, onPress 
         <View>
           <Cover title={book.title} uri={book.cover} size={tv ? col - CARD_PAD * 2 : col} radius={R.md} />
           <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-            <Ionicons name="bookmark" size={12} color={C.accent} /><Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }}>Want to listen</Text>
+            <Ionicons name="bookmark" size={12} color={onPill(C.accent)} /><Text style={{ color: onPill(C.text), fontSize: 11, fontWeight: '700' }}>Want to listen</Text>
           </View>
         </View>
         <Text numberOfLines={2} style={[T.title, bookFont(14), { marginTop: 10 }]}>{book.title}</Text>
@@ -1245,7 +1272,7 @@ function CoverMarks({ local, purchased, download, style }: { local?: boolean; pu
         <View pointerEvents="none" style={[{ position: 'absolute', bottom: 8, left: 8, right: 8, alignItems: 'flex-end', gap: 4 }, style]}>
           {marks.map((mark) => (
             <View key={mark} style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 }}>
-              <Text numberOfLines={1} style={{ color: C.accent, fontSize: 11, fontWeight: '700' }}>{mark}</Text>
+              <Text numberOfLines={1} style={{ color: onPill(C.accent), fontSize: 11, fontWeight: '700' }}>{mark}</Text>
             </View>
           ))}
         </View>
@@ -1256,7 +1283,8 @@ function CoverMarks({ local, purchased, download, style }: { local?: boolean; pu
 
 /** Progress while downloading, only a green icon when done. */
 function DownloadMark({ rec }: { rec: DownloadBook }) {
-  const { text, icon, color } = downloadStatus(rec);
+  const { text, icon, color: plain } = downloadStatus(rec);
+  const color = onPill(plain);
   if (isComplete(rec)) {
     return (
       <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: R.pill, padding: 4 }}>

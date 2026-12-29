@@ -282,20 +282,39 @@ export function Bar({ value, height = 4, color = C.accent, track = tint(0.12) }:
   );
 }
 
+const InMenu = React.createContext(false);
+/**
+ * One group of a long menu: a card in which every Button is a row, under a heading. Left empty, nothing shows, so a child that may
+ * draw nothing has to be left out by the caller (as with `hasDownloadControls`).
+ */
+export function MenuGroup({ title, children }: { title?: string; children: React.ReactNode }) {
+  if (!React.Children.toArray(children).length) return null;
+  return (
+    <View style={{ gap: 6 }}>
+      {title ? <Text accessibilityRole="header" style={[T.label, { paddingHorizontal: 4 }]}>{title}</Text> : null}
+      <View style={{ backgroundColor: C.elevated, borderRadius: R.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
+        {/* Each row draws the line above it; the first one's is moved out of sight. */}
+        <View style={{ marginTop: -1 }}><InMenu.Provider value>{children}</InMenu.Provider></View>
+      </View>
+    </View>
+  );
+}
+
 export const Button = React.forwardRef<View, {
   label: string; icon?: IconName; onPress?: () => void; kind?: 'primary' | 'ghost' | 'danger'; loading?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }>(function Button({ label, icon, onPress, kind = 'primary', loading, disabled, style, ...rest }, ref) {
-  const primary = kind === 'primary';
+  const row = React.useContext(InMenu);
+  const primary = kind === 'primary' && !row;
   const fg = primary ? C.accentInk : kind === 'danger' ? C.danger : C.text;
   const inner = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 18, height: 50 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: row ? 'flex-start' : 'center', gap: row ? 14 : 8, paddingHorizontal: row ? 16 : 18, height: row ? 48 : 50 }}>
       {loading ? <ActivityIndicator color={fg} /> : icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
-      <Text style={{ color: fg, fontWeight: '700', fontSize: 15 }}>{label}</Text>
+      <Text numberOfLines={row ? 1 : undefined} style={{ color: fg, fontWeight: row ? '600' : '700', fontSize: 15, flexShrink: row ? 1 : undefined }}>{label}</Text>
     </View>
   );
   // `rest` is for Android focus props (nextFocus*) a TV screen links the button with; nothing else uses it.
   return (
-    <Tap ref={ref} {...rest} accessibilityLabel={label} accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }} onPress={onPress} haptic disabled={disabled || loading} hoverStyle={{ opacity: 0.9 }} style={[{ borderRadius: R.pill, overflow: 'hidden' }, !primary && { backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }, style]}>
+    <Tap ref={ref} {...rest} accessibilityLabel={label} accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }} onPress={onPress} haptic disabled={disabled || loading} hoverStyle={{ opacity: 0.9 }} style={[row ? { borderTopWidth: 1, borderColor: C.line } : { borderRadius: R.pill, overflow: 'hidden' }, !primary && !row && { backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line }, style]}>
       {primary ? <LinearGradient colors={[C.accent, C.accentDeep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>{inner}</LinearGradient> : inner}
     </Tap>
   );

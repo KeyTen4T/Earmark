@@ -18,10 +18,14 @@ import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewT
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, textWash, readalongDim, SERIF } from '../theme';
 import { Bar, Button, Tap } from './ui';
+import { BookPages, FULL_ROW, type BookCover } from './BookPages';
+import { PinchText } from './PinchText';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
 import { loadParagraphs, type ParagraphSource } from '../readalong/source';
 import { progressPercent, type BuildProgress } from '../readalong/build-progress';
+import { readText, type ReadStyle } from '../read-style';
+import { useReadSize } from '../use-read-style';
 import { computeWindow, shouldRecentre, growWindow, type WindowRange } from '../readalong/window';
 
 const FOLLOW_RESUME_MS = 10_000;
@@ -42,7 +46,7 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, canSeek, onChipTouch }: {
+export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, onChrome, bottomInset = 0, look = 'scroll', cover }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
@@ -58,12 +62,16 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   onManage?: () => void;
   /** "Who's this again?" for a paragraph, given the one being read: held, right-clicked, or the header button. */
   onWho?: (para: number, current: number) => void;
-  /** Immersive reading: collapse this view's own header row and the mismatch banner. */
+  /** The player's controls are hidden: this view's own header row and notes go too. */
   chromeHidden?: boolean;
-  /** Consulted before a paragraph tap seeks; returns false for the tap that reveals the chrome. */
-  canSeek?: () => boolean;
-  /** Fires when a touch starts on the "Back to current" chip, before the player's own root handler. */
-  onChipTouch?: () => void;
+  /** Hides the player's controls (true) or shows them again. Without it there is no button for it. */
+  onChrome?: (hide: boolean) => void;
+  /** What the system draws over the bottom of the screen: with the controls hidden the text runs on under it, buttons don't. */
+  bottomInset?: number;
+  /** How the text is shown (Settings → Look → Read-along). The rest of this file is about 'scroll'; 'book' has BookPages. */
+  look?: ReadStyle;
+  /** What is on the closed book's cover, and its title at the top of each page. */
+  cover?: BookCover;
 }) {
   const [source, setSource] = useState<ParagraphSource | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -215,7 +223,10 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
     followTimer.current = setTimeout(refollow, FOLLOW_RESUME_MS);
   }, [refollow]);
 
+  /** When following last stopped: a pinch may begin as a drag of the list, which is not the reader leaving. */
+  const droppedAt = useRef(0);
   const pauseFollow = useCallback(() => {
+    if (followRef.current) droppedAt.current = Date.now();
     pending.current = null;
     lastOffset.current = -1; // the reader moved the list, so our last offset no longer holds
     setFollow(false);
@@ -223,6 +234,53 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   }, [armResume]);
 
   const resumeFollow = refollow;
+  const pinched = useRef(false);
+  const scrollRef = useRef<(index: number, viewPosition?: number, animated?: boolean) => void>(() => {});
+  const onPinchStart = useCallback(() => { pinched.current = !followRef.current && Date.now() - droppedAt.current < 700; }, []);
+  const onPinchEnd = useCallback((changed: boolean) => { if (!changed && pinched.current) refollow(); }, [refollow]);
+
+  // Another text size moves every row: the list is built again around the paragraph being read, or while the reader
+  // browses around the one at the top, as far up or down as it was.
+  const textSize = useReadSize();
+  /** Android ignores a scroll to rows the new list has not got room for yet, so the place is gone to again once it has. */
+  const settling = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const settle = (row: () => number | undefined, viewPosition: number) => {
+    settling.current.forEach(clearTimeout);
+    settling.current = [60, 160, 400].map((ms) => setTimeout(() => {
+      const index = row();
+      if (index == null || Date.now() > programmaticUntil.current) return; // the reader is scrolling by now
+      lastOffset.current = -1;
+      scrollRef.current(index, viewPosition, false);
+    }, ms));
+  };
+  useEffect(() => () => settling.current.forEach(clearTimeout), []);
+  const lastSize = useRef(textSize);
+  useEffect(() => {
+    const was = lastSize.current;
+    lastSize.current = textSize;
+    const src = sourceRef.current;
+    if (was === textSize || look === 'book' || !src?.paragraphs.length) return;
+    if ((followRef.current || pinched.current) && currentRef.current) {
+      pinched.current = false;
+      refollow();
+      settle(() => (followRef.current ? currentRef.current?.para : undefined), CURRENT_VIEW_POSITION);
+      return;
+    }
+    let top = -1;
+    rowY.current.forEach((y, i) => { if (y <= scrollOffset.current + 1 && i > top) top = i; });
+    if (top < 0) top = Math.min(src.paragraphs.length - 1, winRef.current.start);
+    const up = viewportH.current > 0 ? ((rowY.current.get(top) ?? scrollOffset.current) - scrollOffset.current) / viewportH.current : 0;
+    rowY.current.clear();
+    lastOffset.current = -1;
+    prependFrom.current = null;
+    growLock.current = false;
+    const viewPosition = up * (textSize / was) ** 2; // larger letters, and fewer to a line
+    pending.current = { index: top, viewPosition };
+    setWin(computeWindow(top, src.paragraphs.length, EMPTY_WINDOW));
+    setListKey((k) => k + 1);
+    programmaticUntil.current = Date.now() + PROGRAMMATIC_MS;
+    settle(() => (followRef.current ? undefined : top), viewPosition);
+  }, [textSize, look, refollow]);
 
   useEffect(() => () => { if (followTimer.current) clearTimeout(followTimer.current); }, []);
 
@@ -239,6 +297,8 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
     programmaticUntil.current = Date.now() + PROGRAMMATIC_MS;
     listRef.current?.scrollToOffset({ offset, animated });
   }, []);
+
+  scrollRef.current = scrollToRow;
 
   const onRowLayout = useCallback((index: number, y: number) => {
     rowY.current.set(index, y);
@@ -386,14 +446,13 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   const MVCP = useMemo(() => ({ minIndexForVisible: 0 }), []);
 
   const onParagraph = useCallback((index: number) => {
-    if (canSeek && !canSeek()) return; // the tap that reveals the chrome must not seek
     if (!source) return;
     const word = paragraphStartWord(source.wordToPara, index);
     const t = timeForWord(record, fileId, word);
     if (t == null) return;
     setCurrent({ para: index, word });
     onSeek(t);
-  }, [source, record, fileId, onSeek, canSeek]);
+  }, [source, record, fileId, onSeek]);
 
   // Kept in a ref so the memoised rows do not re-render when the player does.
   const onWhoRef = useRef(onWho); onWhoRef.current = onWho;
@@ -402,9 +461,19 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
     if (currentRef.current) onWhoRef.current?.(index, currentRef.current.para);
   }, []);
 
+  const book = look === 'book';
+  const placeNow = useCallback(() => {
+    if (!source) return null;
+    const found = locate(record, source.wordToPara, fileId, extrapolatePosition(clockRef.current, Date.now()) + HIGHLIGHT_LEAD_SECONDS);
+    if (!found) return null;
+    const first = paragraphStartWord(source.wordToPara, found.para);
+    return { para: found.para, word: found.word - first, words: paragraphStartWord(source.wordToPara, found.para + 1) - first };
+  }, [source, record, fileId]);
+  const nearest = useCallback(() => (source ? nearestKnownPara(record, source.wordToPara, fileId, extrapolatePosition(clockRef.current, Date.now())) : 0), [source, record, fileId]);
+
   const noText = !!source && source.paragraphs.length === 0;
   // The chip shows once the reader has scrolled away from the paragraph being read.
-  const showChip = !follow && current && phase === 'ready';
+  const showChip = !book && !follow && current && phase === 'ready';
   const chip = (
     <Tap onPress={resumeFollow} hitSlop={8} accessibilityLabel="Back to current" style={{
       flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -418,16 +487,13 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
 
   return (
     <View style={{ flex: 1 }}>
-      {/* Header: a fixed 28px row with 8px below it. While the chrome is visible it holds the chip
-          (once the reader has scrolled away) and the icon-only Manage button; while the chrome is
-          hidden only the chip survives, on its own, so the reader can still snap back to the current
-          paragraph. The chip's wrapper reports the touch (via onChipTouch) so the player can keep the
-          chrome hidden for that tap; the chip itself is never faded. */}
+      {/* Header: a fixed 28px row with 8px below it. While the controls show it holds the chip (once the reader has
+          scrolled away) and this view's buttons; while they are hidden only the chip survives, on its own. */}
       {chromeHidden ? (
         showChip ? (
           <View style={{ paddingBottom: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', height: 28 }}>
-              <View onTouchStart={onChipTouch}>{chip}</View>
+              {chip}
             </View>
           </View>
         ) : null
@@ -435,11 +501,11 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
         <View style={{ paddingBottom: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', height: 28 }}>
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-              {showChip ? <View onTouchStart={onChipTouch}>{chip}</View> : null}
+              {showChip ? chip : null}
             </View>
             {onWho && current && phase === 'ready' ? (
               <Tap onPress={() => askWho(current.para)} scaleTo={0.94} hitSlop={8} accessibilityLabel="Who’s speaking, and who’s here" style={{
-                flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: R.pill, marginRight: onManage ? 14 : 0,
+                flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: R.pill, marginRight: onManage || onChrome ? 14 : 0,
                 backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
               }}>
                 <Ionicons name="people-outline" size={13} color={C.sub} />
@@ -452,6 +518,14 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
                 backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
               }}>
                 <Ionicons name="options-outline" size={13} color={C.sub} />
+              </Tap>
+            ) : null}
+            {onChrome ? (
+              <Tap onPress={() => onChrome(true)} scaleTo={0.94} hitSlop={8} accessibilityLabel="Hide the controls" style={{
+                width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginLeft: onManage ? 14 : 0,
+                backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
+              }}>
+                <Ionicons name="expand-outline" size={13} color={C.sub} />
               </Tap>
             ) : null}
           </View>
@@ -503,7 +577,7 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
             <Ionicons name="book-outline" size={30} color={C.faint} />
             <Text style={[T.body, { textAlign: 'center' }]}>No read-along for this file</Text>
           </View>
-        ) : phase === 'loading' || phase === 'downloading' ? (
+        ) : (phase === 'loading' || phase === 'downloading') && !book ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
             <ActivityIndicator color={C.accent} />
             <Text style={T.body}>{phase === 'downloading' ? 'Downloading the EPUB…' : 'Reading the EPUB…'}</Text>
@@ -527,15 +601,22 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
             </Text>
           </View>
         ) : (
+          <PinchText enabled={phase === 'ready'} onStart={onPinchStart} onEnd={onPinchEnd}>
+          {book ? (
+          <BookPages textSize={textSize} paragraphs={phase === 'ready' ? source?.paragraphs ?? null : null} textKey={textKey} cover={cover ?? { title: record.epub.title }} title={cover?.title ?? record.epub.title}
+            loading={phase === 'downloading' ? 'Downloading the EPUB…' : 'Reading the EPUB…'}
+            current={current?.para ?? -1} stillAt={stillAt} placeNow={placeNow} fallback={nearest} playing={ticking && appActive}
+            onParagraph={onParagraph} onWho={askWho} resumeMs={FOLLOW_RESUME_MS} full={chromeHidden ? bottomInset : undefined} />
+        ) : (
           <FlatList
             key={listKey}
             ref={listRef}
             data={rows}
             keyExtractor={(item) => String(item.index)}
-            extraData={current?.para} // rows only re-render for the highlight when this changes
+            extraData={`${current?.para}|${textSize}`} // rows only re-render for the highlight or another size
             CellRendererComponent={WindowCell}
             renderItem={({ item }) => (
-              <Paragraph text={item.text} index={item.index} current={item.index === current?.para} onPress={onParagraph} onWho={askWho} />
+              <Paragraph size={textSize} text={item.text} index={item.index} current={item.index === current?.para} onPress={onParagraph} onWho={askWho} />
             )}
             onLayout={onListLayout}
             onContentSizeChange={onContentSizeChange}
@@ -555,24 +636,34 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
             initialNumToRender={INITIAL_RENDER}
             maxToRenderPerBatch={INITIAL_RENDER}
             windowSize={15}
-            contentContainerStyle={{ paddingVertical: 6, paddingBottom: 40 }}
+            contentContainerStyle={{ paddingVertical: 6, paddingBottom: 40 + (chromeHidden ? bottomInset : 0) }}
           />
+          )}
+          </PinchText>
         )}
+        {/* The way back, always in sight. In the Book style it stands in the page's bottom margin, beside the arrows. */}
+        {chromeHidden && onChrome ? (
+          <Tap onPress={() => onChrome(false)} scaleTo={0.94} hitSlop={10} accessibilityLabel="Show the controls" style={{
+            position: 'absolute', right: book ? 6 : 0, bottom: bottomInset + FULL_ROW, width: 44, height: 28, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
+          }}>
+            <Ionicons name="contract-outline" size={15} color={C.text} />
+          </Tap>
+        ) : null}
       </View>
     </View>
   );
 });
 
-const Paragraph = React.memo(function Paragraph({ text, index, current, onPress, onWho }: {
-  text: string; index: number; current: boolean; onPress: (index: number) => void; onWho: (index: number) => void;
+const Paragraph = React.memo(function Paragraph({ size, text, index, current, onPress, onWho }: {
+  size: number; text: string; index: number; current: boolean; onPress: (index: number) => void; onWho: (index: number) => void;
 }) {
   return (
     <Tap onPress={() => onPress(index)} onMenu={() => onWho(index)} scaleTo={1} style={{ paddingVertical: 7, paddingHorizontal: 2 }}>
       <Text
         style={{
           fontFamily: SERIF,
-          fontSize: 18,
-          lineHeight: 30,
+          ...readText(size),
           color: current ? C.accent : textWash(readalongDim()),
         }}
       >
