@@ -19,7 +19,7 @@ html.greets, html.greets body { background: #EFECE4; }
 }
 #launch.gone { opacity: 0; pointer-events: none; }
 .launch-words { text-align: center; padding: 0 24px; margin-bottom: 8vh; animation: ink .5s .3s steps(5) both; }
-.launch-words p { margin: 0 0 26px; font-size: clamp(44px, 14vw, 76px); line-height: 1.15; letter-spacing: -.01em; }
+.launch-words p { margin: 0 0 26px; font-size: clamp(44px, 14vw, 76px); line-height: 1.15; text-wrap: balance; letter-spacing: -.01em; }
 .launch-words path { fill: #1B1A18; }
 .launch-foot { position: absolute; left: 32px; right: 32px; bottom: calc(26px + env(safe-area-inset-bottom)); font-size: 14px; color: #5A5751; }
 .launch-foot i { display: block; height: 3px; margin-bottom: 12px; background: linear-gradient(#1B1A18, #1B1A18) no-repeat #C9C5BB; background-size: 0 100%; animation: read 1.9s .3s steps(12) forwards; }
