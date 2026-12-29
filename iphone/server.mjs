@@ -21,6 +21,8 @@ const TYPES = {
 export const RELAYS = { audible: { to: 'https://api.audible.com', paths: /^\/1\.0\/catalog\// } };
 const MAX_BODY = 1024 * 1024, MAX_AT_ONCE = 40, TIMEOUT_MS = 60_000;
 const SAFE = {
+  // Here and not only in the proxy: Nginx Proxy Manager's own include drops what the site's block adds.
+  'strict-transport-security': 'max-age=31536000',
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
   // Keys are kept in the browser, so no script but the app's own may ever run on this page.
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src 'self' data:; connect-src *; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -135,7 +137,8 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
     if (!stat?.isFile()) return plain(res, 404, 'Not found');
     if (secret && (name === '/index.html' || name === '/manifest.webmanifest')) {
       // Both name the way in, which only whoever came by the link is told.
-      let text = fs.readFileSync(file, 'utf8');
+      let text;
+      try { text = fs.readFileSync(file, 'utf8'); } catch { return plain(res, 404, 'Not found'); } // being replaced right now
       if (link && name === '/index.html') text = text.replace('href="/manifest.webmanifest"', `href="${link}/manifest.webmanifest"`);
       if (link && name === '/manifest.webmanifest') text = text.replace('"start_url":"/"', `"start_url":"${link}"`);
       res.writeHead(200, { ...SAFE, 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
@@ -147,7 +150,8 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
       'cache-control': name.startsWith('/_expo/') || name.startsWith('/assets/') ? `${secret ? 'private' : 'public'}, max-age=31536000, immutable` : 'no-cache',
     });
     if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    // Closes the file too when the phone goes away halfway.
+    pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
   });
 }
 

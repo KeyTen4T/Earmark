@@ -10,7 +10,7 @@ import { hostsOf, readSetup } from '../iphone/setup.mjs';
 import { accountOf, createServer, linkSecret, relayTarget } from '../iphone/server.mjs';
 
 // @ts-ignore
-import { sharedAccount } from '../iphone/shared-account.mjs';
+import { onlyBook, sharedAccount } from '../iphone/shared-account.mjs';
 import * as debrid from '../src/debrid';
 
 test('only the catalogue is passed on as it is', () => {
@@ -27,7 +27,7 @@ const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40));
 
 /** A made-up TorBox account that both people use. */
 function torbox() {
-  let next = 10;
+  let next = 10, hidden = false;
   const items: any[] = [];
   const asked: { url: string; auth: string; method: string }[] = [];
   const put = (hash: string, tags: string[] = []) => { const t = { id: next++, hash, name: `Book ${hash[0]}`, size: 5, auth_id: 'private', tags, download_finished: true, download_present: true, progress: 1, files: [{ id: 0, name: 'x/1.mp3', size: 5, s3_path: 'private' }] }; items.push(t); return t; };
@@ -37,7 +37,7 @@ function torbox() {
     const say = (data: any, status = 200, error: string | null = null) => new Response(JSON.stringify({ success: status === 200, error, detail: error ?? '', data }), { status });
     if (headers.get('authorization') !== `Bearer ${KEY}`) return say(null, 401, 'BAD_TOKEN');
     const route = u.pathname.replace('/v1/api', ''), json = () => JSON.parse(init.body), at = (id: number) => items.find((t) => t.id === id);
-    if (route === '/torrents/mylist') return say(structuredClone(items));
+    if (route === '/torrents/mylist') return say(hidden ? null : structuredClone(items));
     if (route === '/torrents/createtorrent') {
       const hash = /btih:(\w+)/.exec(init.body.get('magnet'))![1], had = items.find((t) => t.hash === hash);
       return say({ torrent_id: (had ?? put(hash)).id, hash });
@@ -47,7 +47,7 @@ function torbox() {
     if (route === '/torrents/requestdl') return say(`https://cdn.example/${u.searchParams.get('torrent_id')}/${u.searchParams.get('file_id')}`);
     return say(null, 500, 'UNEXPECTED');
   };
-  return { items, asked, put, fetcher };
+  return { items, asked, put, fetcher, blind: (on: boolean) => { hidden = on; } };
 }
 
 async function household(run: (h: any) => Promise<void>) {
@@ -137,6 +137,37 @@ test('she can reach nothing of his, and learns nothing about the account', () =>
   assert.equal(all[2].body.data, `https://cdn.example/${items[1].id}/0`);
   assert.ok(!/private|the-owners-key|earmark(other|shared)/.test(JSON.stringify(all)), 'something of the owner’s leaked');
 }));
+
+test('a book of his that TorBox left out of one answer stays his', async () => {
+  for (const look of [true, false]) await household(async ({ put, items, blind, his, hers, sheAdds, sheRemoves }) => {
+    put(A).created_at = '2026-01-01T00:00:00Z';
+    blind(true); await sheAdds(A); blind(false);
+    if (look) await hers();
+    await sheRemoves(items[0].id);
+    assert.deepEqual(await his(), [A], 'his book was taken for hers');
+  });
+});
+
+test('a link names one book only', () => {
+  assert.equal(onlyBook(`magnet:?dn=x&xt=urn:btih:${A}&xt=urn:btih:${B}&%78t.1=urn:btih:${C}&tr=udp%3A%2F%2Ft`), `magnet:?xt=urn:btih:${A}&dn=x&tr=udp%3A%2F%2Ft`);
+  for (const no of ['', `https://evil.example/?xt=urn:btih:${A}`, 'magnet:?dn=x']) assert.equal(onlyBook(no), null, no);
+});
+
+test('a page left halfway leaves no file open', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-half-')), big = path.join(dir, 'big.js');
+  fs.writeFileSync(big, Buffer.alloc(30e6));
+  const server = createServer(dir);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as any;
+  let closed = 0;
+  const real = fs.createReadStream;
+  (fs as any).createReadStream = (...a: any[]) => (real as any)(...a).on('close', () => { closed++; });
+  try {
+    await new Promise<void>((r) => { http.get({ port, host: '127.0.0.1', path: '/big.js' }, (res) => { assert.match(String(res.headers['strict-transport-security']), /max-age/); res.once('data', () => { res.destroy(); r(); }); }); });
+    for (let i = 0; i < 40 && !closed; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(closed, 1);
+  } finally { (fs as any).createReadStream = real; server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('a damaged list of her books stops the server instead of starting empty', () => household(async ({ dir, sheAdds, restart }) => {
   await sheAdds(B);

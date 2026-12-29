@@ -13,6 +13,8 @@ const FIELDS = ['id', 'name', 'hash', 'size', 'created_at', 'download_state', 'd
 const MAX_LABELS_AT_ONCE = 5;
 /** A book asked for that only turns up later than this may well be one the owner added since: it then counts as both's. */
 const SURELY_OWN_MS = 24 * 3_600_000;
+/** In the account since before it was asked for here: it is the owner's, also when TorBox's list left it out at that moment. */
+const wasThere = (t, b) => Date.parse(t.created_at) < b.added - 10 * 60_000;
 
 export function hashOf(magnet) {
   const m = /[?&]xt=urn:btih:([0-9a-f]{40}|[a-z2-7]{32})(?:&|$)/i.exec(String(magnet ?? ''));
@@ -21,6 +23,14 @@ export function hashOf(magnet) {
   let bits = '';
   for (const c of m[1].toUpperCase()) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0');
   return bits.match(/.{4}/g).map((b) => parseInt(b, 2).toString(16)).join('');
+}
+
+/** The same link naming that one book only: TorBox could go by another hash in it than the one checked here. */
+export function onlyBook(magnet) {
+  const hash = hashOf(magnet), m = /^magnet:\?(.+)$/i.exec(String(magnet ?? '').trim());
+  if (!hash || !m) return null;
+  const nameOf = (part) => { try { return decodeURIComponent(part.split('=')[0]); } catch { return 'xt'; } };
+  return [`magnet:?xt=urn:btih:${hash}`, ...m[1].split('&').filter((x) => x && !/^xt(\.|$)/i.test(nameOf(x)))].join('&');
 }
 
 class Refused extends Error { constructor(status, detail, error = 'NOT_ALLOWED') { super(detail); this.status = status; this.error = error; } }
@@ -70,7 +80,7 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
       if (tags.includes(OTHER)) { b.own = true; b.labelled = true; }
       else {
         // The label it was once seen with is gone: the owner has it too now.
-        if (tags.includes(SHARED) || b.labelled || Date.now() - b.added > SURELY_OWN_MS) b.own = false;
+        if (tags.includes(SHARED) || b.labelled || wasThere(t, b) || Date.now() - b.added > SURELY_OWN_MS) b.own = false;
         const want = b.own ? OTHER : SHARED;
         if (!tags.includes(want) && room-- > 0) {
           try { await label(t, want); if (!b.own) b.labelled = false; } catch { /* tried again at the next look */ }
@@ -88,8 +98,8 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
   };
 
   async function add(magnet, name) {
-    const hash = hashOf(magnet);
-    if (!hash) throw new Refused(400, 'That is not a magnet link.');
+    const hash = hashOf(magnet), link = onlyBook(magnet);
+    if (!link) throw new Refused(400, 'That is not a magnet link.');
     const had = (await account()).find((t) => t.hash?.toLowerCase() === hash);
     const dead = had && !(had.download_finished && had.download_present) && /^(expired|incomplete|failed|error|reported missing|missing)/i.test(had.download_state ?? '');
     if (had && !dead) {
@@ -97,7 +107,7 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
       return { torrent_id: had.id, hash, name: had.name };
     }
     const form = new FormData();
-    form.append('magnet', String(magnet));
+    form.append('magnet', link);
     if (name) form.append('name', String(name).slice(0, 199));
     // Noted before it is asked for: an answer that gets lost must not leave a book of unknown ownership.
     const known = books.has(hash);
@@ -117,7 +127,7 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
     if (operation !== 'delete') throw new Refused(400, 'Not possible here.');
     const hash = t.hash.toLowerCase(), b = books.get(hash), tags = tagsOf(t);
     // Really removed only when nobody else has it. In doubt it stays in the account.
-    if (tags.includes(OTHER) || (b.own && !b.labelled && !tags.includes(SHARED) && Date.now() - b.added <= SURELY_OWN_MS)) await post('/torrents/controltorrent', { torrent_id: id, operation });
+    if (tags.includes(OTHER) || (b.own && !b.labelled && !tags.includes(SHARED) && !wasThere(t, b) && Date.now() - b.added <= SURELY_OWN_MS)) await post('/torrents/controltorrent', { torrent_id: id, operation });
     else if (tags.includes(SHARED)) await label(t, null);
     // A dead copy that was just replaced has the same hash as the new one, which stays.
     if (!all.some((x) => x !== t && x.hash?.toLowerCase() === hash)) { books.delete(hash); save(); }
@@ -147,8 +157,8 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
         return hashes.length ? ask(`/torrents/checkcached?hash=${hashes.join(',')}&format=list&list_files=false`) : [];
       }
       case 'POST /torrents/torrentinfo': {
-        const magnet = (await form()).get('magnet');
-        if (!hashOf(magnet)) throw new Refused(400, 'That is not a magnet link.');
+        const magnet = onlyBook((await form()).get('magnet'));
+        if (!magnet) throw new Refused(400, 'That is not a magnet link.');
         const f = new FormData();
         f.append('magnet', magnet); f.append('timeout', '10');
         return ask('/torrents/torrentinfo', { method: 'POST', body: f });
