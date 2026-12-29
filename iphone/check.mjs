@@ -60,6 +60,22 @@ const at = (p) => p.run('__sounding()[0]?.currentTime ?? -1');
 const addressed = (p) => p.run('__sounding()[0]?.src ?? ""');
 
 const checks = {
+  'the launch page greets, goes away by itself, and the app behind it is on paper': async (p) => {
+    if (!fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('id="launch"')) return console.log('     (built without EARMARK_GREETING)');
+    await p.go('');
+    await wait(1100);
+    no(await p.run(`document.fonts.check('40px Launch') && !!document.querySelector('#launch svg')`), 'the page is not there, or not in its own letters');
+    await p.picture('launch');
+    await until('it is gone', () => p.run(`!document.getElementById('launch')`));
+    await p.offers(/^Add audiobooks$/);
+    no(await p.run(`localStorage.getItem('theme')`) === '"paper"', 'not the Paper theme');
+    await p.picture('after-launch');
+    await p.run(`localStorage.setItem('theme', '"ember"')`);
+    await p.go('?again');
+    await p.run(`document.getElementById('launch').click()`);
+    await until('a tap takes it away', () => p.run(`!document.getElementById('launch')`), 2000);
+    no(await p.run(`localStorage.getItem('theme')`) === '"ember"', 'her own choice of theme was undone');
+  },
   'books from the phone: added, played on into the next file, kept, and cleared away once removed': async (p) => {
     await p.go('');
     await p.run(spy);

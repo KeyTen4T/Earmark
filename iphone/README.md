@@ -7,6 +7,7 @@ The app's own code changed in one place, for two people on one TorBox account (b
   audio element for every file, turns the end of a looping file into "finished", renews the lock-screen buttons, opens menus by holding.
 - `server.mjs`: serves the site and passes on requests to Audible's catalogue, which refuses browsers. It logs no requests.
 - `shared-account.mjs`: a second person's library on the owner's TorBox account.
+- The launch page: `EARMARK_GREETING="Hello" npm run iphone:build` opens the app on an e-reader's page with those words and a heart, and starts it in Paper.
 - `sw.js`: keeps the app itself for use without a connection.
 - `build.mjs`, `check.mjs`: `npm run iphone:build`, `npm run test:iphone`.
 

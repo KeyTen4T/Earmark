@@ -6,6 +6,21 @@
   const APP = document.currentScript.dataset.app;
   const now = () => Date.now();
 
+  // ---- The launch page (build.mjs), long enough to be read, and until the app is there behind it. A tap is enough too. ----
+  const launch = document.getElementById('launch');
+  if (launch) {
+    // The app matches it until another theme is chosen.
+    try { if (localStorage.getItem('theme') === null) localStorage.setItem('theme', '"paper"'); } catch { /* the app has its own then */ }
+    const root = document.getElementById('root');
+    const drawn = new Promise((ok) => {
+      if (root.childElementCount) return ok();
+      new MutationObserver((_m, o) => { if (root.childElementCount) { o.disconnect(); ok(); } }).observe(root, { childList: true });
+      setTimeout(ok, 15_000); // whatever went wrong must be seen
+    });
+    const read = new Promise((ok) => { setTimeout(ok, 2400); launch.addEventListener('click', ok, { once: true }); });
+    Promise.all([read, drawn]).then(() => { launch.classList.add('gone'); setTimeout(() => launch.remove(), 400); });
+  }
+
   // ---- Requests. Services that turn browsers away go through this site's own server (server.mjs). ----
   const RELAYED = { 'https://api.torbox.app/': '/relay/torbox/', 'https://api.audible.com/': '/relay/audible/' };
   const realFetch = window.fetch.bind(window);

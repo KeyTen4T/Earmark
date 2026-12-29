@@ -10,7 +10,7 @@
     "test:screens": "expo export --platform web --output-dir dist && node tools/screens/run.mjs dist",
     "test:koreader": "python3 tools/koreader/run_lua.py tools/koreader/test.lua",
     "iphone:build": "expo export --platform web --output-dir dist && node iphone/build.mjs dist dist-iphone",
-    "test:iphone": "npm run iphone:build && node iphone/check.mjs dist-iphone",
+    "test:iphone": "EARMARK_GREETING=Hello npm run iphone:build && node iphone/check.mjs dist-iphone",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings --import ./test/register.mjs --test test/engine.test.ts",
     "apk": "npx eas-cli build -p android --profile preview",
