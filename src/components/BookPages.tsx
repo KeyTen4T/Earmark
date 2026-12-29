@@ -28,18 +28,18 @@ import { useCalm } from './motion';
 import { PageBend } from './PageBend';
 import { PageCurl } from './PageCurl';
 
-const TURN_MS = 1000;
+const TURN_MS = 800;
 /** From the left page to the right one. */
-const GLIDE_MS = 800;
+const GLIDE_MS = 640;
 /** The opening: the closed book is seen, its cover swings over, the leaves follow, and the page comes near. */
-const CLOSED_MS = 380;
-const SWING_MS = 850;
-const LEAF_MS = 430;
-const LEAF_GAP_MS = 80;
+const CLOSED_MS = 300;
+const SWING_MS = 680;
+const LEAF_MS = 340;
+const LEAF_GAP_MS = 64;
 const LEAVES = 5;
-const LEAVES_AT = 330;
-const NEAR_AT = 930;
-const NEAR_MS = 640;
+const LEAVES_AT = 264;
+const NEAR_AT = 744;
+const NEAR_MS = 512;
 /** How long the closed book waits at most for the picture on its cover. */
 const COVER_WAIT_MS = 1000;
 const FOLLOW_TICK_MS = 250;
@@ -461,7 +461,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     const goalU = turn.on === !turn.back ? 1 : 0;
     v.setValue(start);
     const caught = turn.start != null; // let go of half way: it goes on from there
-    const run = Animated.timing(v, { toValue: goalU, duration: caught ? 220 + 380 * Math.abs(goalU - start) : TURN_MS, easing: caught ? Easing.out(Easing.quad) : Easing.inOut(Easing.quad), useNativeDriver: false });
+    const run = Animated.timing(v, { toValue: goalU, duration: caught ? 180 + 300 * Math.abs(goalU - start) : TURN_MS, easing: caught ? Easing.out(Easing.quad) : Easing.inOut(Easing.quad), useNativeDriver: false });
     run.start(({ finished }) => { if (finished) landed(turn); });
     return () => run.stop();
   }, [turn]);

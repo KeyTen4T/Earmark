@@ -530,9 +530,9 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     private companion object {
         const val COLS = 56
         const val ROWS = 24
-        const val TURN_S = 1f
-        const val GLIDE_S = 0.8f
-        const val STIFF = 9f
+        const val TURN_S = 0.8f
+        const val GLIDE_S = 0.64f
+        const val STIFF = 11.25f
         fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
     }
 }
