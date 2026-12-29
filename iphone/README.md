@@ -5,7 +5,7 @@ The app's own code changed in one place, for two people on one TorBox account (b
 
 - `shell.js`: what Safari needs. Copies picked audio files into the phone's storage (IndexedDB), hands expo-audio the same
   audio element for every file, turns the end of a looping file into "finished", renews the lock-screen buttons, opens menus by holding.
-- `server.mjs`: serves the site and passes on requests to Audible's catalogue, which refuses browsers. It logs no requests.
+- `server.mjs`: serves the site, passes on requests to Audible's catalogue, which refuses browsers, and passes on the sound of TorBox books. It logs no requests.
 - `shared-account.mjs`: a second person's library on the owner's TorBox account.
 - The launch page: `EARMARK_GREETING="Hello" npm run iphone:build` opens the app on an e-reader's page with those words and a heart, and starts it in Paper.
 - `sw.js`: keeps the app itself for use without a connection.
@@ -22,6 +22,8 @@ the server answers in TorBox's place: only their own books, and adding, playing 
   person's, `earmarkshared` is in both libraries. The owner's app leaves out the first (`src/debrid/index.ts`).
 - Someone who adds a book the other has gets the same copy. Removing takes it out of one's own library; it leaves TorBox when neither has it.
 - An owner's app from before this change shows the other's books, and removes them for good.
+- TorBox puts the account's key in every link to a file. So the phone gets an address on this server instead (`/stream/…`, for one file, 12 hours),
+  and the sound goes through the server: it has to be up while a TorBox book plays, and its traffic counts. A new `code` ends the old addresses.
 - TorBox's terms (28 November 2026, section 5) forbid sharing an account or key without written permission.
 
 The server runs with Node 22 and nothing else: `node server.mjs <site> 8793 0.0.0.0 <data folder>`. The data folder has to hold `torbox-key`,

@@ -9,6 +9,11 @@ import path from 'node:path';
 
 const API = 'https://api.torbox.app/v1/api';
 export const OTHER = 'earmarkother', SHARED = 'earmarkshared';
+/** How long an address for playing works: longer than the app keeps one, and than most pauses. */
+const TICKET_MS = 12 * 3_600_000;
+/** TorBox's own links run out after a few hours. */
+const LINK_MS = 3_600_000;
+const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', m4b: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav' };
 const FIELDS = ['id', 'name', 'hash', 'size', 'created_at', 'download_state', 'download_finished', 'download_present', 'progress', 'download_speed', 'eta', 'seeds', 'peers'];
 const MAX_LABELS_AT_ONCE = 5;
 /** A book asked for that only turns up later than this may well be one the owner added since: it then counts as both's. */
@@ -134,8 +139,30 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
     return null;
   }
 
+  // ---- Playing. TorBox puts the account's key in every link to a file, so the app gets an address on this server instead,
+  // and the server passes the sound on (server.mjs). The address itself is the permission, and for this one file only: an
+  // iPhone's player may ask without the cookie or any header of ours. New `code`, and the old ones stop working. ----
+  const sign = (what) => crypto.createHmac('sha256', code).update(`stream|${what}`).digest('base64url');
+  const ticket = (id, file) => { const what = `${id}.${file}.${Date.now() + TICKET_MS}`; return `${what}.${sign(what)}`; };
+  const links = new Map(); // "id.file" -> { at, link }
+  async function linkTo(id, file) {
+    const t = await one(id), name = t.files?.find((f) => f.id === file)?.name ?? '';
+    const url = await ask(`/torrents/requestdl?${new URLSearchParams({ token: key, torrent_id: String(id), file_id: String(file), redirect: 'false' })}`);
+    return { url, type: AUDIO[/\.(\w+)$/.exec(name)?.[1].toLowerCase()] ?? 'application/octet-stream' };
+  }
+  function linkFor(id, file, fresh) {
+    const k = `${id}.${file}`, had = links.get(k);
+    if (had && !fresh && Date.now() - had.at < LINK_MS) return had.link;
+    const entry = { at: Date.now(), link: linkTo(id, file) };
+    links.delete(k);
+    links.set(k, entry);
+    if (links.size > 50) links.delete(links.keys().next().value);
+    entry.link.catch(() => { if (links.get(k) === entry) links.delete(k); });
+    return entry.link;
+  }
+
   /** Answers one request of the app. `route` is what follows /v1/api. */
-  async function answer({ method, route, query, given, type, body }) {
+  async function answer({ method, route, query, given, type, body, origin = '' }) {
     if (!given || !same(given, code)) throw new Refused(401, 'This code is not known here.', 'BAD_TOKEN');
     const json = () => { try { return JSON.parse(body.toString('utf8')) ?? {}; } catch { throw new Refused(400, 'Not readable.'); } };
     const form = async () => { try { return await new Response(body, { headers: { 'content-type': type ?? '' } }).formData(); } catch { throw new Refused(400, 'Not readable.'); } };
@@ -149,8 +176,8 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
       case 'GET /torrents/requestdl': {
         const id = Number(query.get('torrent_id')), file = Number(query.get('file_id'));
         if (!Number.isInteger(file)) throw new Refused(400, 'Which file?');
-        await one(id);
-        return ask(`/torrents/requestdl?${new URLSearchParams({ token: key, torrent_id: String(id), file_id: String(file), redirect: 'false' })}`);
+        await linkFor(id, file, true); // what is wrong with the book is said now, not by the player
+        return `${origin}/stream/${ticket(id, file)}`;
       }
       case 'GET /torrents/checkcached': {
         const hashes = (query.get('hash') ?? '').split(',').filter((h) => /^[0-9a-f]{40}$/i.test(h)).slice(0, 100);
@@ -170,6 +197,11 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
   }
   return {
     knows: (given) => !!given && same(given, code),
+    /** Where the sound behind one of those addresses is, for this server only: { url, type }. Null when it is none, or too old. */
+    async stream(text, fresh = false) {
+      const m = /^((\d{1,15})\.(\d{1,9})\.(\d{1,15}))\.([\w-]{43})$/.exec(text);
+      return m && same(m[5], sign(m[1])) && Date.now() < Number(m[4]) ? linkFor(Number(m[2]), Number(m[3]), fresh) : null;
+    },
     async handle(request) {
       try { return { status: 200, body: { success: true, error: null, detail: '', data: (await answer(request)) ?? null } }; }
       catch (e) {

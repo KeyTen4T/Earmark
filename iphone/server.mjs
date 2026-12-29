@@ -19,7 +19,7 @@ const TYPES = {
 };
 /** What is passed on as it is, and only below these paths. */
 export const RELAYS = { audible: { to: 'https://api.audible.com', paths: /^\/1\.0\/catalog\// } };
-const MAX_BODY = 1024 * 1024, MAX_AT_ONCE = 40, TIMEOUT_MS = 60_000;
+const MAX_BODY = 1024 * 1024, MAX_AT_ONCE = 40, MAX_STREAMS = 20, TIMEOUT_MS = 60_000;
 const SAFE = {
   // Here and not only in the proxy: Nginx Proxy Manager's own include drops what the site's block adds.
   'strict-transport-security': 'max-age=31536000',
@@ -61,7 +61,7 @@ async function bodyOf(req) {
 
 export function createServer(root, { fetchImpl = fetch, account = null, secret = '', setup = () => NOTHING } = {}) {
   root = path.resolve(root);
-  let busy = 0;
+  let busy = 0, playing = 0;
   const plain = (res, status, text) => { res.writeHead(status, { ...SAFE, 'content-type': 'text/plain' }); res.end(text); };
   // Never as a page of this site: an answer is data, whatever it calls itself.
   const data = (res, status, type = 'application/json') => res.writeHead(status, { ...SAFE, 'content-type': type, 'cache-control': 'no-store' });
@@ -71,7 +71,8 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
     const body = await bodyOf(req);
     if (body === null) return plain(res, 413, 'Too big');
     const given = req.headers['x-relay-token'] ?? /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
-    const a = await account.handle({ method: req.method, route: pathname.replace(/^\/relay\/torbox\/v1\/api/, ''), query: searchParams, given, type: req.headers['content-type'], body });
+    const a = await account.handle({ method: req.method, route: pathname.replace(/^\/relay\/torbox\/v1\/api/, ''), query: searchParams, given, type: req.headers['content-type'], body,
+      origin: `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}` });
     data(res, a.status);
     res.end(JSON.stringify(a.body));
   }
@@ -102,6 +103,62 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
     if (far.body) await pipeline(Readable.fromWeb(far.body), res); else res.end();
   }
 
+  /** The sound of a book, passed on from TorBox so that its link, which holds the owner's key, stays here. Never cached or logged. */
+  async function stream(req, res) {
+    const text = req.url.slice('/stream/'.length);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return plain(res, 405, 'No');
+    if (playing >= MAX_STREAMS) return plain(res, 503, 'Busy');
+    playing++;
+    const gone = new AbortController();
+    res.on('close', () => gone.abort());
+    /** From `at` on, or what the player asked for. A link that no longer works is made again once. */
+    const open = async (range) => {
+      for (const fresh of [false, true]) {
+        const link = await account.stream(text, fresh);
+        if (!link) return null;
+        const slow = new AbortController(), timer = setTimeout(() => slow.abort(), TIMEOUT_MS); // only until it answers
+        try {
+          const far = await fetchImpl(link.url, { headers: range ? { range } : {}, signal: AbortSignal.any([gone.signal, slow.signal]) });
+          if ([200, 206, 416].includes(far.status)) return { far, type: link.type };
+          await far.body?.cancel();
+        } finally { clearTimeout(timer); }
+      }
+      throw new Error('refused');
+    };
+    try {
+      const asked = /^bytes=(?:\d+-\d*|-\d+)$/.exec(req.headers.range ?? '')?.[0];
+      const got = await open(asked);
+      if (!got) return plain(res, 404, 'Not found');
+      let { far } = got;
+      const head = { ...SAFE, 'content-type': got.type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'x-accel-buffering': 'no' };
+      for (const h of ['content-length', 'content-range']) if (far.headers.get(h)) head[h] = far.headers.get(h);
+      res.writeHead(far.status, head);
+      if (req.method === 'HEAD' || far.status === 416 || !far.body) { await far.body?.cancel(); return res.end(); }
+      // Paused for long, TorBox may hang up: it is asked for the rest, and the player notices nothing.
+      const range = /^bytes (\d+)-(\d+)\//.exec(head['content-range'] ?? ''), size = Number(head['content-length']);
+      const from = range ? Number(range[1]) : 0, end = range ? Number(range[2]) + 1 : size;
+      for (let at = from, failed = 0; ;) {
+        try {
+          for await (const part of far.body) {
+            at += part.length; failed = 0;
+            if (!res.write(part)) await new Promise((ok) => { const go = () => { res.off('drain', go); res.off('close', go); ok(); }; res.on('drain', go); res.on('close', go); });
+            if (res.destroyed) return;
+          }
+          if (!(at < end)) return res.end();
+        } catch { /* asked for again below */ }
+        for (;;) {
+          if (res.destroyed || !(at < end) || ++failed > 3) return res.destroy();
+          try {
+            const more = await open(`bytes=${at}-${end - 1}`);
+            if (more?.far.status === 206 && more.far.headers.get('content-range')?.startsWith(`bytes ${at}-`)) { far = more.far; break; }
+            await more?.far.body?.cancel();
+          } catch { /* once more */ }
+        }
+      }
+    } catch { if (!res.headersSent) plain(res, 502, 'Could not reach it'); else res.destroy(); }
+    finally { playing--; }
+  }
+
   async function relay(req, res) {
     // Only this site's own page: another site must not be able to use it from a visitor's browser.
     if (req.headers['sec-fetch-site'] !== 'same-origin') return plain(res, 403, 'Not from here');
@@ -117,6 +174,8 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
   }
 
   return http.createServer((req, res) => {
+    // Before the private link: a player may ask without the cookie. What it asks for can't be guessed (shared-account.mjs).
+    if (account && req.url.startsWith('/stream/')) return void stream(req, res);
     let link = '';
     if (secret) {
       const m = /^\/in\/([\w-]+)(\/manifest\.webmanifest)?\/?(?:\?.*)?$/.exec(req.url);
@@ -159,7 +218,7 @@ export function createServer(root, { fetchImpl = fetch, account = null, secret =
 export function accountOf(dir) {
   let account = null;
   const ready = () => !!account || fs.existsSync(path.join(dir, 'torbox-key'));
-  return { knows: (given) => (ready() ? (account ??= sharedAccount({ dir })).knows(given) : null), handle: async (r) => {
+  return { stream: async (text, fresh) => (ready() ? (account ??= sharedAccount({ dir })).stream(text, fresh) : null), knows: (given) => (ready() ? (account ??= sharedAccount({ dir })).knows(given) : null), handle: async (r) => {
     if (!ready()) return { status: 503, body: { success: false, error: 'NO_KEY', detail: 'TorBox is not set up on the server yet.', data: null } };
     return (account ??= sharedAccount({ dir })).handle(r);
   } };
