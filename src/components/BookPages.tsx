@@ -23,8 +23,9 @@ import { useCalm } from './motion';
 
 const TURN_MS = 620;
 const OPEN_MS = 950;
-/** How long the closed book is seen at least before it opens. */
-const CLOSED_MS = 260;
+/** How long the closed book is seen before it opens, and how long it waits at most for the picture on its cover. */
+const CLOSED_MS = 220;
+const COVER_WAIT_MS = 1000;
 const FOLLOW_TICK_MS = 250;
 /** Two pages side by side from this width on. */
 const SPREAD_WIDTH = 600;
@@ -39,10 +40,11 @@ type Turn = { from: Spot; to: Spot; on: boolean };
 export type BookCover = { title: string; uri?: string };
 
 /** The closed book: its cover on a board of the same colours. */
-function Board({ cover, w, h }: { cover: BookCover; w: number; h: number }) {
+function Board({ cover, w, h, onShown }: { cover: BookCover; w: number; h: number; onShown: () => void }) {
   const art = Math.min(w - 36, h - 60);
   // Bare until the picture is in: the colours that stand in for a missing one would flash by.
   const [shown, setShown] = useState(!cover.uri);
+  useEffect(() => { if (shown) onShown(); }, [shown]);
   return (
     <View style={{ width: w, height: h, borderTopRightRadius: R.md, borderBottomRightRadius: R.md, borderTopLeftRadius: 4, borderBottomLeftRadius: 4, overflow: 'hidden', backgroundColor: C.elevated, alignItems: 'center', justifyContent: 'center' }}>
       <View style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0, alignItems: 'center', justifyContent: 'center' }]}>
@@ -139,7 +141,8 @@ export const BookPages = React.memo(function BookPages({ paragraphs, textKey, co
   const [follow, setFollow] = useState(true);
   const [, setMeasured] = useState(0);
   const [stage, setStage] = useState<'closed' | 'opening' | 'open'>(calm ? 'open' : 'closed');
-  const mountedAt = useRef(Date.now()).current;
+  const [dressed, setDressed] = useState(false);
+  const onDressed = useCallback(() => setDressed(true), []);
 
   // ---- The size of things.
   const spread = box.w >= SPREAD_WIDTH;
@@ -311,9 +314,9 @@ export const BookPages = React.memo(function BookPages({ paragraphs, textKey, co
   useEffect(() => {
     if (!ready || stage !== 'closed') return;
     if (calm) { setStage('open'); return; }
-    const id = setTimeout(() => setStage('opening'), Math.max(0, mountedAt + CLOSED_MS - Date.now()));
+    const id = setTimeout(() => setStage('opening'), dressed ? CLOSED_MS : COVER_WAIT_MS);
     return () => clearTimeout(id);
-  }, [ready, stage, calm]);
+  }, [ready, stage, calm, dressed]);
   useEffect(() => {
     if (stage !== 'opening') return;
     const run = Animated.timing(opened, { toValue: 1, duration: OPEN_MS, easing: Easing.inOut(Easing.cubic), useNativeDriver: true });
@@ -419,7 +422,7 @@ export const BookPages = React.memo(function BookPages({ paragraphs, textKey, co
             )}
             {moving ? leaf(false, spread ? leftOf(opening ? at : late) : <Paper side="left" w={pageW} h={paperH} />) : null}
             {turn && !opening ? leaf(true, rightOf(early)) : null}
-            {covered ? leaf(true, <Board cover={cover} w={pageW} h={paperH} />) : null}
+            {covered ? leaf(true, <Board cover={cover} w={pageW} h={paperH} onShown={onDressed} />) : null}
           </Animated.View>
         </Animated.View>
       ) : null}

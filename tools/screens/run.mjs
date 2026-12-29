@@ -353,6 +353,8 @@ const checks = {
     await p.tap(/^Back to current$/);
     await p.offers(/Paragraph 3[0-9] says/);
     await wait(800);
+    await p.run(`dispatchEvent(new KeyboardEvent('keydown',{key:'Shift'}))`); // with the controls hidden, a tap only brings them back
+    await wait(900);
     const para = (await p.names()).filter((n) => /Paragraph \d+ says/.test(n)).pop().match(/\d+/)[0];
     await p.tap(new RegExp(`Paragraph ${para} says`));
     await wait(700);
