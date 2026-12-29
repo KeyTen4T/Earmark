@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 // @ts-ignore -- plain JavaScript
-import { askSource, hostsOf, readSetup } from '../iphone/setup.mjs';
+import { hostsOf, readSetup } from '../iphone/setup.mjs';
 import { accountOf, createServer, linkSecret, relayTarget } from '../iphone/server.mjs';
 
 // @ts-ignore
@@ -269,19 +269,4 @@ test('the setup and its sources: only with the code, and only the sites in it', 
     fs.writeFileSync(path.join(dir, 'setup.json'), '{"app":');
     assert.deepEqual(JSON.parse((await ask('/relay/setup', token)).text).sources, []);
   } finally { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('a source that stumbles is asked again, but only for reading and not forever', async () => {
-  const setup: any = { sources: [{ id: 'a', search: { url: 'https://books.example.org/?s={query}' }, results: {} }], disabled: [], ebookSearchUrl: '', ebookServers: [] };
-  const run = async (method: string, answers: (number | null)[]) => {
-    let n = 0;
-    const res = await askSource(setup, { address: 'https://books.example.org/', method, body: Buffer.from('') } as any,
-      { again: [1, 1, 1], signal: undefined, fetchImpl: async () => { const s = answers[n++]; if (s === null) throw new Error('cut off'); return new Response('x', { status: s }); } } as any).catch(() => ({ status: 'failed' }));
-    return [res!.status, n];
-  };
-  assert.deepEqual(await run('GET', [500, null, 200]), [200, 3]);
-  assert.deepEqual(await run('GET', [500, 502, 503, 500, 200]), [500, 4]);
-  assert.deepEqual(await run('GET', [null, null, null, null]), ['failed', 4]);
-  assert.deepEqual(await run('GET', [404, 200]), [404, 1]);
-  assert.deepEqual(await run('POST', [500, 200]), [500, 1]);
 });

@@ -297,7 +297,8 @@ export const bookFraction = (p?: Progress, sizes?: number[]) =>
 // and none were found online either; `looked` is when the online lookup last answered,
 // and `rules` which version of it (LOOKUP_RULES).
 // The version lets a future parser change invalidate everything at once.
-export const EMBEDDED_CACHE_VERSION = 1;
+// 2: up to 1.3.63 a file's chapter pictures could be read as names.
+export const EMBEDDED_CACHE_VERSION = 2;
 export type FileChapters = { chapters: EmbeddedChapter[] | null; looked?: number; rules?: number };
 type EmbeddedCache = Record<string, FileChapters & { v: number }>;
 const embeddedKey = (hash: string, fileId: number) => `${hash.toLowerCase()}:${fileId}`;

@@ -128,6 +128,10 @@ function regexRows(text: string, pattern: string, flags = 'gi'): Vars[] {
 const HOME_BLOCKED = 'Blocked: sources can’t reach this device or your home network';
 const HOME_OFF = 'This source is on your home network. To use it, open it in Settings and allow that';
 
+/** A busy site often answers the same question a moment later: AudioBookBay fails one in five for no reason. */
+let again = [500, 1500, 3000];
+export function setRetryDelays(ms: number[]): void { again = ms; }
+
 async function request(def: ScraperDef | undefined, fetcher: Fetcher, url: string, method = 'GET', headers?: Record<string, string>, body?: string) {
   // A source is someone else's file. In the desktop app a `file:` address would read this computer's own files, and
   // the source could send what they say along in a cover's address.
@@ -135,7 +139,10 @@ async function request(def: ScraperDef | undefined, fetcher: Fetcher, url: strin
   const home = def ? permittedHome(def) : null;
   const mayUse = (u: string) => publicAddress(u) || (!!home && serverOf(u) === home);
   if (!mayUse(url)) throw new Error(def && !home && homeServer(def) ? HOME_OFF : HOME_BLOCKED);
-  const res = await fetchWithTimeout(url, { method, headers: { 'User-Agent': UA, ...headers }, body: method === 'POST' ? body : undefined }, 20_000, fetcher);
+  const ask = () => fetchWithTimeout(url, { method, headers: { 'User-Agent': UA, ...headers }, body: method === 'POST' ? body : undefined }, 20_000, fetcher);
+  let res = await ask();
+  // Only what merely reads: the site may have acted on anything else before it failed.
+  if (method === 'GET') for (const ms of again) { if (res.status < 500 || (res.url && !mayUse(res.url))) break; await sleep(ms); res = await ask(); }
   // A site can send the request on to another address. What it finds at home stays unread.
   if (res.url && !mayUse(res.url)) throw new Error(HOME_BLOCKED);
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url.replace(/\?.*/, '')}`);

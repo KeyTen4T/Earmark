@@ -269,9 +269,17 @@ async function quicktimeChapters(readRange: ReadRange, moov: Atom, size: number)
     }
   }
 
-  const text = tracks.find((t) => chapIds.has(ids.get(t) ?? -1));
-  if (!text) return null;
-  const mdia = await child(readRange, text, 'mdia');
+  // Names and pictures of the chapters can be a track each, in any order.
+  const listed: { mdia: Atom; pictures: boolean }[] = [];
+  for (const track of tracks.filter((t) => chapIds.has(ids.get(t) ?? -1))) {
+    const mdia = await child(readRange, track, 'mdia');
+    const hdlr = mdia && await child(readRange, mdia, 'hdlr');
+    const b = hdlr && await readRange(hdlr.start, Math.min(hdlr.end - 1, hdlr.start + 11));
+    if (mdia) listed.push({ mdia, pictures: !!b && b.length >= 12 && str4(b, 8) === 'vide' });
+  }
+  const pick = listed.find((l) => !l.pictures) ?? listed[0];
+  if (!pick) return null;
+  const { mdia } = pick;
   const minf = mdia && await child(readRange, mdia, 'minf');
   const stbl = minf && await child(readRange, minf, 'stbl');
   if (!mdia || !stbl) return null;
@@ -293,6 +301,7 @@ async function quicktimeChapters(readRange: ReadRange, moov: Atom, size: number)
   const times = await readSampleTimes(readRange, stts, sizes.length, timescale);
   if (!sampleOffsets || !times) return null;
 
+  if (pick.pictures) return times.map((start) => ({ title: '', start }));
   const texts = await readTextSamples(readRange, sizes.map((s, i) => ({ size: s, offset: sampleOffsets[i] })), size);
   return sizes.map((_, i) => ({ title: texts[i] ?? '', start: times[i] }));
 }

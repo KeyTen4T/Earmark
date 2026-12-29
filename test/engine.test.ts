@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { sha1Hex } from '../src/scrapers/sha1';
 import { torrentToMagnet, hashFromMagnet, utf8 } from '../src/scrapers/bencode';
 import { render, resolveUrl } from '../src/scrapers/template';
-import { runSearch, resolveMagnet, validateScraper, fetchDetail } from '../src/scrapers/engine';
+import { runSearch, resolveMagnet, validateScraper, fetchDetail, setRetryDelays } from '../src/scrapers/engine';
 import { LIBRIVOX, BUILTIN_SCRAPERS } from '../src/scrapers/builtin';
 import { POST_SITE } from './post-site';
 import { readFileSync } from 'node:fs';
@@ -420,6 +420,20 @@ test('a provider.json source keeps its published rate limit and retries once on 
   assert.equal(res[0].infoHash, 'ab'.repeat(20));
   await runSearch(def, 'Dune', f);
   await assert.rejects(runSearch(def, 'Dune', f), /allows 2 searches a minute/);
+});
+
+test('a source that answers with a server error is asked again, but only for reading and not forever', async () => {
+  setRetryDelays([1, 1, 1]);
+  const run = async (method: 'GET' | 'POST', answers: number[]) => {
+    const def = validateScraper({ id: 'flaky', name: 'Flaky', type: 'json', search: { url: 'https://example.com/?q={query}', method }, results: { fields: { title: '{t}', infoHash: '{h}' } } });
+    let n = 0;
+    const f = (async () => { const status = answers[n++]; return { ok: status < 400, status, json: async () => [{ t: 'Dune', h: 'a'.repeat(40) }] }; }) as unknown as typeof fetch;
+    return [await runSearch(def, 'dune', f).then((r) => r.length, (e) => e.message.slice(0, 8)), n];
+  };
+  assert.deepEqual(await run('GET', [500, 502, 200]), [1, 3]);
+  assert.deepEqual(await run('GET', [500, 500, 500, 500, 200]), ['HTTP 500', 4]);
+  assert.deepEqual(await run('GET', [404, 200]), ['HTTP 404', 1]);
+  assert.deepEqual(await run('POST', [500, 200]), ['HTTP 500', 1]);
 });
 
 test('dedupeResults merges by info hash, else by title + author + size', async () => {

@@ -487,3 +487,22 @@ test('text with bytes or entities that are no characters is read, not thrown awa
   assert.equal(decodeEntities('A &#99999999;&#x110000; &amp; B'), 'A \ufffd\ufffd & B');
   assert.throws(() => torrentToMagnet(new Uint8Array([0x64, 0x34])), /ends too early/);
 });
+
+/** A file whose chapters have pictures and, unless `names` is null, names: each a track of its own, the pictures first. */
+function illustrated(names: string[] | null): Uint8Array {
+  const picture = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const texts = (names ?? []).map((n) => cat(Uint8Array.from([0, enc(n).length]), enc(n)));
+  const samples = [picture, picture, ...texts], offsets: number[] = [];
+  let at = ftyp().length + 8;
+  for (const s of samples) { offsets.push(at); at += s.length; }
+  const hdlr = (kind: string) => full('hdlr', 0, 0, cat(new Uint8Array(4), enc(kind), new Uint8Array(12)));
+  const track = (id: number, kind: string, from: number) => box('trak', cat(tkhd(id), box('mdia', cat(mdhd(1000), hdlr(kind), box('minf',
+    box('stbl', cat(stts([[2, 5000]]), stsc([[1, 1, 1]]), stsz(samples.slice(from, from + 2).map((s) => s.length)), stco(offsets.slice(from, from + 2)))))))));
+  return cat(ftyp(), box('mdat', cat(...samples)), box('moov', cat(box('trak', cat(tkhd(1), chapTref([2, 3]))), track(2, 'vide', 0), names ? track(3, 'text', 2) : new Uint8Array(0))));
+}
+
+test('chapters: pictures of the chapters are never read as their names', async () => {
+  const read = (bytes: Uint8Array) => readEmbeddedChapters(makeReader(bytes).readRange, bytes.length);
+  assert.deepEqual(await read(illustrated(['The Boy', 'The Glass'])), [{ title: 'The Boy', start: 0 }, { title: 'The Glass', start: 5 }]);
+  assert.deepEqual(await read(illustrated(null)), [{ title: 'Chapter 1', start: 0 }, { title: 'Chapter 2', start: 5 }]);
+});
