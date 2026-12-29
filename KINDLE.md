@@ -24,7 +24,7 @@ To update the plugin later, copy the folder over the old one and restart KOReade
 
 - Listen for a moment and pause. Then open the book on the Kindle: it finds out by itself which book it is, and goes to your place. KOReader's "Go back" returns to the page you were on.
 - Leave the book open and listen on: when the Kindle wakes up with Wi-Fi on, it goes to your new place, usually within half a minute.
-- Your page is sent by itself while you read, 15 seconds after you turn one and then at most every two minutes, and when you close the book or the Kindle goes to sleep. Without a connection it is kept until there is one. The Kindle never turns Wi-Fi on for this.
+- Your page is sent by itself while you read, 15 seconds after you turn one and then at most every two minutes, and when you close the book or the Kindle goes to sleep. Without a connection it is kept until there is one, also when you have closed the book by then: it goes once KOReader is open with Wi-Fi on, usually within a minute. The Kindle never turns Wi-Fi on for this.
 - If you both listened and read since the last sync, the Kindle asks which place to keep.
 - You should rarely need it, but Tools → Earmark → **Sync this book now** does it at once, and says what is wrong if something is.
 

@@ -145,6 +145,18 @@ function core.line_at(lines, time)
     return n
 end
 
+--- The lines with each run of very short ones, such as "Yes." and "No.", made into one: an e-ink screen can't keep up with them. A line
+-- ends where the next one begins, so leaving out the later ones of a run underlines them with its first. shortest: seconds of the audio.
+function core.joined(lines, shortest)
+    local out = {}
+    for n, line in ipairs(lines) do
+        local first, after = out[#out], lines[n + 1]
+        local short = after and after[1] - line[1] < shortest
+        if not (first and short and line[1] - first[1] < shortest) then out[#out + 1] = line end
+    end
+    return out
+end
+
 --- What to do now. state: seen and sent (ms, on GitHub's clock); read: whether pages were turned since the last sync.
 -- "jump" to where the listening is, "send" the page, "ask" which of the two, or nil when there is nothing new.
 function core.decide(state, spot, read)

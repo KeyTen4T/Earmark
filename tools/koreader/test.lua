@@ -326,7 +326,7 @@ local function playing(f, p, time, more)
 end
 local function follow(at)
     clock, later, kept, settings.earmark_follow, slept = 1, {}, {}, true, nil
-    settings.earmark_gist = "g1"; files["earmark-to-reader.json"], files["earmark-from-reader.json"] = nil, nil
+    settings.earmark_unsent = nil; settings.earmark_gist = "g1"; files["earmark-to-reader.json"], files["earmark-from-reader.json"] = nil, nil
     UI.scheduleIn = function(_, s, f) later[#later + 1] = { at = clock + s, f = f } end
     local place, dialog, drawn = at, {}, {}
     local plugin
@@ -454,6 +454,59 @@ end)
 test("a book Earmark doesn't know is not asked about for every page", function()
     local b = reading(P(2, 1)); files["earmark-to-reader.json"] = nil; b.turn(P(3, 3)); pass(20); local n = #calls
     for p = 4, 9 do b.turn(P(3, p)); pass(45) end; assert(n == 1 and #calls <= n + 1, #calls); b.plugin:onCloseDocument()
+end)
+-- ---- Pages of books closed without a connection ----
+--- The other book waiting, read a while ago; more changes what was kept of it.
+local function other_waits(more)
+    local e = { xp = P(4, 4), here = P(5, 4), epub = "e2", seen = 1000, read_at = os.time() - 600 }
+    for k, v in pairs(more or {}) do e[k] = v end
+    settings.earmark_unsent = { other = e }
+end
+--- Earmark's file with the other book in it too, listened to at a moment.
+local function told_both(f, p, at, other_at)
+    told(f, p, at); local all = json.decode(files["earmark-to-reader.json"].content)
+    all.books.other = { title = "O", epub = "e2", probes = { { P(1, 1), 1 }, { P(2, 1), 2 } }, xp = P(1, 1), check = 0, at = other_at }
+    files["earmark-to-reader.json"].content = json.encode(all)
+end
+local function sent_other() return json.decode((files["earmark-from-reader.json"] or { content = '{"books":{}}' }).content).books.other end
+local function list() return Earmark:new{ ui = { menu = { registerToMainMenu = function() end } } } end
+test("a book closed offline is sent from the file list, and doesn't ask or send again", function()
+    local b = reading(P(2, 1)); online = false; b.turn(P(3, 3)); local read_at = b.plugin.state.read_at
+    b.plugin:onCloseDocument(); b.plugin:onCloseWidget(); assert(sent() == nil and settings.earmark_unsent.hash)
+    local p = list(); pass(30); assert(sent() == nil); online = true; pass(35)
+    assert(sent() and sent().xp == P(2, 3) and writes() == 1, writes())
+    assert(math.abs(sent().at / 1000 - (read_at + 5000 + clock - os.time())) < 40, "the time it was read")
+    pass(300); assert(writes() == 1); p:onCloseWidget()
+    local at = sent().at; told(4, 4, at + 60000) -- listened on from there
+    later = {}; local c = open(P(3, 3))
+    assert(c.plugin.state.sent == at and not c.plugin:hasRead() and not settings.earmark_unsent.hash)
+    shown = {}; pass(3)
+    assert(last().kind == "note" and c.place() == P(5, 4), "goes there without a question"); c.plugin:onCloseDocument(); c.plugin:onCloseWidget()
+end)
+test("a waiting page goes with the open book's, or by itself", function()
+    local b = reading(P(2, 1)); told_both(1, 1, 1000, 1000); other_waits(); b.turn(P(3, 3)); pass(20)
+    assert(sent().xp == P(2, 3) and sent_other().xp == P(4, 4) and writes() == 1 and settings.earmark_unsent.other.at)
+    other_waits(); files["earmark-from-reader.json"] = nil; b.plugin:sync("open"); assert(sent_other() and settings.earmark_unsent.other.at)
+    other_waits(); files["earmark-from-reader.json"] = nil; b.plugin:onSuspend(); b.plugin:onResume(); pass(6); assert(sent_other() and settings.earmark_unsent.other.at)
+    b.plugin:onCloseDocument()
+end)
+test("one that was listened to since, or is another edition now, waits for its book to be opened", function()
+    for _, how in ipairs({ { nil, 9e12 }, { { epub = "e9" }, 1000 } }) do
+        local b = reading(P(2, 1)); told_both(1, 1, 1000, how[2]); other_waits(how[1]); b.plugin:sync("open")
+        assert(not sent_other() and not settings.earmark_unsent.other and writes() == 0); b.plugin:onCloseDocument()
+    end
+end)
+test("trouble while sending keeps the page", function()
+    local b = reading(P(2, 1)); b.plugin:onCloseDocument(); b.plugin:onCloseWidget(); told_both(1, 1, 1000, 1000); other_waits()
+    local p = list(); answer = 500; pass(130); answer = nil; assert(settings.earmark_unsent.other and not settings.earmark_unsent.other.at)
+    pass(60); assert(sent_other() and settings.earmark_unsent.other.at); p:onCloseWidget(); settings.earmark_unsent = nil
+end)
+test("very short paragraphs in a row are underlined together", function()
+    local function starts(...) local l = {}; for _, t in ipairs({ ... }) do l[#l + 1] = { t } end
+        local out = {}; for _, x in ipairs(core.joined(l, 0.6)) do out[#out + 1] = x[1] end; return table.concat(out, " ") end
+    assert(starts(0, 10, 20) == "0 10 20" and starts(0, 10, 10.3, 20) == "0 10 10.3 20", "one alone stays")
+    assert(starts(0, 10, 10.2, 10.4, 10.9, 20) == "0 10 10.9 20", starts(0, 10, 10.2, 10.4, 10.9, 20))
+    assert(starts(0, 0.3, 0.6, 0.9, 1.2, 9) == "0 0.6 1.2 9" and starts() == "", starts(0, 0.3, 0.6, 0.9, 1.2, 9))
 end)
 -- ---- Another copy of the same edition ----
 --- The same text with empty paragraphs put in: `more` of them at the start of each file, and one after the twelfth.

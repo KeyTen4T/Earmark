@@ -17,6 +17,7 @@ local Watch = require("earmark_watch")
 local gist = require("earmark_gist")
 local books = require("earmark_books")
 local request = require("earmark_request")
+local unsent = require("earmark_unsent")
 
 local TOKEN_FILE = DataStorage:getSettingsDir() .. "/earmark-token.txt"
 
@@ -70,7 +71,8 @@ function Earmark:lookForBooks(by_hand)
         if by_hand then NetworkMgr:runWhenOnline(function() self:lookForBooks(true) end) end
         return
     end
-    if not by_hand and math.abs(os.time() - looked) < 60 then return end
+    local late = not self.ui.document and unsent.waiting() -- an open book sends them with its own page
+    if not by_hand and not late and math.abs(os.time() - looked) < 60 then return end
     looked = os.time()
     local ok, files, err = pcall(self.fetch, self, token)
     if not ok then
@@ -80,6 +82,10 @@ function Earmark:lookForBooks(by_hand)
     if not files then
         if by_hand then say(err) end
     else
+        if late then
+            local sent, why = pcall(function() unsent.done(unsent.send(request, token, files.id, files)) end)
+            if not sent then logger.warn("Earmark: sending pages failed:", why) end
+        end
         local some = books.take(files.waiting, os.time() + files.offset, by_hand)
         if by_hand then
             say(some and _("Downloading. The book will be with the others in a moment.") or _("No books are waiting. In Earmark, hold a book and choose “Send to Kindle”."))
@@ -116,6 +122,7 @@ end
 function Earmark:onReaderReady()
     if not self:usable() then return end
     self.state = self.ui.doc_settings:readSetting("earmark") or {}
+    unsent.opened(self.state)
     self.state.place = self.state.place or self:here()
     -- After the first page is drawn, so opening a book never waits for the network.
     UIManager:scheduleIn(1, function() self:sync("open") end)
@@ -164,10 +171,22 @@ function Earmark:onCloseDocument()
     if self.follow then self.follow:stop() end
     if self.auto then self.auto:stop() end
     self:sync("leave")
+    self:keepUnsent()
     self:save() -- KOReader saves after this, when the state is gone
     self.state, self.follow, self.auto = nil, nil, nil
 end
 function Earmark:onSaveSettings() self:save() end
+
+--- The page of a book being closed couldn't be sent: it goes as soon as there is a connection, without the book.
+function Earmark:keepUnsent()
+    if not self.state or not self.state.key or not self:hasRead() then return end
+    local ok, err = pcall(function()
+        local here = self:here()
+        local xp, check = self:spot(here)
+        if xp then unsent.keep(self.state, here, xp, check) end
+    end)
+    if not ok then logger.warn("Earmark: the page wasn't kept:", err) end
+end
 
 -- ---- Sync ----
 
@@ -309,8 +328,19 @@ function Earmark:heard(files, why)
     if why == "wake" then books.take(files.waiting, os.time() + files.offset) end
 end
 
---- Compares the two places and does what follows from it.
+--- Compares the two places and does what follows from it. Pages of books closed offline go along with this one's, or else by themselves.
 function Earmark:settle(token, files, why)
+    local gone
+    files.late, gone = unsent.merge(files)
+    unsent.done({}, gone)
+    local what = self:compare(token, files, why)
+    if what == "send" or what == "ask" or why == "leave" or not next(files.late) then return end
+    if why == "wake" or why == "read" then return self.auto:write(token, files.id, files.from, { late = files.late }) end
+    if gist.write(request, token, files.id, files.from) then unsent.done(files.late, {}) end
+end
+
+--- Answers what core.decide said, or nil for a book that isn't Earmark's.
+function Earmark:compare(token, files, why)
     local by_hand, beside = why == "menu", why == "wake" or why == "read"
     local state = self.state
     local book = state.key and files.to[state.key]
@@ -348,6 +378,7 @@ function Earmark:settle(token, files, why)
         say(_("Reading and listening are at the same place."))
     end
     self:save()
+    return what
 end
 
 function Earmark:jump(book)
@@ -374,15 +405,17 @@ function Earmark:send(token, files, read_at, tell, beside)
     local xp, check = self:spot(here)
     if not xp then return end
     files.from[state.key] = { xp = xp, epub = state.epub, at = at, check = check }
-    local what = { at = at, here = here }
+    local what = { at = at, here = here, late = files.late }
     if beside then return self.auto:write(token, files.id, files.from, what) end
     local ok, err = gist.write(request, token, files.id, files.from)
     if ok then self:wasSent(what) end
     if tell then say(ok and _("Earmark will go on from this page.") or err) end
 end
 
---- Earmark has this place now. Pages turned since then are still to be sent.
+--- Earmark has this place now, and those of closed books that went along. Pages turned since then are still to be sent.
 function Earmark:wasSent(what)
+    unsent.done(what.late or {}, {})
+    if not what.at then return end -- only those
     local state = self.state
     state.sent, state.place = what.at, what.here
     if self:here() == what.here then state.read_at = nil end

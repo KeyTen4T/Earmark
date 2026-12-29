@@ -11,6 +11,12 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: a page read offline goes out without its book, and short paragraphs are underlined together** (28 Dec, branch `claude/project-thread-s0rd5o`), from the user's question what audiobook.koplugin has that ours lacks. Ideas only, no code: it is AGPL-3.0.
+  - A page read without a connection was kept, but with the book, so once closed it went out only when that book was opened again. `earmark_unsent.lua` keeps one page per closed book in KOReader's settings. It goes with the next sync of any book, from the file list when that starts, or within a minute by `earmark_watch.lua` there.
+  - It keeps the time it was read. If the book was listened to since the last sync, it isn't sent: opening the book asks, as before. Opening it after its page was sent doesn't ask.
+  - Runs of paragraphs shorter than 0.6 s as heard are one underline (`core.joined`), as an e-ink screen can't keep up. A short one alone stays as it was.
+  - Not taken: refreshing only the changed strip was there already (`Follow:mark`), and checking that the page is the same before drawing isn't needed, as the boxes are worked out anew for every page drawn.
+  - Checked with the plugin's tests in LuaJIT. Not yet on a Kindle.
 - **Not released: a web app for an iPhone, chapter names, sources asked again** (28 Dec, branch `claude/project-thread-kc94ly`), asked for by the user, for a second person without a paid Apple account.
   - `iphone/` wraps the web export for the Home Screen and has its own small server. `iphone/README.md` says how it works and is set up; `npm test` covers the server, `iphone/check.mjs` the app in headless Chrome.
   - Two people can share one TorBox account with a library each. The labels are letters only (`earmarkother`, `earmarkshared`): TorBox silently drops a colon, so with one neither side knew its own again. A version without this shows the other person's books too.

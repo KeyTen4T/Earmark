@@ -20,6 +20,7 @@ local ASK_S = 2         -- between two questions while there is something to fol
 local ASK_IDLE_S = 30   -- once nothing has played for IDLE_S
 local IDLE_S = 600
 local LEAD_S = 0.3      -- an e-ink screen takes about this long to show a change
+local SHORTEST_S = 0.6  -- twice that: shorter paragraphs in a row are underlined together
 local TROUBLE_S = 20
 local ANSWER_S = 40     -- a question that takes longer is given up
 
@@ -157,6 +158,7 @@ function Follow:hear(live)
     if not was or not was.playing or math.abs(core.heard(was, live.at) - live.time) > 10 then self.wandered = nil end
     -- Paused with the page along: Earmark's own word of that pause, some seconds later, is nothing new, so reading on from here is plain.
     if was and was.playing and not live.playing and not self.wandered then state.seen = math.max(state.seen or 0, live.at + 10000) end
+    live.lines = core.joined(live.lines, SHORTEST_S * live.rate)
     self.live, self.line, self.over = live, nil, nil
     self:show()
 end
