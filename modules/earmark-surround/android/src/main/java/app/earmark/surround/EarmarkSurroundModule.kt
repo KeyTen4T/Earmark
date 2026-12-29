@@ -53,9 +53,10 @@ class EarmarkSurroundModule : Module() {
             Prop("before") { view: PageCurl, id: String? -> view.before = id }
             Prop("after") { view: PageCurl, id: String? -> view.after = id }
             Prop("dir") { view: PageCurl, dir: Int -> view.dir = dir }
-            Prop("spread") { view: PageCurl, spread: Boolean -> view.spread = spread }
+            Prop("folded") { view: PageCurl, folded: Boolean -> view.folded = folded }
+            Prop("side") { view: PageCurl, side: Int -> view.side = side }
+            Prop("right") { view: PageCurl, right: Boolean -> view.right = right }
             Prop("turns") { view: PageCurl, turns: Boolean -> view.turns = turns }
-            Prop("paper") { view: PageCurl, color: Int -> view.paper = color }
             OnViewDidUpdateProps { view: PageCurl -> view.sync() }
         }
 

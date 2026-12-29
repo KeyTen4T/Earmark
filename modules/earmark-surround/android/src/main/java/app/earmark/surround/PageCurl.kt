@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -32,10 +31,14 @@ import kotlin.math.sin
 /**
  * The open pages of the read-along's Book style, whose leaves bend like paper and follow the finger without JavaScript.
  *
- * Each child is one opening of the book (a page, or two side by side), found by its `nativeID`; only the open one is
+ * Each child is one opening of the book, two pages side by side, found by its `nativeID`; only the open one is
  * drawn. JavaScript names the open one (`page`) and those before and after it. When `page` changes, the leaf between the
  * two turns the way `dir` says; when a finger turns one, `onFlip` tells JavaScript as it lets go, and the leaf
  * lands meanwhile.
+ *
+ * On a phone (`folded`) there is room for one page only, so the book lies partly off the screen: `side` says which page
+ * is in sight. Between the two pages of an opening the whole book glides across; while a leaf turns it glides back, so
+ * that the eye stays with the leaf until it lies on the left.
  *
  * The turning leaf is a picture of the page, taken once and drawn as a mesh rolled round a cylinder that travels to the
  * spine. `u` is how far it has come: 0 flat on the right, 1 flat on the left. It keeps its own time, as Android's
@@ -52,12 +55,17 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     var after: String? = null
     /** 1 when `page` is further on in the book than the one before it was, -1 when it is further back, 0 to just show it. */
     var dir = 0
-    /** Two pages side by side. */
-    var spread = false
+    /** Only one of the two pages is in sight: `side`, 0 for the left one and 1 for the right one. */
+    var folded = false
+    var side = 0
+    /** There is something on the right-hand page to go to. */
+    var right = true
     /** Turning is possible: the book is open. */
     var turns = true
-    /** The colour of the paper's back. */
-    var paper = Color.WHITE
+    init {
+        clipChildren = false
+        clipToPadding = false
+    }
 
     private val density = resources.displayMetrics.density
 
@@ -67,6 +75,12 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     private var early: String? = null
     private var late: String? = null
     private var u = 0f
+    /** The page in sight, and how far the book has glided: 0 with the left page in sight, 1 with the right one. */
+    private var facing = 0
+    private var glide = 0f
+        set(value) { field = value; translationX = if (folded) -value * leafW else 0f }
+    private var glideFrom = 0f
+    private var staleSide = -1
     /** What `page` was when a finger turned a leaf: JavaScript may still say so for a moment. */
     private var stale: String? = null
     private var staleAt = 0L
@@ -80,34 +94,52 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     /** Called after JavaScript's changes have been laid out. */
-    fun sync() = post {
+    fun sync(): Boolean = post {
         val want = page ?: return@post
         if (dragging) return@post
-        if (stale != null && want == stale && System.currentTimeMillis() - staleAt < 1500) return@post
+        val waiting = System.currentTimeMillis() - staleAt < 1500
+        if (stale != null && want == stale && waiting) return@post
         stale = null
         val now = shown
-        if (now == want) return@post invalidate()
+        if (now == want) {
+            if (staleSide >= 0 && side == staleSide && waiting) return@post invalidate()
+            staleSide = -1
+            if (!folded || !turns) face(side)
+            else if (side != facing) {
+                facing = side
+                if (early == null) run(0f, 0f, true) // a leaf on its way takes the book along by itself
+            } else if (early == null && !clock.isRunning) glide = side.toFloat() // another width
+            return@post invalidate()
+        }
         if (child(want) == null) return@post invalidate()
+        staleSide = -1
         if (now == null || dir == 0 || child(now) == null || width == 0) {
             stop()
             shown = want
+            face(side)
             invalidate()
             return@post
         }
         stop()
         shown = want
+        facing = side
         grip = if (dir > 0) 0.82f else 0.7f
         flipped = false
         lift = 0f
-        if (!pick(if (dir > 0) now else want, if (dir > 0) want else now)) { invalidate(); return@post }
+        if (!pick(if (dir > 0) now else want, if (dir > 0) want else now)) { face(side); invalidate(); return@post }
         u = if (dir > 0) 0f else 1f
         run(if (dir > 0) 1f else 0f, 0f, true)
+    }
+
+    private fun face(to: Int) {
+        facing = to
+        glide = to.toFloat()
     }
 
     // ---- The leaf's pictures.
     private var front: Bitmap? = null
     private var back: Bitmap? = null
-    private val spine get() = if (spread) width / 2 else 0
+    private val spine get() = width / 2
     private val leafW get() = width - spine
 
     private fun sheet(old: Bitmap?, w: Int, h: Int): Bitmap =
@@ -129,15 +161,10 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
             }
             val r = sheet(back, w, h).also { back = it }
             Canvas(r).apply {
-                if (spread) {
-                    if (flipped) scale(1f, -1f, 0f, h / 2f)
-                    clipRect(0, 0, w, h)
-                    scale(-1f, 1f, w / 2f, 0f) // the left page, as seen through the leaf
-                    b.draw(this)
-                } else {
-                    drawBitmap(f, 0f, 0f, null)
-                    drawColor((backOf(paper) and 0xFFFFFF) or (0xE6 shl 24), PorterDuff.Mode.SRC_ATOP) // the print shines through a little
-                }
+                if (flipped) scale(1f, -1f, 0f, h / 2f)
+                clipRect(0, 0, w, h)
+                scale(-1f, 1f, w / 2f, 0f) // the left page, as seen through the leaf
+                b.draw(this)
             }
         } catch (_: Throwable) { return false } // no memory, or a picture that can't be drawn: the page just changes
         early = e
@@ -145,34 +172,37 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
         return true
     }
 
-    /** A little lighter than the front where the paper is dark, or the leaf couldn't be told from the page under it. */
-    private fun backOf(c: Int): Int {
-        val add = if (Color.red(c) + Color.green(c) + Color.blue(c) < 384) 22 else 0
-        return Color.rgb(min(255, Color.red(c) + add), min(255, Color.green(c) + add), min(255, Color.blue(c) + add))
-    }
-
     // ---- Movement.
     private var from = 0f
     private var goal = 0f
     private var speed = 0f
     private var eased = false
-    private val clock = TimeAnimator().apply {
+    private val clock: TimeAnimator = TimeAnimator().apply {
         setTimeListener { _, total, _ ->
             val t = total / 1000f
+            if (early == null) { // from one page to the other
+                val p = min(1f, t / (if (eased) GLIDE_S else GLIDE_S * 0.6f))
+                glide = glideFrom + (facing - glideFrom) * (if (eased) smooth(p) else 1 - (1 - p).pow(3))
+                if (p >= 1f) { stop(); sync() }
+                return@setTimeListener
+            }
             if (eased) {
                 val p = min(1f, t / TURN_S)
                 u = from + (goal - from) * (if (p < 0.5f) (2 * p).pow(2.4f) / 2 else 1 - (2 - 2 * p).pow(2.4f) / 2)
-                if (p >= 1f) land() else invalidate()
+                if (p >= 1f) return@setTimeListener land()
             } else {
                 val x = (from - goal + (speed + STIFF * (from - goal)) * t) * exp(-STIFF * t)
                 u = (goal + x).coerceIn(0f, 1f)
-                if (abs(x) < 0.003f || total > 1500) land() else invalidate()
+                if (abs(x) < 0.003f || total > 1500) return@setTimeListener land()
             }
+            if (folded) glide = glideFrom + (facing - glideFrom) * (if (goal == from) 1f else smooth((u - from) / (goal - from)))
+            invalidate()
         }
     }
 
     private fun run(to: Float, v: Float, ease: Boolean) {
         from = u
+        glideFrom = glide
         goal = to
         speed = v
         eased = ease
@@ -182,9 +212,8 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private fun land() {
-        clock.cancel()
-        early = null
-        late = null
+        stop()
+        face(facing)
         invalidate()
         onTurned(mapOf("page" to (shown ?: "")))
         sync()
@@ -201,6 +230,7 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     private var watching = false
     private var dragging = false
     private var forward = true
+    private var gliding = false // it is the whole book that follows the finger, to its other page
     private var downX = 0f
     private var downY = 0f
     private var startX = 0f
@@ -233,12 +263,26 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
         val zoom = scaled()
         if (!dragging) {
             if (abs(dx) <= 8 * density || abs(dx) <= abs(dy) * 1.3f) return false
-            if (early != null) { stop(); onTurned(mapOf("page" to (shown ?: ""))) }
+            if (early != null) { stop(); face(facing); onTurned(mapOf("page" to (shown ?: ""))) }
             forward = dx < 0
             val now = shown ?: return false
+            gliding = folded && facing == (if (forward) 0 else 1)
+            if (gliding) {
+                if (page != now || (forward && !right)) return false
+                clock.cancel()
+                dragging = true
+                startX = downX + (if (forward) -8 else 8) * density
+                glideFrom = glide
+                NativeGestureUtil.notifyNativeGestureStarted(this, ev)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onGrab(emptyMap())
+                return true
+            }
             val to = (if (forward) after else before) ?: return false
             // Still the old neighbours, just after another turn: this finger waits for the new ones.
             if (page != now || child(to) == null) return false
+            stop()
+            face(facing)
             val y = (ev.y / height).coerceIn(0f, 1f)
             flipped = y < 0.42f
             grip = max(0.55f, if (flipped) 1 - y else y)
@@ -253,11 +297,12 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
             onGrab(emptyMap())
         }
         val moved = (ev.rawX - startX) / zoom / leafW
+        if (gliding) { glide = (glideFrom - moved).coerceIn(0f, 1f); return true }
         u = if (forward) {
             // A leaf taken by its edge stays under the finger; one taken further in still gets half way.
             val gain = (1f / max(0.35f, held)).coerceIn(1f, 2.2f)
             -moved * gain / 2
-        } else 1 - moved * (if (spread) 0.5f else 1f)
+        } else 1 - moved * 0.5f
         u = u.coerceIn(0f, 1f)
         lift = ((ev.rawY - downY) / zoom / height) * (if (flipped) 1 else -1)
         invalidate()
@@ -275,10 +320,21 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
         if (!dragging) return
         dragging = false
         NativeGestureUtil.notifyNativeGestureEnded(this, ev)
-        val done = if (forward) u else 1 - u
+        val done = if (gliding) abs(glide - facing) else if (forward) u else 1 - u
         val way = if (forward) -v else v
         val turned = letGo && (way > 350 * density || (way >= 0 && ev.eventTime - ev.downTime < 300) || (done > 0.22f && way > -250 * density))
+        if (gliding) {
+            if (turned) {
+                staleSide = side
+                staleAt = System.currentTimeMillis()
+                facing = 1 - facing
+                onFlip(mapOf("on" to forward))
+            } else onDrop(emptyMap())
+            return run(0f, 0f, false)
+        }
         if (turned) {
+            facing = if (!folded) 0 else if (forward) 0 else 1
+            staleSide = side
             stale = page
             staleAt = System.currentTimeMillis()
             shown = if (forward) late else early
@@ -367,7 +423,7 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
             // Nearer the eye, so larger.
             val near = 4.5f * leafW
             val k = near / (near - z)
-            val cx = if (spread) 0f else leafW / 2f
+            val cx = 0f
             val cy = height / 2f
             px = cx + (px - cx) * k
             py = cy + (py - cy) * k
@@ -406,16 +462,14 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
         canvas.restore()
 
         val half = PI.toFloat() / 2
-        // A single page falls off to the left of the screen: it fades as it gets there.
-        val seen = if (spread) 1f else smooth((1 - u) / 0.12f)
         var i = 0
         for (row in 0..ROWS) for (col in 0..COLS) {
             place(w * col / COLS, h * row / ROWS)
             verts[2 * i] = spot[0]
             verts[2 * i + 1] = spot[1]
             val bend = sin(spot[2]).coerceIn(0f, 1f).pow(1.4f)
-            frontShade[i] = grey(1 - 0.42f * bend, if (spot[2] < half + 0.35f) seen else 0f)
-            backShade[i] = grey(1 - 0.46f * bend, if (spot[2] >= half) seen else 0f)
+            frontShade[i] = grey(1 - 0.42f * bend, if (spot[2] < half + 0.35f) 1f else 0f)
+            backShade[i] = grey(1 - 0.46f * bend, if (spot[2] >= half) 1f else 0f)
             i++
         }
         canvas.drawBitmapMesh(f, COLS, ROWS, verts, 0, frontShade, 0, ink)
@@ -428,7 +482,7 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
         place(w, h)
         val x1 = spot[0]
         val y1 = spot[1]
-        val hang = smooth((max(over0, spot[2]) - half) / half) * strength * seen
+        val hang = smooth((max(over0, spot[2]) - half) / half) * strength
         if (hang > 0.01f) {
             canvas.save()
             canvas.clipRect(-spine.toFloat(), 0f, w, h)
@@ -452,16 +506,15 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
             child(shown)?.let { drawChild(canvas, it, time) }
             return
         }
-        if (spread && e != null) {
-            canvas.save()
-            canvas.clipRect(0, 0, spine, height)
-            drawChild(canvas, e, time)
-            canvas.restore()
-            canvas.save()
-            canvas.clipRect(spine, 0, width, height)
-            drawChild(canvas, l, time)
-            canvas.restore()
-        } else drawChild(canvas, l, time)
+        val out = (24 * density).toInt() // the edges of the pages below show outside the open ones
+        canvas.save()
+        canvas.clipRect(-out, -out, spine, height + out)
+        if (e != null) drawChild(canvas, e, time)
+        canvas.restore()
+        canvas.save()
+        canvas.clipRect(spine, -out, width + out, height + out)
+        drawChild(canvas, l, time)
+        canvas.restore()
         drawLeaf(canvas)
     }
 
@@ -477,7 +530,8 @@ class PageCurl(context: Context, appContext: AppContext) : ExpoView(context, app
     private companion object {
         const val COLS = 56
         const val ROWS = 24
-        const val TURN_S = 0.85f
+        const val TURN_S = 1f
+        const val GLIDE_S = 0.8f
         const val STIFF = 9f
         fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
     }

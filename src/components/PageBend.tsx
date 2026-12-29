@@ -9,7 +9,7 @@ const LAG = 0.42;
 const smooth = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const div = 'div' as any;
 
-export function PageBend({ u, start, x, w, h, front, back, fades }: {
+export function PageBend({ u, start, x, w, h, front, back }: {
   /** How far the leaf is over: 0 on the right, 1 on the left. */
   u: Animated.Value;
   start: number;
@@ -17,8 +17,6 @@ export function PageBend({ u, start, x, w, h, front, back, fades }: {
   x: number;
   w: number; h: number;
   front: React.ReactNode; back: React.ReactNode;
-  /** A single page has no place on the left: it is gone by then. */
-  fades: boolean;
 }) {
   const root = useRef<any>(null);
   const strips = useRef<any[]>([]).current;
@@ -33,12 +31,11 @@ export function PageBend({ u, start, x, w, h, front, back, fades }: {
         for (const s of [shades[2 * i], shades[2 * i + 1]]) if (s) s.style.opacity = dark;
         before = angle;
       }
-      if (fades && root.current) root.current.style.opacity = String(1 - smooth((v - 0.7) / 0.28));
     };
     draw(start);
     const id = u.addListener(({ value }) => draw(value));
     return () => u.removeListener(id);
-  }, [u, start, w, h, fades]);
+  }, [u, start, w, h]);
 
   const wide = w / STRIPS;
   const face = (i: number, back_: boolean, child: React.ReactNode) => (

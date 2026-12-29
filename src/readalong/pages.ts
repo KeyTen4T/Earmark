@@ -127,3 +127,9 @@ export function followSpot(at: Spot, spot: Spot, size: number, lines: LineCount,
   // Deep in a paragraph longer than a page, the page that line is on.
   return { kind: 'jump', to: { para: spot.para, line: Math.floor(spot.line / size) * size } };
 }
+
+/** Which page of the open two `spot` is on: 0 the left one, 1 the right one. */
+export function sideOf(at: Spot, spot: Spot, perPage: number, lines: LineCount, N: number): 0 | 1 {
+  const right = forward(at, perPage, lines, N);
+  return right && right.para < N && compareSpots(spot, right) >= 0 ? 1 : 0;
+}

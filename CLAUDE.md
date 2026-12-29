@@ -77,7 +77,7 @@ The feature pause of 26 Dec was lifted by the user the same day; the TV checklis
   `src/components/motion.tsx` (still on a TV and with reduced motion). Fade pictures in with `FadeInImage`.
   Nothing that moves past the status bar may sit in a `SafeAreaView`: on Android it skips every frame in which its overlap with the bar changes.
   What follows a finger must not wait for JavaScript, which is busy for seconds after a book opens: on Android the player is pulled by `PullPage.kt` (`modules/earmark-surround`), in a browser by `usePullDown`; keep their rules alike.
-- **Read-along styles** (`src/read-style.ts`): `ReadalongView` loads the text and finds the place for every style; Book is drawn by `BookPages`, where every line must stay equally high (`src/readalong/pages.ts`). Its leaves are turned by `PageCurl.kt` on Android and `PageBend` in a browser: keep their rules alike. Text sizes come from `readText(size)`; every style must keep the place when the size changes.
+- **Read-along styles** (`src/read-style.ts`): `ReadalongView` loads the text and finds the place for every style; Book is drawn by `BookPages`, where every line must stay equally high (`src/readalong/pages.ts`). Its leaves are turned by `PageCurl.kt` on Android and `PageBend` in a browser: keep their rules alike. On a phone one of its two pages is in sight (`side`) and the book glides between them. Text sizes come from `readText(size)`; every style must keep the place when the size changes.
 - **Controls while reading along** never hide by themselves, only with their button (the user's wish).
 - **TV**: use `Tap`, `Button` and `Input` from `src/components/ui.tsx`, or a remote can't reach the control. Code
   touching native handles must sit behind `isTV`, or the web export goes blank.

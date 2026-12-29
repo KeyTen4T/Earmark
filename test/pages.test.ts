@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots, openAt } from '../src/readalong/pages';
+import { forward, backward, pagePieces, lineOfWord, toMeasure, followSpot, compareSpots, openAt, sideOf } from '../src/readalong/pages';
 import type { LineCount, Spot } from '../src/readalong/pages';
 import { readSize, readText, storedReadStyle } from '../src/read-style';
 
@@ -152,4 +152,12 @@ test('the text size stays within its limits and lines are whole points', () => {
   assert.equal(readSize(1.13), 1.15);
   assert.deepEqual(readText(1), { fontSize: 18, lineHeight: 30 });
   for (let s = 0.7; s <= 2; s += 0.05) assert.equal(readText(readSize(s)).lineHeight % 1, 0);
+});
+
+test('sideOf: the left page until its last line, then the right one', () => {
+  const l = counts([4, 10, 6]);
+  assert.equal(sideOf({ para: 0, line: 0 }, { para: 0, line: 3 }, 6, l, 3), 0);
+  assert.equal(sideOf({ para: 0, line: 0 }, { para: 1, line: 1 }, 6, l, 3), 0);
+  assert.equal(sideOf({ para: 0, line: 0 }, { para: 1, line: 2 }, 6, l, 3), 1);
+  assert.equal(sideOf({ para: 2, line: 0 }, { para: 2, line: 5 }, 6, l, 3), 0); // nothing on the right at the book's end
 });

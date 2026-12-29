@@ -6,18 +6,21 @@
 // width; only the paragraphs around the open pages are. A page then shows each paragraph through a window
 // that is just as high as the lines it takes from it.
 //
+// The open book always has two pages. With room both are seen; on a phone (`folded`) one is, and the book glides across from
+// the left page to the right one, then back along with the leaf as that turns: read one side, read the other, turn over.
+//
 // The turning leaf bends like paper: on an Android phone in PageCurl (native, and it follows the finger there), in a
 // browser in PageBend. With Read, the whole book is seen first: its cover swings open, some leaves follow it, and then
 // the reader is brought close to the page being read out. Those leaves are stiff: a view twice as wide as a page with
 // the page in one half, so that the hinge is its centre, which is what Android turns a view about.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, PanResponder, Platform, StyleSheet, Text, View, processColor } from 'react-native';
+import { ActivityIndicator, Animated, Easing, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, SERIF, T, accentOnWash, accentWash, isDarkTheme, paletteFor, readalongDim, textWash } from '../theme';
 import { isTV } from '../layout';
-import { backward, compareSpots, followSpot, forward, lineOfWord, openAt, pagePieces, toMeasure, type Piece, type Place, type Spot } from '../readalong/pages';
+import { backward, compareSpots, followSpot, forward, lineOfWord, openAt, pagePieces, sideOf, toMeasure, type Piece, type Place, type Spot } from '../readalong/pages';
 import { readText } from '../read-style';
 import { CoverBackdrop } from './CoverBackdrop';
 import { Cover, Tap } from './ui';
@@ -25,7 +28,9 @@ import { useCalm } from './motion';
 import { PageBend } from './PageBend';
 import { PageCurl } from './PageCurl';
 
-const TURN_MS = 850;
+const TURN_MS = 1000;
+/** From the left page to the right one. */
+const GLIDE_MS = 800;
 /** The opening: the closed book is seen, its cover swings over, the leaves follow, and the page comes near. */
 const CLOSED_MS = 380;
 const SWING_MS = 850;
@@ -45,6 +50,8 @@ const PAD_TOP = 34; // holds the running title
 const PAD_BOTTOM = 32; // holds the place in the book
 const FOOTER = 36;
 const INDENT = '\u2003';
+/** How far beside the page in sight the other one shows, where the player leaves room. */
+const BESIDE = 24;
 const EDGE = 5; // the page edges that show beside and under the open pages
 
 /** `held`: a pointer still has the leaf. `back`: it lets it fall back. `start`: how far over the leaf is already. */
@@ -72,12 +79,12 @@ function Board({ cover, w, h, onShown }: { cover: BookCover; w: number; h: numbe
 }
 
 /** The paper of one page, darker toward the spine, with what is printed on it. */
-function Paper({ side, w, h, children }: { side: 'left' | 'right'; w: number; h: number; children?: React.ReactNode }) {
+function Paper({ side, w, h, away = false, children }: { side: 'left' | 'right'; w: number; h: number; /** Out of sight: not for a screen reader either. */ away?: boolean; children?: React.ReactNode }) {
   const right = side === 'right';
   const round = right ? { borderTopRightRadius: R.sm, borderBottomRightRadius: R.sm } : { borderTopLeftRadius: R.sm, borderBottomLeftRadius: R.sm };
   const dark = isDarkTheme() ? 0.34 : 0.14;
   return (
-    <View style={[{ width: w, height: h, backgroundColor: C.elevated, overflow: 'hidden', borderWidth: 1, borderColor: C.line }, round]}>
+    <View aria-hidden={away || undefined} accessibilityElementsHidden={away} importantForAccessibility={away ? 'no-hide-descendants' : 'auto'} style={[{ width: w, height: h, backgroundColor: C.elevated, overflow: 'hidden', borderWidth: 1, borderColor: C.line }, round]}>
       <LinearGradient pointerEvents="none" colors={[`rgba(0,0,0,${dark})`, 'rgba(0,0,0,0)']} start={{ x: right ? 0 : 1, y: 0 }} end={{ x: right ? 1 : 0, y: 0 }}
         style={{ position: 'absolute', top: 0, bottom: 0, width: 30, ...(right ? { left: 0 } : { right: 0 }) }} />
       {children}
@@ -169,6 +176,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   const [at, setAt] = useState<Spot | null>(null);
   const [goal, setGoal] = useState<Spot | null>(null);
   const [turn, setTurn] = useState<Turn | null>(null);
+  const [side, setSide] = useState<0 | 1>(0); // the page in sight, where only one is
   const [follow, setFollow] = useState(true);
   const [, setMeasured] = useState(0);
   const [stage, setStage] = useState<'closed' | 'opening' | 'open'>(calm ? 'open' : 'closed');
@@ -176,18 +184,18 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   const onDressed = useCallback(() => setDressed(true), []);
 
   // ---- The size of things.
-  const spread = box.w >= SPREAD_WIDTH;
-  const sides = spread ? 2 : 1;
+  const folded = box.w < SPREAD_WIDTH;
+  const sides = folded ? 1 : 2;
   const H = Math.max(0, box.h - FOOTER);
   const paperH = Math.max(0, H - EDGE);
-  const pageW = Math.floor((Math.min(box.w, 860) - EDGE * sides) / sides);
+  const pageW = Math.floor((Math.min(box.w, 860) - EDGE * 2) / sides);
   const textW = pageW - PAD_X * 2 - 2; // the paper's own border
   const lineH = ruler.size === textSize && ruler.one && ruler.many ? (ruler.many - ruler.one) / (RULER_LINES - 1) : 0;
   const perPage = lineH > 0 ? Math.max(1, Math.floor((paperH - PAD_TOP - PAD_BOTTOM) / lineH)) : 0;
-  const size = perPage * sides;
+  const size = perPage * 2;
   const N = paragraphs?.length ?? 0;
 
-  const state = useRef({ at, goal, turn, follow, stage }); state.current = { at, goal, turn, follow, stage };
+  const state = useRef({ at, goal, turn, side, follow, stage }); state.current = { at, goal, turn, side, follow, stage };
   const placing = useRef(false);
   const spotNowRef = useRef<() => Spot | null>(() => null);
 
@@ -200,14 +208,18 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   // Another width or text size breaks the lines elsewhere. The book stays open where it was: at the narrator's line,
   // or while browsing at the one at the top of the page.
   const [place, setPlace] = useState<Place | null>(null);
+  const lastPer = useRef(perPage); // lines to a page before the change
   const lastKey = useRef(key);
   useEffect(() => {
     if (lastKey.current === key) return;
     lastKey.current = key;
     const s = state.current;
-    const a = s.turn?.to ?? s.at;
+    const left = s.turn?.to ?? s.at;
     setTurn(null);
-    if (!a) return; // still on its way there, or the first pages are
+    if (!left) return; // still on its way there, or the first pages are
+    const old = (para: number) => heights.before.get(para);
+    const a = (folded && s.side ? forward(left, lastPer.current, old, N) : undefined) ?? left;
+    setSide(0);
     const now = s.follow ? placeNow() : null;
     const had = heights.before.get(a.para);
     setGoal(null);
@@ -243,15 +255,23 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   useEffect(() => {
     const was = lastSize.current;
     lastSize.current = size;
+    const per = lastPer.current;
+    if (perPage) lastPer.current = perPage;
     const s = state.current;
-    const here = s.turn?.to ?? s.at;
-    if (was === size || !size || !here || place) return;
-    const now = s.follow ? placeNow() : null;
-    const spot = now && spotNowRef.current();
-    const end = forward(here, size, lines, N);
-    if (!now || !spot || (end && compareSpots(spot, here) >= 0 && compareSpots(spot, end) < 0)) return;
-    setTurn(null); setGoal(null); setAt(null);
-    setPlace({ para: now.para, share: now.words > 0 ? now.word / now.words : 0, above: 1 / 3 });
+    const left = s.turn?.to ?? s.at;
+    if (was === size || !size || !was || !left || place) return;
+    // The page in sight keeps its first line, now as a left-hand one.
+    const here = (folded && s.side ? forward(left, per, lines, N) : undefined) ?? left;
+    const spot = s.follow ? spotNowRef.current() : null;
+    const end = forward(here, perPage, lines, N);
+    setTurn(null);
+    setGoal(null);
+    setSide(0);
+    if (spot && (!end || compareSpots(spot, here) < 0 || compareSpots(spot, end) >= 0)) {
+      const now = placeNow()!;
+      setAt(null);
+      setPlace({ para: now.para, share: now.words > 0 ? now.word / now.words : 0, above: 1 / 3 });
+    } else setAt(here);
   }, [size]);
   placing.current = !!place;
   useEffect(() => {
@@ -284,6 +304,8 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     setAt(here);
     setTurn({ from: here, to, on: compareSpots(to, here) > 0 });
   }, [calm]);
+  /** Brings the page of an opening that `spot` is on in sight. */
+  const face = useCallback((opening: Spot, spot: Spot) => { if (folded) setSide(sideOf(opening, spot, perPage, lines, N)); }, [folded, perPage, lines, N]);
 
   const track = useCallback(() => {
     const s = state.current;
@@ -295,9 +317,10 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     }
     if (!spot) return;
     const next = followSpot(s.at, spot, size, lines, N);
-    if (next.kind === 'turn') goTo(next.to, s.at);
+    if (next.kind === 'stay') face(s.at, spot);
+    else if (next.kind === 'turn') { goTo(next.to, s.at); face(next.to, spot); }
     else if (next.kind === 'jump') setGoal(next.to);
-  }, [measurable, spotNow, fallback, size, lines, N, goTo]);
+  }, [measurable, spotNow, fallback, size, lines, N, goTo, face]);
 
   useEffect(() => {
     track();
@@ -310,13 +333,19 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   useEffect(() => {
     if (!goal || turn || !measurable || !forward(goal, size, lines, N)) return;
     setGoal(null);
-    if (at) goTo(goal, at); else setAt(goal);
+    // The first pages open so that the line being read is on the left one, however long its paragraph.
+    const spot = spotNow();
+    const to = !at && spot && spot.para === goal.para ? { para: goal.para, line: Math.floor(spot.line / perPage) * perPage } : goal;
+    if (at) goTo(to, at); else setAt(to);
+    if (spot) face(to, spot); else setSide(0);
   });
 
   // ---- Turning by hand.
-  const canBack = !!at && compareSpots(at, { para: 0, line: 0 }) > 0;
+  const middle = at && measurable ? forward(at, perPage, lines, N) : undefined;
+  const hasRight = !!middle && middle.para < N;
+  const canBack = !!at && ((folded && side === 1) || compareSpots(at, { para: 0, line: 0 }) > 0);
   const end = at && measurable ? forward(at, size, lines, N) : undefined;
-  const canOn = !!end && end.para < N;
+  const canOn = (folded && side === 0 && hasRight) || (!!end && end.para < N);
   /** Where the book goes from here. `landed`: Android has turned the leaf already. */
   const neighbour = useCallback((on: boolean): { here: Spot; to: Spot } | null => {
     const s = state.current;
@@ -325,36 +354,46 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     const to = on ? forward(here, size, lines, N) : backward(here, size, lines);
     return !to || to.para >= N || compareSpots(to, here) === 0 ? null : { here, to };
   }, [size, lines, N]);
-  const turnedTo = useCallback((to: Spot) => {
+  /** Gone to by hand: `to` is the opening, `page` which of its pages is in sight. */
+  const turnedTo = useCallback((to: Spot, page: 0 | 1 = 0) => {
     setGoal(null);
-    // Back on the narrator's own pages, the book goes on by itself.
+    // Back on the narrator's own page, the book goes on by itself.
     const spot = spotNow();
-    const after = forward(to, size, lines, N);
-    const home = !spot || (compareSpots(spot, to) >= 0 && !!after && compareSpots(spot, after) < 0);
+    const from = folded && page ? forward(to, perPage, lines, N) ?? to : to;
+    const after = forward(from, folded ? perPage : size, lines, N);
+    const home = !spot || (compareSpots(spot, from) >= 0 && !!after && compareSpots(spot, after) < 0);
     stopResume();
     setFollow(home);
     if (!home) resume.current = setTimeout(() => setFollow(true), resumeMs);
-  }, [size, lines, N, spotNow, resumeMs]);
+  }, [size, folded, perPage, lines, N, spotNow, resumeMs]);
   const flick = useCallback((on: boolean, landed = false) => {
+    const s = state.current;
+    if (folded && s.stage === 'open' && s.side === (on ? 0 : 1)) { // to the other page of this opening
+      const here = s.turn?.to ?? s.at;
+      const right = here && forward(here, perPage, lines, N);
+      if (!here || !right || (on && right.para >= N)) return;
+      setSide(on ? 1 : 0);
+      turnedTo(here, on ? 1 : 0);
+      return;
+    }
     const way = neighbour(on);
     if (!way) return;
     if (landed) { setTurn(null); setAt(way.to); } else goTo(way.to, way.here);
-    turnedTo(way.to);
-  }, [neighbour, goTo, turnedTo]);
+    const page = folded && !on ? 1 : 0;
+    setSide(page);
+    turnedTo(way.to, page);
+  }, [neighbour, goTo, turnedTo, folded, perPage, lines, N]);
   const back = useCallback(() => { stopResume(); setFollow(true); }, []);
 
   const curls = !!PageCurl && !calm; // Android turns the leaves itself
   const bends = Platform.OS === 'web' && !calm;
   const v = useRef(new Animated.Value(0)).current; // how far over a leaf is in a browser
-  const hand = useRef({ flick, neighbour, turnedTo, curls, bends, pageW, sides, u: 0 }); Object.assign(hand.current, { flick, neighbour, turnedTo, curls, bends, pageW, sides });
+  const hand = useRef({ neighbour, turnedTo, curls, bends, pageW, folded, u: 0 }); Object.assign(hand.current, { neighbour, turnedTo, curls, bends, pageW, folded });
   const flickRef = useRef(flick); flickRef.current = flick;
   // A tap while the book opens has it open at once.
   const skip = useRef<(() => void) | undefined>(undefined);
   skip.current = stage !== 'open' && at ? () => setStage('open') : undefined;
-  const far = (dx: number, on: boolean) => {
-    const { pageW: w, sides: n } = hand.current;
-    return Math.max(0, Math.min(1, on ? -dx / w / 2 * (n === 2 ? 1 : 1.5) : 1 - dx / w / (n === 2 ? 2 : 1.2)));
-  };
+  const far = (dx: number, on: boolean) => Math.max(0, Math.min(1, (on ? 0 : 1) - dx / hand.current.pageW / 2));
   const letGo = (g: { dx: number; vx: number } | null) => {
     const t = state.current.turn;
     held.current = false;
@@ -370,7 +409,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     onMoveShouldSetPanResponderCapture: (_e, g) => !hand.current.curls && state.current.stage === 'open' && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_e, g) => {
-      if (!hand.current.bends || state.current.stage !== 'open') return;
+      if (!hand.current.bends || hand.current.folded || state.current.stage !== 'open') return;
       const t = state.current.turn;
       if (t?.held) { hand.current.u = far(g.dx, t.on); v.setValue(hand.current.u); return; }
       if (held.current || Math.abs(g.dx) < 14) return;
@@ -434,6 +473,21 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   const onDrop = useCallback(() => { held.current = false; }, []);
   const onFlip = useCallback((e: { nativeEvent: { on: boolean } }) => { held.current = false; flickRef.current(e.nativeEvent.on, true); }, []);
 
+  // The book gliding from page to page, where Android doesn't do it.
+  const glide = useRef(new Animated.Value(0)).current;
+  const lastAt = useRef<Spot | null>(null);
+  useEffect(() => {
+    // Opened somewhere else without a turn, there is nothing to glide over.
+    const snap = calm || stage !== 'open' || (!turn && (!at || !lastAt.current || compareSpots(at, lastAt.current) !== 0));
+    if (curls) return;
+    if (snap) { glide.setValue(side); return; }
+    const run = Animated.timing(glide, { toValue: side, duration: turn ? TURN_MS : GLIDE_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: false });
+    run.start();
+    return () => run.stop();
+  }, [side]);
+
+  useEffect(() => { lastAt.current = at; }, [at]);
+
   // The opening.
   const enter = useRef(new Animated.Value(0)).current;
   const swing = useRef(new Animated.Value(0)).current;
@@ -466,10 +520,10 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   }, [stage]);
 
   // ---- Drawing.
-  const page = (from: Spot | undefined | null, side: 'left' | 'right') => {
+  const page = (from: Spot | undefined | null, half: 'left' | 'right') => {
     const pieces = from && paragraphs && measurable ? pagePieces(from, perPage, lines, N) : [];
     return (
-      <Paper side={side} w={pageW} h={paperH}>
+      <Paper side={half} w={pageW} h={paperH} away={folded && stage === 'open' && (side === 0) !== (half === 'left')}>
         {pieces.length ? (
           <Printed pieces={pieces} paragraphs={paragraphs!} line={line} current={pieces.some((p) => p.para === current) ? current : -1} lineH={lineH} onPress={press} onWho={onWho}
             head={title} foot={`${Math.floor((pieces[0].para / N) * 100)}%`} />
@@ -478,20 +532,25 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     );
   };
   const second = (from: Spot | null | undefined) => (from ? forward(from, perPage, lines, N) : undefined);
-  const leftOf = (s: Spot | null) => (spread ? page(s, 'left') : null);
-  const rightOf = (s: Spot | null) => page(spread ? second(s) : s, 'right');
+  const leftOf = (s: Spot | null) => page(s, 'left');
+  const rightOf = (s: Spot | null) => page(second(s), 'right');
 
   const covered = !calm && stage !== 'open';
   // A page turned back is the same turn run backwards.
   const early = turn ? (turn.on ? turn.from : turn.to) : null;
   const late = turn ? (turn.on ? turn.to : turn.from) : null;
-  const x0 = spread ? pageW : 0;
-  const bookW = pageW * sides;
+  const x0 = pageW; // the spine
+  const bookW = pageW * 2;
+
+  const edges = (side: 'left' | 'right', of = [2, 1]) => of.map((i) => (
+    <View key={side + i} style={{ position: 'absolute', top: i, bottom: -i, width: pageW, [side]: -i * 2, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: R.sm }} />
+  ));
 
   /** One opening of the book as Android gets it: each a child of PageCurl, which shows the one it is told to. */
   const sheet = (s: Spot | null, id: string, open: boolean) => (
     <View key={id} nativeID={id} collapsable={false} pointerEvents={open && !covered ? 'auto' : 'none'} accessibilityElementsHidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
       style={{ position: 'absolute', left: 0, top: 0, width: bookW, height: paperH, flexDirection: 'row' }}>
+      {edges('left')}{edges('right')}
       {leftOf(s)}{rightOf(s)}
     </View>
   );
@@ -514,12 +573,13 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   ) : null);
 
   // ---- The opening book. It is drawn small enough for both halves to be seen, then comes near.
-  const small = Math.min(0.62, spread ? 0.62 : box.w / Math.max(1, 2.08 * pageW));
+  const small = Math.min(0.62, !folded ? 0.62 : box.w / Math.max(1, 2.08 * pageW));
   const closedAt = small * 1.16;
   const side1 = pageW / 2; // from the middle of a page to the spine
   const scaleOf = Animated.add(swing.interpolate({ inputRange: [0, 1], outputRange: [closedAt, small] }), near.interpolate({ inputRange: [0, 1], outputRange: [0, 1 - small] }));
-  const slide = spread ? swing.interpolate({ inputRange: [0, 1], outputRange: [-side1 * closedAt, 0] })
-    : Animated.add(swing.interpolate({ inputRange: [0, 1], outputRange: [0, side1 * small] }), near.interpolate({ inputRange: [0, 1], outputRange: [0, -side1 * small] }));
+  // The book is laid out where its left page is in sight; closed, its cover is in the middle, and open its spine.
+  const off = folded ? side1 : 0;
+  const slide = Animated.add(swing.interpolate({ inputRange: [0, 1], outputRange: [-side1 * closedAt - off, -off] }), near.interpolate({ inputRange: [0, 1], outputRange: [0, off] }));
   /** Half of a stiff leaf: its front while it stands on the right, its back once it is over on the left. */
   const stiff = (t: Animated.Value, front: boolean, id: string, child: React.ReactNode) => (
     <Animated.View key={id} pointerEvents="none" renderToHardwareTextureAndroid aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{
@@ -533,9 +593,6 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
       </View>
     </Animated.View>
   );
-  const edges = (side: 'left' | 'right', of = [2, 1]) => of.map((i) => (
-    <View key={side + i} style={{ position: 'absolute', top: i, bottom: -i, width: pageW, [side]: -i * 2, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: R.sm }} />
-  ));
 
   return (
     <View style={{ flex: 1 }} onLayout={(e) => { const { width: w, height: h } = e.nativeEvent.layout; setBox((b) => (b.w === w && b.h === h ? b : { w, h })); }}
@@ -552,24 +609,25 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
       </View>
 
       {H > 0 && pageW > 0 ? (
-        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: H, alignItems: 'center' }}>
-          <Animated.View needsOffscreenAlphaCompositing style={{ width: bookW, height: paperH, opacity: covered ? enter : 1, transform: covered ? [{ translateX: slide }, { scale: scaleOf }] : [] }}>
-            {spread && !covered ? edges('left') : null}
-            {edges('right', covered ? [5, 4, 3, 2, 1] : undefined)}
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: -BESIDE, left: -BESIDE, right: -BESIDE, height: H + 2 * BESIDE, overflow: 'hidden' }}>
+          <Animated.View pointerEvents="box-none" needsOffscreenAlphaCompositing={covered} style={{ position: 'absolute', top: BESIDE, left: BESIDE + (box.w - pageW * sides) / 2, width: bookW, height: paperH, opacity: covered ? enter : 1,
+            transform: covered ? [{ translateX: slide }, { scale: scaleOf }] : curls || !folded ? [] : [{ translateX: glide.interpolate({ inputRange: [0, 1], outputRange: [0, -pageW] }) }] }}>
+            {covered || curls ? null : edges('left')}
+            {covered ? edges('right', [5, 4, 3, 2, 1]) : curls ? null : edges('right')}
             {/* Until the book is open only its right-hand page may be seen: what is left of the spine lies on the table. */}
-            <View collapsable={false} style={{ position: 'absolute', top: 0, height: paperH, left: covered ? x0 : 0, width: covered ? pageW : bookW, overflow: covered ? 'hidden' : 'visible' }}>
-              <View collapsable={false} style={{ position: 'absolute', top: 0, height: paperH, left: covered ? -x0 : 0, width: bookW }}>
+            <View collapsable={false} pointerEvents="box-none" style={{ position: 'absolute', top: 0, height: paperH, left: covered ? x0 : 0, width: covered ? pageW : bookW, overflow: covered ? 'hidden' : 'visible' }}>
+              <View collapsable={false} pointerEvents="box-none" style={{ position: 'absolute', top: 0, height: paperH, left: covered ? -x0 : 0, width: bookW }}>
                 {openings && PageCurl ? (
                   <PageCurl style={{ width: bookW, height: paperH }} page={openings.page} before={openings.before} after={openings.after} dir={turn ? (turn.on ? 1 : -1) : 0}
-                    spread={spread} turns={!covered && !!at} paper={processColor(C.elevated) as number} onGrab={onGrab} onDrop={onDrop} onFlip={onFlip} onTurned={onTurned}>
+                    folded={folded} side={covered ? 0 : side} right={hasRight} turns={!covered && !!at} onGrab={onGrab} onDrop={onDrop} onFlip={onFlip} onTurned={onTurned}>
                     {openings.all}
                   </PageCurl>
                 ) : (
                   <>
-                    {spread ? <View style={{ position: 'absolute', left: 0, top: 0 }}>{leftOf(turn ? early : at)}{shade(false)}</View> : null}
+                    <View style={{ position: 'absolute', left: 0, top: 0 }}>{leftOf(turn ? early : at)}{shade(false)}</View>
                     <View style={{ position: 'absolute', left: x0, top: 0 }}>{rightOf(turn ? late : at)}{shade(true)}</View>
-                    {turn && bends ? <PageBend key={`${idOf(turn.from)}${idOf(turn.to)}`} u={v} start={turn.start ?? (turn.on ? 0 : 1)} x={x0} w={pageW} h={paperH} fades={!spread}
-                      front={rightOf(early)} back={spread ? leftOf(late) : <Paper side="left" w={pageW} h={paperH} />} /> : null}
+                    {turn && bends ? <PageBend key={`${idOf(turn.from)}${idOf(turn.to)}`} u={v} start={turn.start ?? (turn.on ? 0 : 1)} x={x0} w={pageW} h={paperH}
+                      front={rightOf(early)} back={leftOf(late)} /> : null}
                   </>
                 )}
               </View>
@@ -578,11 +636,8 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
               <>
                 {passing.map((_, i) => LEAVES - 1 - i).map((i) => stiff(passing[i], true, `front${i}`, <Passing side="right" w={pageW} h={paperH} />))}
                 {stiff(swing, true, 'cover', <Board cover={cover} w={pageW} h={paperH} onShown={onDressed} />)}
-                {/* A single page has nothing beside it once it is near. */}
-                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: spread ? 1 : near.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 1, 0] }) }]}>
-                  {stiff(swing, false, 'inside', <Inside w={pageW} h={paperH} />)}
-                  {passing.map((leaf, i) => stiff(leaf, false, `back${i}`, spread && i === LEAVES - 1 ? leftOf(at) : <Passing side="left" w={pageW} h={paperH} />))}
-                </Animated.View>
+                {stiff(swing, false, 'inside', <Inside w={pageW} h={paperH} />)}
+                {passing.map((leaf, i) => stiff(leaf, false, `back${i}`, i === LEAVES - 1 ? leftOf(at) : <Passing side="left" w={pageW} h={paperH} />))}
               </>
             ) : null}
           </Animated.View>
