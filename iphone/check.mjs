@@ -40,7 +40,7 @@ const account = sharedAccount({ dir, fetchImpl: async (url, init) => {
   relayed.push({ url, auth: init.headers.authorization });
   const json = (data) => new Response(JSON.stringify({ success: true, data }), { headers: { 'content-type': 'application/json' } });
   if (url.includes('/torrents/mylist')) return json([theirs, book]);
-  if (url.includes('/requestdl')) return json(`http://localhost:${cdnPort}/${/file_id=(\d+)/.exec(url)[1]}.mp3`);
+  if (url.includes('/requestdl')) return json(`http://localhost:${cdnPort}/${/file_id=(\d+)/.exec(url)[1]}.mp3?token=made-up-key`);
   return json([]);
 } });
 const code = fs.readFileSync(path.join(dir, 'code'), 'utf8').trim();
@@ -49,7 +49,8 @@ const source = { id: 'madeup', name: 'Made-up Books', type: 'html', baseUrl: 'ht
   results: { itemRegex: '<a href="([^"]+)">(.*?)</a>', fields: { title: '{2}', detailUrl: '{1|abs}' } }, detail: { regex: 'Hash: ([0-9a-f]{40})', fields: { infoHash: '{1}' } } };
 const setup = { sources: [source], disabled: [], ebookSearchUrl: '', ebookServers: [] };
 const searched = [];
-const site = createServer(root, { account, setup: () => setup, fetchImpl: async (u) => {
+const site = createServer(root, { account, setup: () => setup, fetchImpl: async (u, init) => {
+  if (u.startsWith(`http://localhost:${cdnPort}/`)) return fetch(u, init);
   if (!u.startsWith('https://books.example.org/')) return new Response('{}');
   searched.push(u);
   return new Response('<a href="/emma">Emma Found There</a>', { headers: { 'content-type': 'text/html' } });
@@ -169,7 +170,9 @@ const checks = {
     await p.run(spy);
     await p.tap(/The Far Book/);
     await until('it streams', async () => await at(p) > 0.5);
-    no((await addressed(p)).startsWith(`http://localhost:${cdnPort}/`), 'the sound did not come straight from the file’s own address');
+    no((await addressed(p)).startsWith(`${url}stream/`), 'the sound did not come through the server, which keeps the key');
+    await p.run('__sounding()[0].currentTime = 30');
+    await until('it plays on after a jump', async () => await at(p) > 30.3);
     no(relayed.some((r) => /token=made-up-key/.test(r.url)), 'no link was asked for');
     const secrets = await p.run(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /made-up-key|earmark-[\\w-]{20}/.test(n))`);
     no(!secrets.length, `the key or code was in an address: ${secrets}`);

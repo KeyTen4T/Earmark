@@ -10,7 +10,7 @@ import { hostsOf, readSetup } from '../iphone/setup.mjs';
 import { accountOf, createServer, linkSecret, relayTarget } from '../iphone/server.mjs';
 
 // @ts-ignore
-import { sharedAccount } from '../iphone/shared-account.mjs';
+import { onlyBook, sharedAccount } from '../iphone/shared-account.mjs';
 import * as debrid from '../src/debrid';
 
 test('only the catalogue is passed on as it is', () => {
@@ -27,7 +27,7 @@ const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40));
 
 /** A made-up TorBox account that both people use. */
 function torbox() {
-  let next = 10;
+  let next = 10, hidden = false;
   const items: any[] = [];
   const asked: { url: string; auth: string; method: string }[] = [];
   const put = (hash: string, tags: string[] = []) => { const t = { id: next++, hash, name: `Book ${hash[0]}`, size: 5, auth_id: 'private', tags, download_finished: true, download_present: true, progress: 1, files: [{ id: 0, name: 'x/1.mp3', size: 5, s3_path: 'private' }] }; items.push(t); return t; };
@@ -37,17 +37,17 @@ function torbox() {
     const say = (data: any, status = 200, error: string | null = null) => new Response(JSON.stringify({ success: status === 200, error, detail: error ?? '', data }), { status });
     if (headers.get('authorization') !== `Bearer ${KEY}`) return say(null, 401, 'BAD_TOKEN');
     const route = u.pathname.replace('/v1/api', ''), json = () => JSON.parse(init.body), at = (id: number) => items.find((t) => t.id === id);
-    if (route === '/torrents/mylist') return say(structuredClone(items));
+    if (route === '/torrents/mylist') return say(hidden ? null : structuredClone(items));
     if (route === '/torrents/createtorrent') {
       const hash = /btih:(\w+)/.exec(init.body.get('magnet'))![1], had = items.find((t) => t.hash === hash);
       return say({ torrent_id: (had ?? put(hash)).id, hash });
     }
     if (route === '/torrents/edittorrent') { const j = json(); if (!at(j.torrent_id)) return say(null, 404, 'ITEM_NOT_FOUND'); at(j.torrent_id).tags = j.tags.map((x: string) => x.replace(/[^\w ]/g, '')); return say(null); } // TorBox drops what is no letter
     if (route === '/torrents/controltorrent') { const j = json(); if (j.operation === 'delete') items.splice(items.indexOf(at(j.torrent_id)), 1); return say(null); }
-    if (route === '/torrents/requestdl') return say(`https://cdn.example/${u.searchParams.get('torrent_id')}/${u.searchParams.get('file_id')}`);
+    if (route === '/torrents/requestdl') return say(`https://cdn.example/${u.searchParams.get('torrent_id')}/${u.searchParams.get('file_id')}?token=${KEY}`);
     return say(null, 500, 'UNEXPECTED');
   };
-  return { items, asked, put, fetcher };
+  return { items, asked, put, fetcher, blind: (on: boolean) => { hidden = on; } };
 }
 
 async function household(run: (h: any) => Promise<void>) {
@@ -114,6 +114,71 @@ test('he adds one of hers, and either can remove it without the other losing it'
   assert.equal(items.length, 0);
 }));
 
+test('he removes one of both before his app has looked', () => household(async ({ put, items, sheAdds, hers }) => {
+  put(A); await sheAdds(A); await hers();
+  await debrid.deleteTorrent(KEY, items[0].id);
+  assert.deepEqual(await hers(), [A]);
+  put(B);
+  await debrid.deleteTorrent(KEY, items[1].id);
+  assert.equal(items.length, 1, 'one of his alone is really removed');
+}));
+
+test('her book plays through the server, and the key stays there', () => household(async ({ dir, put, items, fetcher, sheAdds }) => {
+  put(A); await sheAdds(B);
+  const sound = Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 251)), far: any[] = [];
+  let cut = 0, refuse = 0;
+  const cdn = async (url: string, init: any) => {
+    far.push({ url, ...init });
+    if (refuse-- > 0) return new Response('expired', { status: 401 });
+    const m = /bytes=(\d+)-(\d*)/.exec(init.headers.range ?? ''), a = m ? +m[1] : 0, b = m?.[2] ? +m[2] : sound.length - 1;
+    if (a >= sound.length) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${sound.length}` } });
+    const all = sound.subarray(a, b + 1), stop = cut-- > 0 ? 700 : 0;
+    const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(stop ? all.subarray(0, stop) : all)); if (!stop) c.close(); }, pull(c) { if (stop) c.error(new Error('hung up')); } });
+    return new Response(body, { status: m ? 206 : 200, headers: { 'content-type': 'text/html', 'set-cookie': 'a=b', 'content-length': String(all.length), ...(m ? { 'content-range': `bytes ${a}-${b}/${sound.length}` } : {}) } });
+  };
+  const account = sharedAccount({ dir, fetchImpl: fetcher }), code = fs.readFileSync(path.join(dir, 'code'), 'utf8').trim();
+  const server = createServer(dir, { account, secret: linkSecret(dir), fetchImpl: cdn });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as any;
+  const get = (p: string, headers: any = {}, method = 'GET') => new Promise<any>((done, fail) => { http.request({ port, host: '127.0.0.1', path: p, headers, method }, (res) => { const parts: Buffer[] = []; res.on('data', (d) => parts.push(d)); res.on('end', () => done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) })); res.on('error', fail); }).on('error', fail).end(); });
+  const link = async (id: number, origin = '') => (await account.handle({ method: 'GET', route: '/torrents/requestdl', query: new URLSearchParams({ torrent_id: String(id), file_id: '0' }), given: code, origin })).body.data;
+  try {
+    assert.equal(await link(items[0].id), null, 'one of his');
+    const at = await link(items[1].id);
+    assert.ok((await link(items[1].id, 'https://x.example')).startsWith('https://x.example/stream/'));
+    const all = await get(at); // no cookie, no headers: as an iPhone's player may ask
+    assert.equal(all.status, 200);
+    assert.ok(all.body.equals(sound));
+    assert.equal(all.headers['content-type'], 'audio/mpeg');
+    assert.equal(all.headers['set-cookie'], undefined);
+    assert.ok(!JSON.stringify([all.headers, at]).includes(KEY));
+    const part = await get(at, { range: 'bytes=100-199' });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers['content-range'], 'bytes 100-199/5000');
+    assert.ok(part.body.equals(sound.subarray(100, 200)));
+    assert.equal((await get(at, { range: 'bytes=9000-' })).status, 416);
+    assert.equal((await get(at, {}, 'HEAD')).body.length, 0);
+    assert.equal((await get(at, {}, 'POST')).status, 405);
+    cut = 3; // TorBox hangs up three times on the way
+    assert.ok((await get(at, { range: 'bytes=50-' })).body.equals(sound.subarray(50)), 'the rest was not asked for');
+    refuse = 1; // a link that ran out
+    assert.equal((await get(at)).status, 200);
+    refuse = 9;
+    const failed = await get(at);
+    assert.equal(failed.status, 502);
+    assert.ok(!String(failed.body).includes(KEY));
+    refuse = 0;
+
+    const before = far.length, [id, file, until, mac] = at.slice('/stream/'.length).split('.');
+    for (const bad of ['', 'x', `${items[0].id}.${file}.${until}.${mac}`, `${id}.1.${until}.${mac}`, `${id}.${file}.${+until + 1}.${mac}`, `${id}.${file}.${until}.${'a'.repeat(43)}`, `${id}.${file}.${until}`])
+      assert.equal((await get(`/stream/${bad}`)).status, 404, bad);
+    const now = Date.now;
+    Date.now = () => now() + 13 * 3_600_000;
+    try { assert.equal((await get(at)).status, 404, 'too old'); } finally { Date.now = now; }
+    assert.equal(far.length, before);
+  } finally { server.closeAllConnections(); server.close(); }
+}));
+
 test('added by him when his app did not know it was hers yet', () => household(async ({ his, hers, sheAdds }) => {
   await his();
   await sheAdds(C); await hers();
@@ -134,9 +199,40 @@ test('she can reach nothing of his, and learns nothing about the account', () =>
   await sheAdds(B);
   await hers();
   const all = [await her('GET', '/torrents/mylist'), await her('GET', '/user/me'), await her('GET', `/torrents/requestdl?torrent_id=${items[1].id}&file_id=0&token=x`)];
-  assert.equal(all[2].body.data, `https://cdn.example/${items[1].id}/0`);
+  assert.match(all[2].body.data, new RegExp(`^/stream/${items[1].id}\\.0\\.\\d+\\.[\\w-]{43}$`), 'the link with his key went out');
   assert.ok(!/private|the-owners-key|earmark(other|shared)/.test(JSON.stringify(all)), 'something of the owner’s leaked');
 }));
+
+test('a book of his that TorBox left out of one answer stays his', async () => {
+  for (const look of [true, false]) await household(async ({ put, items, blind, his, hers, sheAdds, sheRemoves }) => {
+    put(A).created_at = '2026-01-01T00:00:00Z';
+    blind(true); await sheAdds(A); blind(false);
+    if (look) await hers();
+    await sheRemoves(items[0].id);
+    assert.deepEqual(await his(), [A], 'his book was taken for hers');
+  });
+});
+
+test('a link names one book only', () => {
+  assert.equal(onlyBook(`magnet:?dn=x&xt=urn:btih:${A}&xt=urn:btih:${B}&%78t.1=urn:btih:${C}&tr=udp%3A%2F%2Ft`), `magnet:?xt=urn:btih:${A}&dn=x&tr=udp%3A%2F%2Ft`);
+  for (const no of ['', `https://evil.example/?xt=urn:btih:${A}`, 'magnet:?dn=x']) assert.equal(onlyBook(no), null, no);
+});
+
+test('a page left halfway leaves no file open', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'earmark-half-')), big = path.join(dir, 'big.js');
+  fs.writeFileSync(big, Buffer.alloc(30e6));
+  const server = createServer(dir);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as any;
+  let closed = 0;
+  const real = fs.createReadStream;
+  (fs as any).createReadStream = (...a: any[]) => (real as any)(...a).on('close', () => { closed++; });
+  try {
+    await new Promise<void>((r) => { http.get({ port, host: '127.0.0.1', path: '/big.js' }, (res) => { assert.match(String(res.headers['strict-transport-security']), /max-age/); res.once('data', () => { res.destroy(); r(); }); }); });
+    for (let i = 0; i < 40 && !closed; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(closed, 1);
+  } finally { (fs as any).createReadStream = real; server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('a damaged list of her books stops the server instead of starting empty', () => household(async ({ dir, sheAdds, restart }) => {
   await sheAdds(B);

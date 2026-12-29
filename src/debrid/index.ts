@@ -123,8 +123,8 @@ async function addToTorbox(token: string, magnet: string, name?: string) {
   return res;
 }
 async function deleteFromTorbox(token: string, id: number): Promise<void> {
-  // Only asked again where two people share the account: the other may have taken this book since.
-  const t = labelled.length ? (await readTorbox(token)).find((x) => x.id === id) : undefined;
+  // Always looked up first: the other person may have taken this book since the last look, or there was none yet.
+  const t = (await readTorbox(token)).find((x) => x.id === id);
   for (const [hash, added] of addedHere) if (added === id || hash === t?.hash?.toLowerCase()) addedHere.delete(hash);
   if (hasTag(t, TAG_SHARED)) return torbox.markTorrent(token, t!, TAG_OTHERS); // it stays theirs
   return torbox.deleteTorrent(token, id);
