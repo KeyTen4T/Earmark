@@ -27,6 +27,13 @@ the server answers in TorBox's place: only their own books, and adding, playing 
 The server runs with Node 22 and nothing else: `node server.mjs <site> 8793 0.0.0.0 <data folder>`. The data folder has to hold `torbox-key`,
 put there by the owner; the server makes `code` and `library.json`. Keep the folder: without `library.json` the other's library is empty.
 
+### Who can open it
+
+Every address answers "Not found" without the private link, `https://<address>/in/<secret>` (secret in the data folder's `link`). The link leaves
+a cookie, and the Home Screen icon opens the link again. TorBox needs the code as well. Someone with both could use the library, but not
+see the TorBox key or the owner's books. `deploy/` has the Docker setup beside Nginx Proxy Manager, `torbox-key.sh` (enter the key) and
+`her-link.sh` (show the link and code, or make new ones). The proxy should have `access_log off;`, as the link is in an address.
+
 ## Only to be seen on a real iPhone
 
 1. Does a book play on for an hour with the phone locked?

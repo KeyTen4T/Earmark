@@ -1,0 +1,21 @@
+# The iPhone site beside Nginx Proxy Manager. It has no port of its own: only the proxy can reach it, as http://earmark-iphone:8793
+services:
+  earmark-iphone:
+    image: node:22-alpine
+    container_name: earmark-iphone
+    command: node /app/server.mjs /app/site 8793 0.0.0.0 /data
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 100
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./app:/app:ro,z
+      - ./data:/data:z
+    networks: [proxy]
+    logging: { driver: json-file, options: { max-size: 1m, max-file: "2" } }
+networks:
+  proxy: { external: true, name: nginx-proxy-manager_default }
