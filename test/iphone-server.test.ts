@@ -42,7 +42,7 @@ function torbox() {
       const hash = /btih:(\w+)/.exec(init.body.get('magnet'))![1], had = items.find((t) => t.hash === hash);
       return say({ torrent_id: (had ?? put(hash)).id, hash });
     }
-    if (route === '/torrents/edittorrent') { const j = json(); if (!at(j.torrent_id)) return say(null, 404, 'ITEM_NOT_FOUND'); at(j.torrent_id).tags = j.tags; return say(null); }
+    if (route === '/torrents/edittorrent') { const j = json(); if (!at(j.torrent_id)) return say(null, 404, 'ITEM_NOT_FOUND'); at(j.torrent_id).tags = j.tags.map((x: string) => x.replace(/[^\w ]/g, '')); return say(null); } // TorBox drops what is no letter
     if (route === '/torrents/controltorrent') { const j = json(); if (j.operation === 'delete') items.splice(items.indexOf(at(j.torrent_id)), 1); return say(null); }
     if (route === '/torrents/requestdl') return say(`https://cdn.example/${u.searchParams.get('torrent_id')}/${u.searchParams.get('file_id')}`);
     return say(null, 500, 'UNEXPECTED');
@@ -85,7 +85,7 @@ test('one TorBox account, two libraries', () => household(async ({ put, items, h
   assert.equal(body.data.torrent_id, items[0].id);
   assert.deepEqual((await hers()).sort(), [A, B]);
   assert.deepEqual(await his(), [A]);
-  assert.deepEqual(items[0].tags, ['my own label', 'earmark:shared']);
+  assert.deepEqual(items[0].tags, ['my own label', 'earmarkshared']);
   restart();
   assert.deepEqual((await hers()).sort(), [A, B], 'forgotten after a restart');
 
@@ -135,7 +135,7 @@ test('she can reach nothing of his, and learns nothing about the account', () =>
   await hers();
   const all = [await her('GET', '/torrents/mylist'), await her('GET', '/user/me'), await her('GET', `/torrents/requestdl?torrent_id=${items[1].id}&file_id=0&token=x`)];
   assert.equal(all[2].body.data, `https://cdn.example/${items[1].id}/0`);
-  assert.ok(!/private|the-owners-key|earmark:/.test(JSON.stringify(all)), 'something of the owner’s leaked');
+  assert.ok(!/private|the-owners-key|earmark(other|shared)/.test(JSON.stringify(all)), 'something of the owner’s leaked');
 }));
 
 test('a damaged list of her books stops the server instead of starting empty', () => household(async ({ dir, sheAdds, restart }) => {

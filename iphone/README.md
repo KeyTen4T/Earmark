@@ -18,8 +18,8 @@ Every phone keeps its own places and books from files. Nothing of anyone's is bu
 The owner's TorBox key is only on the server. The other person enters a code when the app first opens, and
 the server answers in TorBox's place: only their own books, and adding, playing and removing those. Nothing else of the account is reachable.
 
-- Whose book is whose: `library.json` on the server, and a label in the TorBox account. `earmark:other` is only the other
-  person's, `earmark:shared` is in both libraries. The owner's app leaves out the first (`src/debrid/index.ts`).
+- Whose book is whose: `library.json` on the server, and a label in the TorBox account. `earmarkother` is only the other
+  person's, `earmarkshared` is in both libraries. The owner's app leaves out the first (`src/debrid/index.ts`).
 - Someone who adds a book the other has gets the same copy. Removing takes it out of one's own library; it leaves TorBox when neither has it.
 - An owner's app from before this change shows the other's books, and removes them for good.
 - TorBox's terms (28 November 2026, section 5) forbid sharing an account or key without written permission.

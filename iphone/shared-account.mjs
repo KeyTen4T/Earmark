@@ -2,13 +2,13 @@
 // is given a code instead and is answered here as if it were TorBox. It sees only its own books, and can touch nothing else.
 //
 // Which books are theirs is kept in a file. In the account they carry a label, by which the owner's app leaves them out:
-// "earmark:other" is only this person's, "earmark:shared" is in both libraries (src/debrid/index.ts is the owner's side).
+// "earmarkother" is only this person's, "earmarkshared" is in both libraries (src/debrid/index.ts is the owner's side).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const API = 'https://api.torbox.app/v1/api';
-export const OTHER = 'earmark:other', SHARED = 'earmark:shared';
+export const OTHER = 'earmarkother', SHARED = 'earmarkshared';
 const FIELDS = ['id', 'name', 'hash', 'size', 'created_at', 'download_state', 'download_finished', 'download_present', 'progress', 'download_speed', 'eta', 'seeds', 'peers'];
 const MAX_LABELS_AT_ONCE = 5;
 /** A book asked for that only turns up later than this may well be one the owner added since: it then counts as both's. */
@@ -69,11 +69,11 @@ export function sharedAccount({ dir, fetchImpl = fetch }) {
       const hash = t.hash.toLowerCase(), b = books.get(hash), tags = tagsOf(t), before = JSON.stringify(b);
       if (tags.includes(OTHER)) { b.own = true; b.labelled = true; }
       else {
-        // The label it once had is gone: the owner has it too now.
+        // The label it was once seen with is gone: the owner has it too now.
         if (tags.includes(SHARED) || b.labelled || Date.now() - b.added > SURELY_OWN_MS) b.own = false;
         const want = b.own ? OTHER : SHARED;
         if (!tags.includes(want) && room-- > 0) {
-          try { await label(t, want); b.labelled = b.own; } catch { /* tried again at the next look */ }
+          try { await label(t, want); if (!b.own) b.labelled = false; } catch { /* tried again at the next look */ }
         }
       }
       changed ||= JSON.stringify(b) !== before;

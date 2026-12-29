@@ -31,10 +31,11 @@ export type TBTorrent = {
 };
 
 // Two people on one TorBox account, each with a library of their own (iphone/server.mjs is the other one's side).
+// Letters only: TorBox drops a colon from a label without saying so.
 /** Only in the other person's library. */
-export const TAG_OTHERS = 'earmark:other';
+export const TAG_OTHERS = 'earmarkother';
 /** In both libraries. */
-export const TAG_SHARED = 'earmark:shared';
+export const TAG_SHARED = 'earmarkshared';
 export const hasTag = (t: TBTorrent | undefined, tag: string): boolean => !!t?.tags?.includes(tag);
 
 export const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|wma)$/i;
