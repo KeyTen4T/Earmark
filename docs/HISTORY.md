@@ -11,6 +11,13 @@ personal details in tracked files; they belong in `private/` (ignored by git), w
 unedited notes from before the repo went public. The earlier history and the releases up to 1.3.5 are
 in the private `KeyTen4T/Earmark-private`.
 
+- **Not released: read-along styles, Scroll and Book** (28 Dec, branch `claude/project-thread-iwiiyo`, on top of the themes branch), asked for by the user: "a flipping page with a book opening animation when read is clicked. This would be enabled similar to app themes".
+  - Settings → Look → Read-along (`src/read-style.ts`, `src/use-read-style.ts`, `ReadStylePicker.tsx`), kept per device like the theme (`read_style`). Scroll is the old look and the default. Book is `src/components/BookPages.tsx`; `ReadalongView` still loads the text and knows the place for both.
+  - A page is a number of equally high lines (`src/readalong/pages.ts`): paragraphs are indented, not spaced, so turning on and back lands on the same page. Lines are counted by laying the paragraphs around the open pages out once, unseen. A page can turn in the middle of a paragraph; the line is worked out from the word being read.
+  - A leaf is twice as wide as a page, so its hinge is its centre: Android turns a view about its centre and other origins come out skewed.
+  - On a phone the pages are made for the height without the controls, and the whole book is drawn smaller while those show; otherwise text would move to another page each time. A swipe turns a page without bringing the controls back, a tap brings them back.
+  - No movement on a TV or with less motion: the pages just change. Two pages side by side from 600 wide.
+  - Checked: unit tests, two screen checks (one with less motion), and an Android 15 emulator as a phone and as a TV with a remote's keys. Not on a real device.
 - **Not released: the Kindle no longer jumps back when Earmark starts playing** (28 Dec, branch `claude/project-thread-r6zpx8`), approved by the user.
   - Playback starts from this device's place while a sync still looks for a newer one, and that old place was already sent to the reader, which followed it for some seconds. `tellReader` now waits while the place is unsure (`checking`, `isOwn`); a pause still goes through.
   - Found by GitHub's screen check after 1.3.63 (it failed twice). On two processor cores it failed 4 of 12 times before and 0 of 24 after. Not tried on the real Kindle.

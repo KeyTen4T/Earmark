@@ -12,6 +12,7 @@ Moved out of `CLAUDE.md` on 27 Dec 2026. Read the part you need before testing i
 - **Electron**: never `--ozone-platform=headless`: it crashes, and the crash dumps bog the computer down. Run
   one copy at a time in a minimised `Xephyr`, under `prlimit --core=1`, with a throwaway `--user-data-dir` and
   `--remote-debugging-port=0`. Windows popping up on the user's screen bother them.
+- **Emulator** (`earmark-phone`): the app on it is signed in to the user's own sync. Start it with `-read-only` and uninstall that app before opening it, then install a fresh one.
 - **TV**: an emulator can pose as one (22 Dec in the history, "Testing on a TV").
 - **Phone** (Pixel 7 over adb): wrap adb in `timeout`, check nothing is playing, then `adb install -r`. Start it
   with `am start -n app.earmark.audiobooks/.MainActivity`, without `-W`; it won't start while the phone is locked.
