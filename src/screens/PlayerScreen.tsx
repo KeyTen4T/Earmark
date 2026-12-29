@@ -608,6 +608,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
       onWho={(para, current) => { setWhoSpot({ fileId: p.chapters[p.index]?.id ?? -1, para, current }); setSheet('who'); }}
       chromeHidden={chromeCollapsed}
       onChrome={chromeActive ? hideChrome : undefined}
+      bottomInset={appInsets.bottom}
       look={readStyle}
       cover={bookCover}
     />
@@ -774,7 +775,7 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
         {headerRow(wide)}
       </Animated.View>
       {reading ? (
-        <View style={{ flex: 1, marginBottom: 8 }}>{readalongView()}</View>
+        <View style={{ flex: 1, marginBottom: chromeCollapsed ? 0 : 8 }}>{readalongView()}</View>
       ) : (
         <>
           <View nativeID="pull-art" {...(pulls ? pull.pan : {})} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' }} onLayout={(e) => setArtBox(e.nativeEvent.layout.height)}>
@@ -860,7 +861,8 @@ export function PlayerScreen({ visible, openSheet, onSheetOpened, onClose, onMet
             back up froze just below the bar and then jumped into place. It would also drop the gap in mid-pull. */}
         <PageBox edges={['top']} style={twoPane
           ? { flex: 1, paddingTop: 6, paddingBottom: bottomPad, width: '100%' }
-          : { flex: 1, paddingTop: 6 + (pulls ? appInsets.top : 0), paddingBottom: bottomPad, paddingHorizontal: 24, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
+          // With the controls hidden the text goes on to the very bottom of the screen.
+          : { flex: 1, paddingTop: 6 + (pulls ? appInsets.top : 0), paddingBottom: chromeCollapsed ? 0 : bottomPad, paddingHorizontal: 24, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
           {twoPane ? splitBody : singleBody}
         </PageBox>
 

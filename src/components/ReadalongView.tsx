@@ -18,7 +18,7 @@ import { ActivityIndicator, AppState, FlatList, Platform, Text, View, type ViewT
 import { Ionicons } from '@expo/vector-icons';
 import { C, R, T, accentWash, textWash, readalongDim, SERIF } from '../theme';
 import { Bar, Button, Tap } from './ui';
-import { BookPages, type BookCover } from './BookPages';
+import { BookPages, FULL_ROW, type BookCover } from './BookPages';
 import { PinchText } from './PinchText';
 import { locate, nearestKnownPara, paragraphStartWord, timeForWord, type ReadalongRecord } from '../readalong/anchors';
 import { extrapolatePosition, type PositionClock } from '../player/position';
@@ -46,7 +46,7 @@ type Phase = 'loading' | 'downloading' | 'ready' | 'error';
 type Row = { text: string; index: number };
 type PendingScroll = { index: number; viewPosition: number };
 
-export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, onChrome, look = 'scroll', cover }: {
+export const ReadalongView = React.memo(function ReadalongView({ audioHash, record, fileId, clock: clockRef, playing: ticking, stillAt, build, onSeek, onManage, onWho, chromeHidden = false, onChrome, bottomInset = 0, look = 'scroll', cover }: {
   /** The audiobook's info-hash: the local EPUB copy is stored under it. */
   audioHash: string;
   record: ReadalongRecord;
@@ -66,6 +66,8 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
   chromeHidden?: boolean;
   /** Hides the player's controls (true) or shows them again. Without it there is no button for it. */
   onChrome?: (hide: boolean) => void;
+  /** What the system draws over the bottom of the screen: with the controls hidden the text runs on under it, buttons don't. */
+  bottomInset?: number;
   /** How the text is shown (Settings → Look → Read-along). The rest of this file is about 'scroll'; 'book' has BookPages. */
   look?: ReadStyle;
   /** What is on the closed book's cover, and its title at the top of each page. */
@@ -604,7 +606,7 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
           <BookPages textSize={textSize} paragraphs={phase === 'ready' ? source?.paragraphs ?? null : null} textKey={textKey} cover={cover ?? { title: record.epub.title }} title={cover?.title ?? record.epub.title}
             loading={phase === 'downloading' ? 'Downloading the EPUB…' : 'Reading the EPUB…'}
             current={current?.para ?? -1} stillAt={stillAt} placeNow={placeNow} fallback={nearest} playing={ticking && appActive}
-            onParagraph={onParagraph} onWho={askWho} resumeMs={FOLLOW_RESUME_MS} />
+            onParagraph={onParagraph} onWho={askWho} resumeMs={FOLLOW_RESUME_MS} full={chromeHidden ? bottomInset : undefined} />
         ) : (
           <FlatList
             key={listKey}
@@ -634,15 +636,15 @@ export const ReadalongView = React.memo(function ReadalongView({ audioHash, reco
             initialNumToRender={INITIAL_RENDER}
             maxToRenderPerBatch={INITIAL_RENDER}
             windowSize={15}
-            contentContainerStyle={{ paddingVertical: 6, paddingBottom: 40 }}
+            contentContainerStyle={{ paddingVertical: 6, paddingBottom: 40 + (chromeHidden ? bottomInset : 0) }}
           />
           )}
           </PinchText>
         )}
-        {/* The way back, always in sight. In the Book style it stands in the row under the page. */}
+        {/* The way back, always in sight. In the Book style it stands in the page's bottom margin, beside the arrows. */}
         {chromeHidden && onChrome ? (
           <Tap onPress={() => onChrome(false)} scaleTo={0.94} hitSlop={10} accessibilityLabel="Show the controls" style={{
-            position: 'absolute', right: 0, bottom: 0, width: 44, height: 28, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
+            position: 'absolute', right: book ? 6 : 0, bottom: bottomInset + FULL_ROW, width: 44, height: 28, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center',
             backgroundColor: C.elevated, borderWidth: 1, borderColor: C.line,
           }}>
             <Ionicons name="contract-outline" size={15} color={C.text} />

@@ -381,6 +381,23 @@ const checks = {
     await p.offers(/^Previous chapter$/);
     const at = await clock(p);
     no(Math.abs(at - 20) <= 4, `the tapped paragraph was not gone to: ${at} s`);
+    // Hidden, they leave the text all of the screen, down to its bottom edge; in a book the buttons lie in the page's margin.
+    for (const [style, margin] of [['scroll', 0], ['book', 72]]) {
+      await p.run(`localStorage.setItem('read_style', '"${style}"')`);
+      await p.go('');
+      await p.tap(/^The Test Book, Jane Tester/);
+      await p.offers(/^Pause$/);
+      await p.tap(/^Read along$/);
+      await p.offers(/Paragraph 3 says that Maria/);
+      await wait(2200);
+      await p.tap(/^Hide the controls$/);
+      await wait(1200);
+      const left = await p.run(`innerHeight - Math.max(...[...document.querySelectorAll('[role=button],button')].filter(e=>/Paragraph \\d+ says/.test(e.innerText)&&e.getClientRects().length).map(e=>e.getBoundingClientRect().bottom))`);
+      no(left <= margin, `${style}: ${left} points are left empty under the text`);
+      await p.picture(`read-along-full-${style}`);
+      await p.tap(/^Show the controls$/);
+      await p.offers(/^Previous chapter$/);
+    }
   },
   'the text of a read-along grows and shrinks in every style': async (p) => {
     const pinch = (by) => p.run(`(()=>{ const e=[...document.querySelectorAll('[role=button],button')].filter(e=>/Paragraph \\d+ says/.test(e.innerText)&&e.getClientRects().length).pop(); for (let i=0;i<8;i++) e.dispatchEvent(new WheelEvent('wheel',{deltaY:${by},ctrlKey:true,bubbles:true,cancelable:true})); })()`);

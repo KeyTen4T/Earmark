@@ -53,6 +53,8 @@ const INDENT = '\u2003';
 /** How far beside the page in sight the other one shows, where the player leaves room. */
 const BESIDE = 24;
 const EDGE = 5; // the page edges that show beside and under the open pages
+/** With the player's controls hidden, how far up the buttons stand: in the bottom margin of the page. */
+export const FULL_ROW = EDGE + 2;
 
 /** `held`: a pointer still has the leaf. `back`: it lets it fall back. `start`: how far over the leaf is already. */
 type Turn = { from: Spot; to: Spot; on: boolean; held?: boolean; back?: boolean; start?: number };
@@ -116,8 +118,8 @@ function Passing({ side, w, h }: { side: 'left' | 'right'; w: number; h: number 
   );
 }
 
-const Printed = React.memo(function Printed({ line, pieces, paragraphs, current, lineH, head, foot, reach, onPress, onWho }: {
-  line: ReturnType<typeof lineStyle>; pieces: Piece[]; paragraphs: string[]; current: number; lineH: number; head: string; foot: string; reach?: ReturnType<typeof pressReach>;
+const Printed = React.memo(function Printed({ line, pieces, paragraphs, current, lineH, head, foot, footAt, reach, onPress, onWho }: {
+  line: ReturnType<typeof lineStyle>; pieces: Piece[]; paragraphs: string[]; current: number; lineH: number; head: string; foot: string; footAt: number; reach?: ReturnType<typeof pressReach>;
   onPress: (para: number) => void; onWho: (para: number) => void;
 }) {
   const small = { position: 'absolute' as const, left: PAD_X, right: PAD_X, textAlign: 'center' as const, color: C.faint, fontSize: 11, fontFamily: SERIF };
@@ -136,15 +138,15 @@ const Printed = React.memo(function Printed({ line, pieces, paragraphs, current,
           </Tap>
         );
       })}
-      <Text maxFontSizeMultiplier={1} style={[small, { bottom: 9 }]}>{foot}</Text>
+      <Text maxFontSizeMultiplier={1} style={[small, { bottom: footAt }]}>{foot}</Text>
     </View>
   );
-}, (a, b) => a.line === b.line && a.paragraphs === b.paragraphs && a.current === b.current && a.lineH === b.lineH && a.head === b.head && a.foot === b.foot && a.reach === b.reach
+}, (a, b) => a.line === b.line && a.paragraphs === b.paragraphs && a.current === b.current && a.lineH === b.lineH && a.head === b.head && a.foot === b.foot && a.footAt === b.footAt && a.reach === b.reach
   && a.onPress === b.onPress && a.onWho === b.onWho && JSON.stringify(a.pieces) === JSON.stringify(b.pieces));
 const lineStyle = (size: number) => ({ fontFamily: SERIF, ...readText(size) });
 const RULER_LINES = 11;
 
-export const BookPages = React.memo(function BookPages({ textSize, paragraphs, textKey, cover, title, loading, current, stillAt, placeNow, fallback, playing, onParagraph, onWho, resumeMs }: {
+export const BookPages = React.memo(function BookPages({ textSize, paragraphs, textKey, cover, title, loading, current, stillAt, placeNow, fallback, playing, onParagraph, onWho, resumeMs, full }: {
   /** How large the text is, 1 being normal. */
   textSize: number;
   /** The book's text, or null while it is being loaded: the book is closed until then. */
@@ -168,6 +170,8 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   onWho: (para: number) => void;
   /** After this long on other pages, the book goes back to the narrator. */
   resumeMs: number;
+  /** The page goes on to the bottom of the screen, whose last `full` points the system draws over; the buttons lie on it. */
+  full?: number;
 }) {
   const calm = useCalm();
   const line = useMemo(() => lineStyle(textSize), [textSize]);
@@ -186,12 +190,13 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
   // ---- The size of things.
   const folded = box.w < SPREAD_WIDTH;
   const sides = folded ? 1 : 2;
-  const H = Math.max(0, box.h - FOOTER);
+  const H = Math.max(0, box.h - (full == null ? FOOTER : 0));
+  const padBottom = PAD_BOTTOM + (full ?? 0);
   const paperH = Math.max(0, H - EDGE);
   const pageW = Math.floor((Math.min(box.w, 860) - EDGE * 2) / sides);
   const textW = pageW - PAD_X * 2 - 2; // the paper's own border
   const lineH = ruler.size === textSize && ruler.one && ruler.many ? (ruler.many - ruler.one) / (RULER_LINES - 1) : 0;
-  const perPage = lineH > 0 ? Math.max(1, Math.floor((paperH - PAD_TOP - PAD_BOTTOM) / lineH)) : 0;
+  const perPage = lineH > 0 ? Math.max(1, Math.floor((paperH - PAD_TOP - padBottom) / lineH)) : 0;
   const size = perPage * 2;
   const N = paragraphs?.length ?? 0;
 
@@ -526,7 +531,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
     return (
       <Paper side={half} w={pageW} h={paperH} away={folded && stage === 'open' && (side === 0) !== (half === 'left')}>
         {pieces.length ? (
-          <Printed pieces={pieces} paragraphs={paragraphs!} line={line} current={pieces.some((p) => p.para === current) ? current : -1} lineH={lineH} reach={reach} onPress={press} onWho={onWho}
+          <Printed pieces={pieces} paragraphs={paragraphs!} line={line} current={pieces.some((p) => p.para === current) ? current : -1} lineH={lineH} footAt={9 + (full ?? 0)} reach={reach} onPress={press} onWho={onWho}
             head={title} foot={`${Math.floor((pieces[0].para / N) * 100)}%`} />
         ) : null}
       </Paper>
@@ -645,7 +650,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
         </View>
       ) : null}
 
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: full == null ? 0 : full + FULL_ROW, height: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
         {!ready ? (
           <>
             <ActivityIndicator size="small" color={C.accent} />
@@ -654,7 +659,7 @@ export const BookPages = React.memo(function BookPages({ textSize, paragraphs, t
         ) : (
           <>
             <PageButton label="Previous page" icon="chevron-back" off={!canBack} onPress={() => flick(false)} />
-            {follow ? <View style={{ width: 128 }} /> : (
+            {follow ? <View pointerEvents="none" style={{ width: 128 }} /> : (
               <Tap onPress={back} hitSlop={8} accessibilityLabel="Back to current" style={{ width: 128, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 28, borderRadius: R.pill, backgroundColor: C.elevated, borderWidth: 1, borderColor: C.accent }}>
                 <Ionicons name="locate" size={13} color={C.accent} />
                 <Text numberOfLines={1} style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Back to current</Text>
