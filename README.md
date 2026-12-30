@@ -1,5 +1,8 @@
 # Earmark
 
+> [!IMPORTANT]
+> **Earmark is entirely vibecoded by [Claude](https://claude.com/claude-code), Anthropic's AI.** Claude wrote the app, its tests and this page, and handed some of the fixes to other AI models. A person decides what gets built and tries it out.
+
 A free audiobook player for Android and Linux. Pick the folder your audiobooks are in and press play. You don't need an account.
 
 <p>
